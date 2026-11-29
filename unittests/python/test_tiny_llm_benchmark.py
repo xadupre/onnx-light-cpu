@@ -9,44 +9,46 @@ import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
 from onnx_light.onnx import TensorProto, helper, numpy_helper, save
 
-from tools.tiny_llm import OUTPUTS, PAST_KEY, PAST_VALUE, _measure_backend, _prepare_inputs, main
+from tools.tiny_llm import _measure_backend, _prepare_inputs, main
+
+PAST_KEY = "past_key_values.0.key"
+PAST_VALUE = "past_key_values.0.value"
 
 
-def _make_model(path, external_data=False):
+def _make_model(path, external_data=False, dtype="float32", layers=1):
     rng = np.random.default_rng(0)
+    fp_type = TensorProto.FLOAT16 if dtype == "float16" else TensorProto.FLOAT
+    inputs = [
+        helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
+        helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"]),
+        helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
+    ]
+    outputs = [helper.make_tensor_value_info("logits", fp_type, [1, "sequence", 7])]
+    nodes = [
+        helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
+        helper.make_node("MatMul", ["hidden", "weight"], ["logits"]),
+        helper.make_node("Unsqueeze", ["hidden", "axes"], ["cache"]),
+    ]
+    for layer in range(layers):
+        cache = "cache" if layer == 0 else "negative_cache"
+        if layer == 1:
+            nodes.append(helper.make_node("Neg", ["cache"], [cache]))
+        for kind in ("key", "value"):
+            past, present = f"past_key_values.{layer}.{kind}", f"present.{layer}.{kind}"
+            inputs.append(helper.make_tensor_value_info(past, fp_type, [1, 1, "past", 4]))
+            outputs.append(helper.make_tensor_value_info(present, fp_type, [1, 1, "total", 4]))
+            nodes.append(helper.make_node("Concat", [past, cache], [present], axis=2))
     model = helper.make_model(
         helper.make_graph(
-            [
-                helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
-                helper.make_node("MatMul", ["hidden", "weight"], ["logits"]),
-                helper.make_node("Unsqueeze", ["hidden", "axes"], ["cache"]),
-                helper.make_node("Concat", [PAST_KEY, "cache"], ["present.0.key"], axis=2),
-                helper.make_node("Concat", [PAST_VALUE, "cache"], ["present.0.value"], axis=2),
-            ],
+            nodes,
             "tiny-llm-benchmark-test",
-            [
-                helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
-                helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"]),
-                helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
-                helper.make_tensor_value_info(PAST_KEY, TensorProto.FLOAT, [1, 1, "past", 4]),
-                helper.make_tensor_value_info(PAST_VALUE, TensorProto.FLOAT, [1, 1, "past", 4]),
-            ],
-            [
-                helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, "sequence", 7]),
-                helper.make_tensor_value_info(
-                    "present.0.key", TensorProto.FLOAT, [1, 1, "total", 4]
-                ),
-                helper.make_tensor_value_info(
-                    "present.0.value", TensorProto.FLOAT, [1, 1, "total", 4]
-                ),
-            ],
+            inputs,
+            outputs,
             initializer=[
                 numpy_helper.from_array(
-                    rng.standard_normal((7, 4)).astype(np.float32), name="embedding"
+                    rng.standard_normal((7, 4)).astype(dtype), name="embedding"
                 ),
-                numpy_helper.from_array(
-                    rng.standard_normal((4, 7)).astype(np.float32), name="weight"
-                ),
+                numpy_helper.from_array(rng.standard_normal((4, 7)).astype(dtype), name="weight"),
                 numpy_helper.from_array(np.array([1], dtype=np.int64), name="axes"),
             ],
         ),
@@ -105,10 +107,18 @@ class TestTinyLlmBenchmark(ExtTestCase):
             archive_path = directory / "decode-expected.npz"
             with np.load(archive_path) as archive:
                 expected = dict(archive)
-            expected[OUTPUTS[0]] = expected[OUTPUTS[0]] + 1
+            expected["logits"] = expected["logits"] + 1
             np.savez(archive_path, **expected)
             with self.assertRaisesRegex(AssertionError, "onnx-light-cpu float32 decode: logits"):
                 _measure_backend("onnx-light-cpu", model, directory, 1, 1, 0)
+            result = _measure_backend(
+                "onnx-light-cpu", model, directory, 1, 1, 0, allow_mismatch=True
+            )
+            self.assertGreater(result["decode"], 0)
+            self.assertEqual(list(result["mismatches"]), ["decode"])
+            mismatch = result["mismatches"]["decode"]
+            self.assertEqual(mismatch["counts"], {"logits": 7, "KV cache": 0})
+            self.assertEqual(mismatch["totals"]["logits"], 7)
 
     def test_cli_uses_spawned_workers(self):
         with TemporaryDirectory() as workdir:
@@ -161,6 +171,29 @@ class TestTinyLlmBenchmark(ExtTestCase):
                 self.assertGreater(result["decode"], 0)
                 self.assertGreaterEqual(result["prefill_error"], 0)
                 self.assertGreaterEqual(result["decode_error"], 0)
+
+    def test_native_fp16_multi_layer_uses_all_reference_caches(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model, dtype="float16", layers=2)
+            _prepare_inputs(model, directory, 3, 1, ("float16",), "float16")
+            self.assertFalse((directory / "model-float16.onnx").exists())
+            with (
+                np.load(directory / "prefill-expected.npz") as expected,
+                np.load(directory / "decode-inputs.npz") as decode,
+            ):
+                for layer in range(2):
+                    for kind in ("key", "value"):
+                        actual = decode[f"past_key_values.{layer}.{kind}"]
+                        self.assertEqual(actual.dtype, np.dtype("float16"))
+                        np.testing.assert_array_equal(actual, expected[f"present.{layer}.{kind}"])
+            for backend in ("onnxruntime", "onnx-light-cpu"):
+                result = _measure_backend(
+                    backend, model, directory, 1, 1, 0, "float16", "float16"
+                )
+                self.assertGreater(result["prefill"], 0)
+                self.assertGreater(result["decode"], 0)
 
     def test_invalid_timing_options(self):
         for option in ("--prompt-length", "--threads", "--repeat", "--warmup"):

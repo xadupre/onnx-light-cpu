@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Compare tiny-llm prefill and one-token decode on two CPU runtimes.
+"""Compare LLM prefill and one-token decode on two CPU runtimes.
 
-The FP32 export is converted on the fly to FLOAT16 or BFLOAT16 when requested.
-Every precision uses the same FP32-derived prompt and KV cache, and is checked
-against the FP32 ONNX Runtime outputs before timing.
+FP32 exports can be converted to FLOAT16 or BFLOAT16 when requested. Native
+FP16 exports are used unchanged. Every run uses the prompt and all KV caches
+from the ONNX Runtime reference at the source precision.
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
@@ -18,12 +19,11 @@ from time import perf_counter
 import numpy as np
 
 DTYPES = ("float32", "float16", "bfloat16")
-# Tolerances against the FP32 reference cover the accumulated rounding of each precision.
+# Tolerances cover the accumulated rounding of each precision.
 TOLERANCES = {"float32": (3e-5, 3e-5), "float16": (1e-2, 5e-2), "bfloat16": (5e-2, 5e-1)}
 BACKENDS = ("onnxruntime", "onnx-light-cpu")
-OUTPUTS = ("logits", "present.0.key", "present.0.value")
-PAST_KEY = "past_key_values.0.key"
-PAST_VALUE = "past_key_values.0.value"
+CACHE_INPUT = re.compile(r"past_key_values\.(\d+)\.(key|value)")
+TOKEN_INPUTS = ("input_ids", "position_ids", "attention_mask")
 
 
 def _numpy_dtype(dtype):
@@ -34,8 +34,22 @@ def _numpy_dtype(dtype):
     return np.dtype(dtype)
 
 
-def _model_path(model, directory, dtype):
-    return model if dtype == "float32" else directory / f"model-{dtype}.onnx"
+def _source_dtype(model):
+    from onnx_light.onnx import TensorProto, load
+
+    graph = load(str(model), load_external_data=False).graph
+    logits = next((value for value in graph.output if value.name == "logits"), None)
+    if logits is not None and logits.type.HasField("tensor_type"):
+        elem_type = logits.type.tensor_type.elem_type
+        if elem_type == TensorProto.FLOAT:
+            return "float32"
+        if elem_type == TensorProto.FLOAT16:
+            return "float16"
+    raise ValueError("The source model must have a FLOAT or FLOAT16 logits output.")
+
+
+def _model_path(model, directory, dtype, source_dtype="float32"):
+    return model if dtype == source_dtype else directory / f"model-{dtype}.onnx"
 
 
 def _convert_model(model, destination, dtype):
@@ -91,68 +105,97 @@ def _session(backend, model, threads):
     return session
 
 
-def _prepare_inputs(model, directory, prompt_length, threads, dtypes=("float32",)):
+def _prepare_inputs(
+    model, directory, prompt_length, threads, dtypes=("float32",), source_dtype="float32"
+):
     for dtype in dtypes:
-        if dtype != "float32":
-            _convert_model(model, _model_path(model, directory, dtype), dtype)
+        if dtype != source_dtype:
+            _convert_model(model, _model_path(model, directory, dtype, source_dtype), dtype)
     session = _session("onnxruntime", model, threads)
     inputs = {value.name: value for value in session.get_inputs()}
-    outputs = {value.name: value for value in session.get_outputs()}
-    required = {"input_ids", "position_ids", "attention_mask", PAST_KEY, PAST_VALUE}
-    if set(inputs) != required or not set(OUTPUTS).issubset(outputs):
-        raise ValueError(
-            "Expected a single-layer tiny-llm model with input_ids, position_ids, "
-            "attention_mask, past_key_values.0.key/value and logits, present.0.key/value."
-        )
+    output_metadata = {value.name: value for value in session.get_outputs()}
+    if not set(TOKEN_INPUTS).issubset(inputs) or "logits" not in output_metadata:
+        raise ValueError("Expected input_ids, position_ids, attention_mask and logits.")
+    if any(inputs[name].type != "tensor(int64)" for name in TOKEN_INPUTS):
+        raise ValueError("Token, position and attention mask inputs must be INT64.")
+    source_type = "tensor(float)" if source_dtype == "float32" else "tensor(float16)"
+    cache_dtype = _numpy_dtype(source_dtype)
     cache_shapes = {}
-    for name in (PAST_KEY, PAST_VALUE):
-        metadata = inputs[name]
+    cache_outputs = {}
+    layers = {}
+    for name, metadata in inputs.items():
+        if name in TOKEN_INPUTS:
+            continue
+        match = CACHE_INPUT.fullmatch(name)
+        if match is None:
+            raise ValueError(f"Unsupported model input: {name}")
+        layer, kind = match.groups()
+        present = f"present.{layer}.{kind}"
+        if present not in output_metadata or output_metadata[present].type != source_type:
+            raise ValueError(f"Missing {source_type} output {present} for {name}.")
         shape = metadata.shape
         if (
-            metadata.type != "tensor(float)"
+            metadata.type != source_type
             or len(shape) != 4
             or any(not isinstance(shape[i], int) or shape[i] <= 0 for i in (1, 3))
         ):
-            raise ValueError(f"{name} must be FP32 [batch, heads, past_length, head_size]")
+            raise ValueError(
+                f"{name} must be {source_type} [batch, heads, past_length, head_size]"
+            )
         cache_shapes[name] = (1, shape[1], 0, shape[3])
-    logits_info = outputs["logits"]
+        cache_outputs[name] = present
+        layers.setdefault(layer, set()).add(kind)
+    if not layers or any(kinds != {"key", "value"} for kinds in layers.values()):
+        raise ValueError("Expected past key and value inputs for every cache layer.")
+    logits_info = output_metadata["logits"]
     vocab_size = logits_info.shape[-1]
-    if logits_info.type != "tensor(float)" or not isinstance(vocab_size, int) or vocab_size <= 0:
-        raise ValueError("logits must be FP32 with a static positive vocabulary size")
+    if logits_info.type != source_type or not isinstance(vocab_size, int) or vocab_size <= 0:
+        raise ValueError(f"logits must be {source_type} with a static positive vocabulary size")
+    names = ["logits", *cache_outputs.values()]
     prefill = {
         "input_ids": np.random.default_rng(42).integers(
             0, vocab_size, size=(1, prompt_length), dtype=np.int64
         ),
         "position_ids": np.arange(prompt_length, dtype=np.int64)[None, :],
         "attention_mask": np.ones((1, prompt_length), dtype=np.int64),
-        **{name: np.empty(shape, dtype=np.float32) for name, shape in cache_shapes.items()},
+        **{name: np.empty(shape, dtype=cache_dtype) for name, shape in cache_shapes.items()},
     }
-    logits, key, value = expected = session.run(list(OUTPUTS), prefill)
+    logits, *cache = expected = session.run(names, prefill)
     decode = {
         "input_ids": np.argmax(logits[:, -1:, :], axis=-1).astype(np.int64),
         "position_ids": np.array([[prompt_length]], dtype=np.int64),
         "attention_mask": np.ones((1, prompt_length + 1), dtype=np.int64),
-        PAST_KEY: key,
-        PAST_VALUE: value,
+        **dict(zip(cache_outputs, cache, strict=True)),
     }
     for phase, feeds, outputs in (
         ("prefill", prefill, expected),
-        ("decode", decode, session.run(list(OUTPUTS), decode)),
+        ("decode", decode, session.run(names, decode)),
     ):
         np.savez(directory / f"{phase}-inputs.npz", **feeds)
-        np.savez(directory / f"{phase}-expected.npz", **dict(zip(OUTPUTS, outputs, strict=True)))
+        np.savez(directory / f"{phase}-expected.npz", **dict(zip(names, outputs, strict=True)))
 
 
-def _measure_backend(backend, model, directory, threads, repeat, warmup, dtype="float32"):
+def _measure_backend(
+    backend,
+    model,
+    directory,
+    threads,
+    repeat,
+    warmup,
+    dtype="float32",
+    source_dtype="float32",
+    allow_mismatch=False,
+):
     try:
-        session = _session(backend, _model_path(model, directory, dtype), threads)
+        session = _session(backend, _model_path(model, directory, dtype, source_dtype), threads)
     except Exception as error:
-        if backend != "onnxruntime" or dtype == "float32":
+        if backend != "onnxruntime" or dtype == source_dtype:
             raise
         # ONNX Runtime's CPU provider lacks some low-precision kernels, e.g. BFLOAT16 MatMul.
         return {"unsupported": str(error).splitlines()[0]}
     rtol, atol = TOLERANCES[dtype]
     medians = {}
+    mismatches = {}
     for phase in ("prefill", "decode"):
         with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
             feeds = {
@@ -172,9 +215,11 @@ def _measure_backend(backend, model, directory, threads, repeat, warmup, dtype="
                 )
                 for name, value in feeds.items()
             }
-        names = list(OUTPUTS)
-        actual = session.run(names, feeds)
         with np.load(directory / f"{phase}-expected.npz", allow_pickle=False) as expected:
+            names = expected.files
+            actual = session.run(names, feeds)
+            mismatch_counts = {"logits": 0, "KV cache": 0}
+            totals = {"logits": 0, "KV cache": 0}
             for name, result in zip(names, actual, strict=True):
                 reference = expected[name]
                 label = f"{backend} {dtype} {phase}: {name}"
@@ -183,9 +228,27 @@ def _measure_backend(backend, model, directory, threads, repeat, warmup, dtype="
                         f"{label}: {result.shape}/{result.dtype} != {reference.shape}/{dtype}"
                     )
                 result = result.astype(np.float32)
-                np.testing.assert_allclose(result, reference, rtol=rtol, atol=atol, err_msg=label)
+                if allow_mismatch:
+                    group = "logits" if name == "logits" else "KV cache"
+                    close = np.isclose(result, reference, rtol=rtol, atol=atol, equal_nan=True)
+                    mismatch_counts[group] += close.size - int(np.count_nonzero(close))
+                    totals[group] += close.size
+                else:
+                    np.testing.assert_allclose(
+                        result, reference, rtol=rtol, atol=atol, err_msg=label
+                    )
                 if name == "logits":
                     medians[f"{phase}_error"] = float(np.abs(result - reference).max())
+                    if allow_mismatch:
+                        last_token_matches = np.array_equal(
+                            result[:, -1].argmax(axis=-1), reference[:, -1].argmax(axis=-1)
+                        )
+            if any(mismatch_counts.values()):
+                mismatches[phase] = {
+                    "counts": mismatch_counts,
+                    "totals": totals,
+                    "last_token_matches": last_token_matches,
+                }
         del actual
         for _ in range(warmup):
             session.run(names, feeds)
@@ -195,22 +258,30 @@ def _measure_backend(backend, model, directory, threads, repeat, warmup, dtype="
             session.run(names, feeds)
             samples.append(perf_counter() - started)
         medians[phase] = float(np.median(samples)) * 1000
+    if mismatches:
+        medians["mismatches"] = mismatches
     return medians
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", type=Path, help="Original single-layer tiny-llm FP32 ONNX model")
+    parser.add_argument(
+        "model", type=Path, help="FP32 or FP16 ONNX LLM with past/present KV caches"
+    )
     parser.add_argument("--prompt-length", type=int, default=256)
     parser.add_argument("--threads", type=int, default=4, help="Intra-op threads")
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=50)
     parser.add_argument(
+        "--allow-mismatch",
+        action="store_true",
+        help="Report numerical tolerance violations without skipping timing",
+    )
+    parser.add_argument(
         "--dtype",
         nargs="+",
         choices=DTYPES,
-        default=["float32"],
-        help="Precisions to benchmark; FLOAT16 and BFLOAT16 are converted from the FP32 model",
+        help="Precisions to benchmark (default: model precision); FP32 models can be converted",
     )
     args = parser.parse_args(argv)
     if min(args.prompt_length, args.threads, args.repeat) <= 0:
@@ -219,19 +290,29 @@ def main(argv=None):
         parser.error("--warmup must be nonnegative")
 
     model = args.model.resolve(strict=True)
+    source_dtype = _source_dtype(model)
+    dtypes = args.dtype or [source_dtype]
+    if source_dtype == "float16" and any(dtype != source_dtype for dtype in dtypes):
+        parser.error("A native FP16 model can only be benchmarked with --dtype float16.")
     with TemporaryDirectory(prefix="onnx-light-cpu-tiny-llm-") as workdir:
         directory = Path(workdir)
         # Preparation and each timed backend have separate processes and thread pools.
         with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
             pool.submit(
-                _prepare_inputs, model, directory, args.prompt_length, args.threads, args.dtype
+                _prepare_inputs,
+                model,
+                directory,
+                args.prompt_length,
+                args.threads,
+                dtypes,
+                source_dtype,
             ).result()
         input_shapes = {}
         for phase in ("prefill", "decode"):
             with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
                 input_shapes[phase] = {name: archive[name].shape for name in archive.files}
         timings = {}
-        for dtype in args.dtype:
+        for dtype in dtypes:
             for backend in BACKENDS:
                 with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
                     timings[dtype, backend] = pool.submit(
@@ -243,6 +324,8 @@ def main(argv=None):
                         args.repeat,
                         args.warmup,
                         dtype,
+                        source_dtype,
+                        args.allow_mismatch,
                     ).result()
     print(
         f"Batch 1, {args.prompt_length} prompt tokens, {args.threads} threads, "
@@ -252,9 +335,11 @@ def main(argv=None):
         print(f"{phase} inputs:")
         for name, shape in shapes.items():
             print(f"  {name:<24} {shape}")
+    reference = (
+        "Max |dlogits| vs FP32" if source_dtype == "float32" else "Max |dlogits| vs ORT FP16"
+    )
     print(
-        f"{'DType':<9} {'Backend':<16} {'Prefill (ms)':>12} {'Decode (ms)':>12} "
-        f"{'Max |dlogits| vs FP32':>22}"
+        f"{'DType':<9} {'Backend':<16} {'Prefill (ms)':>12} {'Decode (ms)':>12} {reference:>22}"
     )
     for (dtype, backend), result in timings.items():
         if "unsupported" in result:
@@ -265,7 +350,18 @@ def main(argv=None):
             f"{dtype:<9} {backend:<16} {result['prefill']:12.3f} {result['decode']:12.3f} "
             f"{error:22.3g}"
         )
-    for dtype in args.dtype:
+    for (dtype, backend), result in timings.items():
+        for phase, mismatch in result.get("mismatches", {}).items():
+            groups = ", ".join(
+                f"{group}: {count}/{mismatch['totals'][group]}"
+                for group, count in mismatch["counts"].items()
+            )
+            token = "matches" if mismatch["last_token_matches"] else "differs"
+            print(
+                f"Validation warning: {backend} {dtype} {phase} exceeds tolerance "
+                f"({groups}); greedy next token {token}."
+            )
+    for dtype in dtypes:
         ort, cpu = timings[dtype, BACKENDS[0]], timings[dtype, BACKENDS[1]]
         if "unsupported" not in ort:
             print(

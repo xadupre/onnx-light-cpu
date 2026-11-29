@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "onnx_light_cpu/kernels/math/gemm_kernel.h"
+#include "onnx_light_cpu/kernels/math/prepared_gemm_weights.h"
 
 #include "ml_cpu_compute/execution.h"
+#include "ml_cpu_compute/math/gemm/gemm_common.h"
 #include "onnx_core/runtime/kernels/cast_helper.h"
 #include "onnx_core/runtime/kernels/kernel_context.h"
 #include "onnx_core/runtime/kernels/tensor_compare.h"
@@ -840,7 +842,21 @@ TEST(OnnxLightGemmKernel, PreparedConstantWeightsMatchBuiltinForAllTypes) {
         runtime.set_kernel_usage_enabled(true);
         kernel.Run(runtime);
         const auto usage = runtime.GetKernelUsage();
-        EXPECT_NE(std::find(usage.begin(), usage.end(), "Gemm.prepared_b"), usage.end());
+        std::size_t rows = 1;
+        for (std::size_t axis = 0; axis + 1 < test.a.size(); ++axis) {
+          rows *= static_cast<std::size_t>(test.a[axis]);
+        }
+        const auto n = static_cast<std::size_t>(test.n), k = static_cast<std::size_t>(test.k);
+        // FP32 weights use FP16 panels only on targets with compact kernels.
+        const bool compact =
+            type == rt_ns::DataType::FLOAT &&
+            runtime.value_store().prepared_bytes() ==
+                ml_cpu_compute::detail::GemmPreparedBElements<std::uint16_t>(n, k) *
+                    sizeof(std::uint16_t);
+        // Single-row FP32 products keep streaming B unless a prepared row kernel exists.
+        EXPECT_EQ(std::find(usage.begin(), usage.end(), "Gemm.prepared_b") != usage.end(),
+                  onnx_light_cpu::PrefersPreparedGemm(static_cast<int>(type), rows, n, k, trans_b,
+                                                      compact));
         ExpectGemmMatches(runtime.Get("Y"), expected);
       }
     }
