@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -227,14 +229,9 @@ TEST(MatMulKernel, SharesImmutableWideWeightsAndPreservesShapeFallbacks) {
   std::vector<rt_ns::KernelPreparation> preparations;
   first.DeclarePreparations({}, preparations);
   EXPECT_TRUE(preparations.empty());
-  const bool available =
-      ml_cpu_compute::EffectiveGemmSimdLevel() >= ml_cpu_compute::SimdLevel::kAVX2;
   first.DeclarePreparations({"B"}, preparations);
   second.DeclarePreparations({"B"}, preparations);
-  ASSERT_EQ(preparations.size(), available ? 2U : 0U);
-  if (!available) {
-    return;
-  }
+  ASSERT_EQ(preparations.size(), 2U);
 
   rt_ns::RuntimeContext runtime(MakeCtx());
   std::vector<float> b(k * n);
@@ -315,9 +312,7 @@ TEST(MatMulKernel, WidePreparationInvalidatesPanelsAfterPairedSignChanges) {
   kernel.set_node(node);
   std::vector<rt_ns::KernelPreparation> preparations;
   kernel.DeclarePreparations({"B"}, preparations);
-  if (preparations.empty()) {
-    GTEST_SKIP() << "Wide weight preparation requires AVX2 or newer.";
-  }
+  ASSERT_EQ(preparations.size(), 1U);
 
   rt_ns::RuntimeContext runtime(MakeCtx());
   runtime.Set("A", rt_ns::Tensor::FromFloat("A", {m, k}, std::vector<float>(m * k, 1)));
@@ -355,9 +350,7 @@ TEST(MatMulKernel, WidePreparationRefreshesReusedSourceStorage) {
   kernel.set_node(node);
   std::vector<rt_ns::KernelPreparation> preparations;
   kernel.DeclarePreparations({"B"}, preparations);
-  if (preparations.empty()) {
-    GTEST_SKIP() << "Wide weight preparation requires AVX2 or newer.";
-  }
+  ASSERT_EQ(preparations.size(), 1U);
 
   rt_ns::RuntimeContext runtime(MakeCtx());
   runtime.Set("A", rt_ns::Tensor::FromFloat("A", {m, k}, std::vector<float>(m * k, 1)));
@@ -398,9 +391,7 @@ TEST(MatMulKernel, PreparedWeightsRejectRecreatedStoreAtSameAddress) {
   kernel.set_node(node);
   std::vector<rt_ns::KernelPreparation> preparations;
   kernel.DeclarePreparations({"B"}, preparations);
-  if (preparations.empty()) {
-    GTEST_SKIP() << "Wide weight preparation requires AVX2 or newer.";
-  }
+  ASSERT_EQ(preparations.size(), 1U);
 
   const std::vector<float> b(k * n, 1);
   alignas(rt_ns::ValueStore) std::byte storage[sizeof(rt_ns::ValueStore)];
@@ -431,7 +422,7 @@ TEST(MatMulKernel, PreparedWeightsRejectRecreatedStoreAtSameAddress) {
   }
 }
 
-TEST(MatMulKernel, WidePreparationRejectsTruncatedStorageAndSkipsUnsupportedWeights) {
+TEST(MatMulKernel, PreparationRejectsTruncatedStorageAndSkipsUnsupportedWeights) {
   ONNX_LIGHT_NAMESPACE::NodeProto node;
   node.set_op_type("MatMul");
   node.add_input("A");
@@ -441,27 +432,27 @@ TEST(MatMulKernel, WidePreparationRejectsTruncatedStorageAndSkipsUnsupportedWeig
   kernel.set_node(node);
   std::vector<rt_ns::KernelPreparation> preparations;
   kernel.DeclarePreparations({"B"}, preparations);
-  if (preparations.empty()) {
-    return;
-  }
+  ASSERT_EQ(preparations.size(), 1U);
   rt_ns::RuntimeContext runtime(MakeCtx());
   const std::uint8_t value = 0;
-  for (const rt_ns::Shape shape : {rt_ns::Shape{511, 32000}, rt_ns::Shape{512, 31984},
-                                   rt_ns::Shape{512, 32001}, rt_ns::Shape{1, 512, 32000}}) {
+  for (const rt_ns::Shape shape :
+       {rt_ns::Shape{1, 512, 32000}, rt_ns::Shape{0, 16}, rt_ns::Shape{16, 0}}) {
     runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT), shape,
                                            &value, sizeof(value)));
     EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, 0U);
     preparations[0].execute(runtime);
     EXPECT_EQ(runtime.value_store().prepared_bytes(), 0U);
   }
-  runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT16),
-                                         {512, 32000}, &value, sizeof(value)));
+  runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::INT32), {1, 1},
+                                         &value, sizeof(value)));
   EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, 0U);
   preparations[0].execute(runtime);
-  runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT),
-                                         {512, 32000}, &value, sizeof(value)));
-  EXPECT_THROW(preparations[0].estimate_memory(runtime), std::invalid_argument);
-  EXPECT_THROW(preparations[0].execute(runtime), std::invalid_argument);
+  for (const auto type : {rt_ns::DataType::FLOAT, rt_ns::DataType::FLOAT16}) {
+    runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(type), {512, 32000}, &value,
+                                           sizeof(value)));
+    EXPECT_THROW(preparations[0].estimate_memory(runtime), std::invalid_argument);
+    EXPECT_THROW(preparations[0].execute(runtime), std::invalid_argument);
+  }
   runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT),
                                          {512, std::numeric_limits<std::int64_t>::max() - 15},
                                          &value, sizeof(value)));
@@ -495,9 +486,7 @@ TEST(MatMulKernel, RuntimeSessionPreparesWideInitializersBeforeInference) {
   ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(runtime, "", "MatMul"));
   rt_ns::RuntimeSession session(model);
   session.Prepare(runtime);
-  const bool available =
-      ml_cpu_compute::EffectiveGemmSimdLevel() >= ml_cpu_compute::SimdLevel::kAVX2;
-  const std::size_t prepared_bytes = available ? b.size() * sizeof(float) : 0;
+  const std::size_t prepared_bytes = b.size() * sizeof(float);
   EXPECT_EQ(session.prepared_bytes(), prepared_bytes);
   EXPECT_FALSE(runtime.HasValue("Y"));
   runtime.Set("A", rt_ns::Tensor::FromFloat("A", {17, k}, std::vector<float>(17 * k, 0.5f)));
@@ -509,3 +498,232 @@ TEST(MatMulKernel, RuntimeSessionPreparesWideInitializersBeforeInference) {
 }
 
 } // namespace
+
+namespace {
+
+rt_ns::Tensor MakeQuarterTensor(rt_ns::DataType type, const rt_ns::Shape &shape, int seed) {
+  // Quarter-valued inputs keep every partial sum exact, so both paths must agree bitwise.
+  std::vector<float> values(static_cast<std::size_t>(shape.product()));
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    values[index] = static_cast<float>(static_cast<int>((index * 13 + seed) % 17) - 8) / 4.0f;
+  }
+  switch (type) {
+  case rt_ns::DataType::FLOAT:
+    return rt_ns::Tensor::FromFloat("", shape, values);
+  case rt_ns::DataType::DOUBLE:
+    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+  case rt_ns::DataType::FLOAT16:
+    return rt_ns::MakeFloat16Tensor("", shape, values);
+  default:
+    return rt_ns::MakeBfloat16Tensor("", shape, values);
+  }
+}
+
+} // namespace
+
+TEST(MatMulKernel, PreparedWeightsMatchUnpreparedProductsForAllTypes) {
+  struct Case {
+    rt_ns::Shape a;
+    rt_ns::Shape b;
+  };
+  const std::vector<Case> cases = {
+      {{5, 37}, {37, 21}}, {{2, 3, 300}, {300, 17}}, {{40}, {40, 9}}, {{1, 7}, {7, 3}}};
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("MatMul");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  for (const auto &test : cases) {
+    for (const auto type : {rt_ns::DataType::FLOAT, rt_ns::DataType::DOUBLE,
+                            rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
+      SCOPED_TRACE(::testing::Message() << "A rank=" << test.a.size() << " K=" << test.b[0]
+                                        << " type=" << static_cast<int>(type));
+      const auto a = MakeQuarterTensor(type, test.a, 1);
+      const auto b = MakeQuarterTensor(type, test.b, 2);
+      onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+      kernel.set_node(node);
+      const auto expected = kernel(a, b);
+      std::vector<rt_ns::KernelPreparation> preparations;
+      kernel.DeclarePreparations({"B"}, preparations);
+      ASSERT_EQ(preparations.size(), 1U);
+      rt_ns::RuntimeContext runtime(MakeCtx());
+      runtime.Set("A", a);
+      runtime.Set("B", b);
+      preparations[0].execute(runtime);
+      EXPECT_GT(runtime.value_store().prepared_bytes(), 0U);
+      runtime.set_kernel_usage_enabled(true);
+      kernel.Run(runtime);
+      const auto usage = runtime.GetKernelUsage();
+      const bool prepared =
+          std::find(usage.begin(), usage.end(), "MatMul.prepared_b") != usage.end();
+      // FP32 single-row products keep the dedicated streaming kernel.
+      const bool single_row = test.a.size() == 1 || test.a[0] == 1;
+      EXPECT_EQ(prepared, !(type == rt_ns::DataType::FLOAT && single_row));
+      const auto &actual = runtime.Get("Y");
+      ASSERT_EQ(actual.shape, expected.shape);
+      ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
+      EXPECT_TRUE(
+          std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
+    }
+  }
+}
+
+TEST(MatMulKernel, WideFp32DecodeUsesPreparedAVX2Weights) {
+  constexpr std::int64_t k = 192, n = 4099;
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("MatMul");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+  kernel.set_node(node);
+  std::vector<rt_ns::KernelPreparation> preparations;
+  kernel.DeclarePreparations({"B"}, preparations);
+  ASSERT_EQ(preparations.size(), 1U);
+  rt_ns::RuntimeContext runtime(MakeCtx());
+  runtime.set_kernel_usage_enabled(true);
+  const auto a = MakeQuarterTensor(rt_ns::DataType::FLOAT, {1, 1, k}, 1);
+  const auto b = MakeQuarterTensor(rt_ns::DataType::FLOAT, {k, n}, 2);
+  runtime.Set("A", a);
+  runtime.Set("B", b);
+  preparations[0].execute(runtime);
+  kernel.Run(runtime);
+  const auto usage = runtime.GetKernelUsage();
+  const bool prepared = std::find(usage.begin(), usage.end(), "MatMul.prepared_b") != usage.end();
+  const bool supported =
+      ml_cpu_compute::EffectiveGemmSimdLevel() == ml_cpu_compute::SimdLevel::kAVX2;
+  EXPECT_EQ(prepared, supported);
+  const auto expected = kernel(a, b);
+  const auto &actual = runtime.Get("Y");
+  ASSERT_EQ(actual.shape, (rt_ns::Shape{1, 1, n}));
+  ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
+  EXPECT_TRUE(std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
+}
+
+TEST(MatMulKernel, DecodeCompactsConstantFp32OnlyWhenEveryWeightIsExact) {
+  namespace gemm = ml_cpu_compute::detail;
+  constexpr std::size_t k = 192, n = 1024;
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("MatMul");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  const auto a = MakeQuarterTensor(rt_ns::DataType::FLOAT, {1, 1, k}, 5);
+  std::vector<float> values(k * n, 0.125f);
+  const bool supported = gemm::CanPackGemmPreparedBFloat16(n, k, values.data());
+  for (const bool exact : {true, false}) {
+    const bool compact = exact && supported;
+    values.back() = exact ? 0.125f : std::nextafter(0.125f, 1.0f);
+    const auto b = rt_ns::Tensor::FromFloat("B", {k, n}, values);
+    onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+    kernel.set_node(node);
+    std::vector<rt_ns::KernelPreparation> preparations;
+    kernel.DeclarePreparations({"B"}, preparations);
+    ASSERT_EQ(preparations.size(), 1U);
+    rt_ns::RuntimeContext runtime(MakeCtx());
+    runtime.set_kernel_usage_enabled(true);
+    runtime.Set("A", a);
+    runtime.Set("B", b);
+    const auto bytes = k * n * (compact ? sizeof(std::uint16_t) : sizeof(float));
+    EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, bytes);
+    preparations[0].execute(runtime);
+    EXPECT_EQ(runtime.value_store().prepared_bytes(), bytes);
+    kernel.Run(runtime);
+    const auto usage = runtime.GetKernelUsage();
+    EXPECT_EQ(std::find(usage.begin(), usage.end(), "MatMul.prepared_b.f16_storage") != usage.end(),
+              compact);
+    const auto expected = kernel(a, b);
+    const auto &actual = runtime.Get("Y");
+    ASSERT_EQ(actual.shape, expected.shape);
+    for (std::size_t i = 0; i < n; ++i) {
+      EXPECT_FLOAT_EQ(actual.AsFloat()[i], expected.AsFloat()[i]);
+    }
+  }
+}
+
+TEST(MatMulKernel, Float16WeightsKeepBinary16PanelsWhenSupported) {
+  namespace gemm = ml_cpu_compute::detail;
+  constexpr std::int64_t k = 192, n = 130;
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("MatMul");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  const bool compact = gemm::CanPackGemmPreparedBHalfCompact(false, n, k);
+  EXPECT_FALSE(gemm::CanPackGemmPreparedBHalfCompact(true, n, k));
+  const auto b = MakeQuarterTensor(rt_ns::DataType::FLOAT16, {k, n}, 2);
+  for (const rt_ns::Shape &a_shape : {rt_ns::Shape{1, 1, k}, rt_ns::Shape{2, 5, k}}) {
+    SCOPED_TRACE(::testing::Message() << "rows=" << a_shape[0] * a_shape[1]);
+    const auto a = MakeQuarterTensor(rt_ns::DataType::FLOAT16, a_shape, 1);
+    onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+    kernel.set_node(node);
+    std::vector<rt_ns::KernelPreparation> preparations;
+    kernel.DeclarePreparations({"B"}, preparations);
+    ASSERT_EQ(preparations.size(), 1U);
+    rt_ns::RuntimeContext runtime(MakeCtx());
+    runtime.Set("A", a);
+    runtime.Set("B", b);
+    const std::size_t bytes =
+        compact ? gemm::GemmPreparedBElements<std::uint16_t>(n, k) * sizeof(std::uint16_t)
+                : gemm::GemmPreparedBElements<float>(n, k) * sizeof(float);
+    EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, bytes);
+    preparations[0].execute(runtime);
+    EXPECT_EQ(runtime.value_store().prepared_bytes(), bytes);
+    runtime.set_kernel_usage_enabled(true);
+    kernel.Run(runtime);
+    const auto usage = runtime.GetKernelUsage();
+    EXPECT_NE(std::find(usage.begin(), usage.end(), "MatMul.prepared_b"), usage.end());
+    const auto expected = kernel(a, b);
+    const auto &actual = runtime.Get("Y");
+    ASSERT_EQ(actual.shape, expected.shape);
+    ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
+    EXPECT_TRUE(std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
+  }
+}
+
+TEST(MatMulKernel, WidePreparedProductPreservesBatchesForAttentionAndFfnShapes) {
+  using ml_cpu_compute::GemmOutputConversion;
+  constexpr std::int64_t batch = 2;
+  struct Case {
+    std::int64_t rows, k, n;
+  };
+  constexpr Case cases[] = {{65, 193, 97}, {37, 769, 193}, {32, 65, 4113}};
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("MatMul");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  for (const auto &[rows, k, n] : cases) {
+    for (const auto &[type, conversion] :
+         {std::pair{rt_ns::DataType::FLOAT, GemmOutputConversion::kNone},
+          std::pair{rt_ns::DataType::FLOAT16, GemmOutputConversion::kFloat16},
+          std::pair{rt_ns::DataType::BFLOAT16, GemmOutputConversion::kBFloat16}}) {
+      SCOPED_TRACE(::testing::Message()
+                   << "K=" << k << " N=" << n << " type=" << static_cast<int>(type));
+      const auto a = MakeQuarterTensor(type, {batch, rows, k}, 1);
+      const auto b = MakeQuarterTensor(type, {k, n}, 2);
+      onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+      kernel.set_node(node);
+      const auto expected = kernel(a, b);
+      std::vector<rt_ns::KernelPreparation> preparations;
+      kernel.DeclarePreparations({"B"}, preparations);
+      ASSERT_EQ(preparations.size(), 1U);
+      rt_ns::RuntimeContext runtime(MakeCtx());
+      runtime.Set("A", a);
+      runtime.Set("B", b);
+      preparations[0].execute(runtime);
+      runtime.set_kernel_usage_enabled(true);
+      kernel.Run(runtime);
+      const auto usage = runtime.GetKernelUsage();
+      const bool wide =
+          std::find(usage.begin(), usage.end(), "MatMul.prepared_b.wide") != usage.end();
+      EXPECT_EQ(wide,
+                ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(64, 4096, 64, conversion));
+      const auto &actual = runtime.Get("Y");
+      ASSERT_EQ(actual.shape, (rt_ns::Shape{batch, rows, n}));
+      ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
+      EXPECT_TRUE(
+          std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
+    }
+  }
+}

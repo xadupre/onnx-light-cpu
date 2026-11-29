@@ -2727,6 +2727,7 @@ TEST(AttentionExecutionInfo, ReportsActualDispatchAndResetsReusedInfo) {
       EXPECT_FALSE(info.tile_conversion);
       EXPECT_FALSE(info.tile_packing);
       EXPECT_EQ(info.query_tile, kv_len == 1 ? 0 : (q_len < 16 ? 1 : q_len));
+      const auto optimized_info = info;
       std::vector<float> qk_output(2 * q_len * kv_len);
       for (int fallback = 0; fallback < 3; ++fallback) {
         plan.softmax_fp64 = fallback == 0;
@@ -2735,10 +2736,12 @@ TEST(AttentionExecutionInfo, ReportsActualDispatchAndResetsReusedInfo) {
         ml_cpu_compute::ComputeAttentionFloat32(plan, q.data(), k.data(), v.data(), nullptr,
                                                 y.data(), nullptr, nullptr, nullptr,
                                                 fallback == 2 ? qk_output.data() : nullptr, &info);
-        EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kMaterialized);
-        EXPECT_EQ(info.query_tile, 0);
-        EXPECT_EQ(info.kv_tile, 0);
-        EXPECT_EQ(info.output_tile_elements, 0);
+        EXPECT_EQ(info.path,
+                  fallback == 1 ? optimized_info.path : AttentionExecutionPath::kMaterialized);
+        EXPECT_EQ(info.query_tile, fallback == 1 ? optimized_info.query_tile : 0);
+        EXPECT_EQ(info.kv_tile, fallback == 1 ? optimized_info.kv_tile : 0);
+        EXPECT_EQ(info.output_tile_elements,
+                  fallback == 1 ? optimized_info.output_tile_elements : 0);
       }
     }
   }
@@ -3081,33 +3084,66 @@ TEST(ComputeAttentionBFloat16Streaming, TiledGqaTailsMatchFloat32Reference) {
   ExpectClose(half_precision::FromBFloat16(y16), expected, 3e-2f);
 }
 
-// Roadmap PR14: a plan with a requested `present` output must never
-// dispatch to streaming, since it necessarily materializes a full observable
-// tensor (like `qk_matmul_output`, covered by
-// ComputeAttentionFloat32.QkMatmulOutputModesCaptureEachStage above).
-TEST(ComputeAttentionFloat32, PresentOutputSelectsMaterializedExecution) {
+TEST(ComputeAttentionFloat32, PresentOutputsKeepOptimizedPrefillAndDecode) {
   ml_cpu_compute::AttentionDescriptor descriptor;
   descriptor.has_present_key = true;
   descriptor.has_present_value = true;
-  constexpr std::size_t batch = 1, heads = 1, q_len = 1, kv_len = 4, head_dim = 4, v_head_dim = 4;
-  const std::int64_t q_shape[] = {batch, heads, q_len, head_dim};
-  const std::int64_t k_shape[] = {batch, heads, kv_len, head_dim};
-  const std::int64_t v_shape[] = {batch, heads, kv_len, v_head_dim};
-  ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank4, q_shape,
-                                     k_shape, v_shape, {},
-                                     ml_cpu_compute::AttentionMaskKind::kNone);
-  EXPECT_TRUE(plan.has_present_output);
+  descriptor.q_num_heads = 2;
+  descriptor.kv_num_heads = 1;
+  descriptor.is_causal = true;
+  constexpr std::int64_t head_dim = 96, context = 256;
+  const auto past_k = RandomTensor(context * head_dim, 650);
+  const auto past_v = RandomTensor(context * head_dim, 651);
+  for (const bool decode : {false, true}) {
+    SCOPED_TRACE(decode);
+    const std::int64_t q_len = decode ? 1 : context;
+    const std::int64_t past_len = decode ? context : 0;
+    const std::int64_t q_shape[] = {1, q_len, 2 * head_dim};
+    const std::int64_t kv_shape[] = {1, q_len, head_dim};
+    const std::int64_t past_shape[] = {1, 1, past_len, head_dim};
+    const std::int64_t mask_shape[] = {1, 1, 1, past_len + q_len};
+    const AttentionPlan plan(descriptor, AttentionLayout::kRank3, q_shape, kv_shape, kv_shape,
+                             mask_shape, AttentionMaskKind::kBoolean, past_shape, past_shape);
+    const auto q = RandomTensor(q_len * 2 * head_dim, 652);
+    const auto k = RandomTensor(q_len * head_dim, 653);
+    const auto v = RandomTensor(q_len * head_dim, 654);
+    std::vector<std::uint8_t> mask(past_len + q_len, 1);
+    mask[0] = 0;
+    std::vector<float> actual(q.size()), expected(q.size());
+    ml_cpu_compute::AttentionExecutionInfo info;
+    ComputeAttentionFloat32(plan, q.data(), k.data(), v.data(), mask.data(), actual.data(),
+                            past_k.data(), past_v.data(), nullptr, nullptr, &info);
+    EXPECT_EQ(info.path, decode ? ml_cpu_compute::AttentionExecutionPath::kStreaming
+                                : ml_cpu_compute::AttentionExecutionPath::kTiled);
+    ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(),
+                                                        mask.data(), expected.data(), past_k.data(),
+                                                        past_v.data());
+    ExpectClose(actual, expected, 3e-5f);
+  }
+}
 
-  const auto q = RandomTensor(batch * heads * q_len * head_dim, 651);
-  const auto k = RandomTensor(batch * heads * kv_len * head_dim, 652);
-  const auto v = RandomTensor(batch * heads * kv_len * v_head_dim, 653);
-  std::vector<float> y(batch * heads * q_len * v_head_dim);
-  std::vector<float> materialized_y(batch * heads * q_len * v_head_dim);
-
-  ml_cpu_compute::ComputeAttentionFloat32(plan, q.data(), k.data(), v.data(), nullptr, y.data());
-  ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
-                                                      materialized_y.data());
-  ExpectClose(y, materialized_y, 0.0f);
+TEST(ComputeAttentionFloat32, PresentOutputsPreserveMaskedNonfiniteValues) {
+  ml_cpu_compute::AttentionDescriptor descriptor;
+  descriptor.has_present_key = true;
+  descriptor.has_present_value = true;
+  constexpr std::int64_t length = 17;
+  const std::int64_t shape[] = {1, 1, length, 1};
+  const std::int64_t mask_shape[] = {length};
+  const AttentionPlan plan(descriptor, AttentionLayout::kRank4, shape, shape, shape, mask_shape,
+                           AttentionMaskKind::kBoolean);
+  const std::vector<float> q(length, 0), k(length, 0);
+  std::vector<float> v(length, 2);
+  v[0] = std::numeric_limits<float>::quiet_NaN();
+  std::vector<std::uint8_t> mask(length, 1);
+  mask[0] = 0;
+  std::vector<float> y(length);
+  ml_cpu_compute::AttentionExecutionInfo info;
+  ComputeAttentionFloat32(plan, q.data(), k.data(), v.data(), mask.data(), y.data(), nullptr,
+                          nullptr, nullptr, nullptr, &info);
+  EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kMaterialized);
+  for (const float value : y) {
+    EXPECT_FLOAT_EQ(value, 2.0f);
+  }
 }
 
 // ---- Tests for softmax_precision = 0 (UNDEFINED / default) ----
@@ -3175,10 +3211,7 @@ TEST(ComputeAttentionFloat32, PresentKeyValueMatchesConcatenatedInput) {
     }
   }
 
-  // Use the kernel's Compute path indirectly by using the plan to create
-  // present output shapes and verifying the concatenation manually. Below we
-  // call the materialized path (which is what ComputeAttentionFloat32 selects
-  // when has_present_output is true) and then verify Y is correct.
+  // Verify Y with a segmented cache against attention on the concatenated inputs.
   std::vector<float> y(batch * heads * q_len * v_head_dim);
   ml_cpu_compute::ComputeAttentionFloat32(plan, q.data(), k.data(), v.data(), nullptr, y.data(),
                                           past_k.data(), past_v.data());

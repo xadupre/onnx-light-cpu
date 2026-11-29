@@ -7,10 +7,14 @@
 #include "onnx_core/runtime/kernels/kernel_context.h"
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
+#include "onnx_light_cpu/kernels/math/prepared_gemm_weights.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
 #ifndef ONNX_LIGHT_NAMESPACE
 #define ONNX_LIGHT_NAMESPACE onnx_light
@@ -72,6 +76,12 @@ public:
   /// ``rt``.
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
 
+  /// A constant ``B`` is packed once into shared panels for every supported dtype.
+  bool HasPreparations(const std::unordered_set<std::string> &immutable_inputs) const override;
+  void DeclarePreparations(
+      const std::unordered_set<std::string> &immutable_inputs,
+      std::vector<ONNX_LIGHT_NAMESPACE::core::runtime::KernelPreparation> &preparations) override;
+
   /// Allocates a fresh output tensor and writes
   /// ``alpha * op(A) @ op(B) + beta * C`` into it, broadcasting the bias ``c``
   /// to the ``M x N`` output shape. When ``rt`` is non-null its allocator backs
@@ -98,6 +108,7 @@ private:
   /// the ``impl`` layer.
   struct GemmPlanCache;
   std::unique_ptr<GemmPlanCache> plan_cache_;
+  std::unique_ptr<PreparedGemmWeights> prepared_weights_;
 
   struct Tuning {
     std::size_t mc = 0;
@@ -118,7 +129,7 @@ private:
           const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &b,
           const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *c, float alpha, float beta,
           bool trans_a, bool trans_b, ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt,
-          GemmPlanCache *cache, const Tuning &tuning) const;
+          GemmPlanCache *cache, const Tuning &tuning, const PreparedGemmWeights *prepared) const;
 };
 
 /// Registers the onnx-light-cpu ``Gemm`` kernel into onnx-light's shared

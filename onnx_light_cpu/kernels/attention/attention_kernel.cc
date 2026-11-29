@@ -477,7 +477,7 @@ Tensor AttentionKernel::operator()(const NodeProto &node, const Tensor &q, const
                                    const Tensor &v, const Tensor *mask, RuntimeContext *rt,
                                    const Tensor *past_k, const Tensor *past_v,
                                    const Tensor *nonpad_kv_seqlen, const Tensor *head_sink) const {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(rt);
   const ml_cpu_compute::AttentionDescriptor descriptor = BuildAttentionDescriptor(node);
   Tensor qk_output, present_key, present_value;
   return Compute(q, k, v, mask, past_k, past_v, nonpad_kv_seqlen, descriptor, rt, &qk_output,
@@ -485,7 +485,7 @@ Tensor AttentionKernel::operator()(const NodeProto &node, const Tensor &q, const
 }
 
 void AttentionKernel::Run(RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   rt.RecordKernelUsage(kName);
   const NodeProto &node = *node_;
   const ml_cpu_compute::AttentionDescriptor descriptor = BuildAttentionDescriptor(node);

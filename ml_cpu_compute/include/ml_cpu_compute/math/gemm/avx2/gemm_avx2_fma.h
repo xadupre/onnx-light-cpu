@@ -27,6 +27,21 @@ void GemmSkinnyM1Range_AVX2_F32(std::size_t N, std::size_t K, float alpha, const
                                 const float *B, float beta, const float *C, float *Y,
                                 std::size_t begin, std::size_t end);
 
+// Single-row product over a range of packed 16-column panels.
+inline constexpr std::size_t kGemmPreparedBRowPanelsAVX2 = 4;
+void GemmPreparedBRowRange_AVX2_F32(std::size_t n, std::size_t k, float alpha, const float *a,
+                                    const float *packed_b, float beta, const float *c, float *y,
+                                    std::size_t begin, std::size_t end);
+
+// Pure product of M rows with up to two 16-column FP32 panels. A is packed
+// depth-major within tiles of three rows; the caller owns panel scheduling.
+inline constexpr std::size_t kGemmPreparedBWideRowsAVX2 = 3;
+void GemmPreparedBProductPanel_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                    const float *a, const float *b, std::size_t y_stride, float *y);
+void GemmPreparedBProductPanelBF16_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                        const float *a, const float *b, std::size_t y_stride,
+                                        std::uint16_t *y);
+
 void GemmMicroTile_AVX2FMA_F32(std::size_t mr, std::size_t nb, std::size_t K, float alpha,
                                float beta, const float *Bmat, std::size_t N, const float *Crow_base,
                                std::size_t Cstride, float *Yrow_base, std::size_t Ystride,
@@ -84,6 +99,19 @@ void GemmDecodeFloat8ToFloat32_AVX2(const float *table, const std::uint8_t *src,
                                     std::size_t n);
 
 #ifdef ML_CPU_COMPUTE_HAVE_F16C
+bool GemmIsExactlyFloat16_F16C(const float *values, std::size_t count);
+void GemmPreparedBProductPanelF16_F16C(std::size_t m, std::size_t columns, std::size_t k,
+                                       const float *a, const float *b, std::size_t y_stride,
+                                       std::uint16_t *y);
+void GemmWidenPreparedBStripe_F16C(std::size_t k, const std::uint16_t *b, float *panel);
+void GemmPreparedBRowRange_AVX2_F32(std::size_t n, std::size_t k, float alpha, const float *a,
+                                    const std::uint16_t *packed_b, float beta, const float *c,
+                                    float *y, std::size_t begin, std::size_t end);
+void GemmMicroTile_AVX2F16CPreparedF32(std::size_t mr, std::size_t nb, std::size_t k, float alpha,
+                                       float beta, const std::uint16_t *b, std::size_t b_stride,
+                                       const float *c, std::size_t c_stride, float *y,
+                                       std::size_t y_stride, GemmAccumMode mode, const float *a);
+
 void GemmSkinnyM1Range_AVX2_F16C(std::size_t N, std::size_t K, float alpha, const std::uint16_t *A,
                                  const std::uint16_t *B, float *Y, std::size_t begin,
                                  std::size_t end);

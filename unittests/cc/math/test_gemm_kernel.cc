@@ -2994,3 +2994,373 @@ TEST(GemmFloat8, Float8CorrectnessGateCorpus) {
     CheckGemmFloat8(format, false, false, 5, 7, 0, 1.0f, seed++);    // empty K
   }
 }
+
+namespace {
+
+template <typename T>
+std::vector<T> ExpandPreparedBias(ml_cpu_compute::GemmBroadcast layout, std::size_t m,
+                                  std::size_t n, const std::vector<T> &bias) {
+  if (layout == ml_cpu_compute::GemmBroadcast::kNone) {
+    return {};
+  }
+  std::vector<T> expanded(m * n);
+  for (std::size_t row = 0; row < m; ++row) {
+    for (std::size_t col = 0; col < n; ++col) {
+      switch (layout) {
+      case ml_cpu_compute::GemmBroadcast::kScalar:
+        expanded[row * n + col] = bias[0];
+        break;
+      case ml_cpu_compute::GemmBroadcast::kRow:
+        expanded[row * n + col] = bias[col];
+        break;
+      case ml_cpu_compute::GemmBroadcast::kColumn:
+        expanded[row * n + col] = bias[row];
+        break;
+      default:
+        expanded[row * n + col] = bias[row * n + col];
+      }
+    }
+  }
+  return expanded;
+}
+
+std::size_t PreparedBiasSize(ml_cpu_compute::GemmBroadcast layout, std::size_t m, std::size_t n) {
+  switch (layout) {
+  case ml_cpu_compute::GemmBroadcast::kNone:
+    return 0;
+  case ml_cpu_compute::GemmBroadcast::kScalar:
+    return 1;
+  case ml_cpu_compute::GemmBroadcast::kRow:
+    return n;
+  case ml_cpu_compute::GemmBroadcast::kColumn:
+    return m;
+  default:
+    return m * n;
+  }
+}
+
+// Runs every block in reverse order to expose ordering assumptions between work items.
+struct ReversePreparedExecutor {
+  std::int64_t maximum_blocks = 0;
+
+  static void Run(void *context, std::int64_t blocks, void *task_context,
+                  ml_cpu_compute::ExecutionBlockFn task) {
+    auto &self = *static_cast<ReversePreparedExecutor *>(context);
+    self.maximum_blocks = std::max(self.maximum_blocks, blocks);
+    for (std::int64_t block = blocks; block-- > 0;) {
+      task(task_context, block);
+    }
+  }
+};
+
+template <typename T>
+void CheckPreparedB(std::size_t m, std::size_t n, std::size_t k, bool trans_b,
+                    ml_cpu_compute::GemmBroadcast layout, unsigned seed) {
+  SCOPED_TRACE(::testing::Message() << "M=" << m << " N=" << n << " K=" << k << " trans_b="
+                                    << trans_b << " layout=" << static_cast<int>(layout));
+  const auto random = [](std::size_t size, unsigned value_seed) {
+    if constexpr (std::is_same_v<T, float>) {
+      return RandomVector(size, value_seed);
+    } else {
+      return RandomVectorD(size, value_seed);
+    }
+  };
+  const auto a = random(m * k, seed);
+  const auto b = random(k * n, seed + 1);
+  const auto bias = random(PreparedBiasSize(layout, m, n), seed + 2);
+  std::vector<T> packed(ml_cpu_compute::detail::GemmPreparedBElements<T>(n, k),
+                        std::numeric_limits<T>::quiet_NaN());
+  ml_cpu_compute::detail::PackGemmPreparedB(trans_b, n, k, b.data(), packed.data());
+  constexpr std::size_t width = ml_cpu_compute::detail::GemmPreparedBPanelWidth<T>();
+  const std::size_t last = (n - 1) / width * width;
+  for (std::size_t depth = 0; depth < k; ++depth) {
+    for (std::size_t col = n - last; col < width; ++col) {
+      ASSERT_EQ(packed[last * k + depth * width + col], T(0)) << depth << ',' << col;
+    }
+  }
+  std::vector<T> workspace(ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(m, k, false));
+  std::vector<T> output(m * n, std::numeric_limits<T>::quiet_NaN());
+  ReversePreparedExecutor executor;
+  ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &ReversePreparedExecutor::Run};
+  {
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    ml_cpu_compute::detail::GemmPreparedB(
+        m, n, k, T(0.75), a.data(), packed.data(),
+        ml_cpu_compute::detail::GemmPreparedBBias<T>{bias.data(), layout, T(0.5)}, output.data(),
+        workspace.empty() ? nullptr : workspace.data());
+  }
+  const auto expanded = ExpandPreparedBias(layout, m, n, bias);
+  const auto expected =
+      ReferenceGemm<T>(false, trans_b, m, n, k, T(0.75), a, b, T(0.5),
+                       layout == ml_cpu_compute::GemmBroadcast::kNone ? nullptr : &expanded);
+  const T tolerance = std::is_same_v<T, float> ? T(1e-5) * static_cast<T>(k) : T(1e-12);
+  for (std::size_t index = 0; index < output.size(); ++index) {
+    ASSERT_NEAR(output[index], expected[index], tolerance) << index;
+  }
+}
+
+constexpr std::array<ml_cpu_compute::GemmBroadcast, 5> kPreparedBiasLayouts = {
+    ml_cpu_compute::GemmBroadcast::kNone, ml_cpu_compute::GemmBroadcast::kScalar,
+    ml_cpu_compute::GemmBroadcast::kRow, ml_cpu_compute::GemmBroadcast::kColumn,
+    ml_cpu_compute::GemmBroadcast::kMatrix};
+
+} // namespace
+
+TEST(GemmPreparedB, Float32MatchesReferenceForTailsChunksTransposesAndBiases) {
+  unsigned seed = 100;
+  for (const std::size_t m : {1u, 5u, 13u, 130u}) {
+    for (const std::size_t n : {1u, 17u, 40u}) {
+      for (const std::size_t k : {3u, 300u}) {
+        for (const bool trans_b : {false, true}) {
+          for (const auto layout : kPreparedBiasLayouts) {
+            CheckPreparedB<float>(m, n, k, trans_b, layout, seed++);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(GemmPreparedB, WideSingleRowHandlesPanelTailAndAliasedBias) {
+  constexpr std::size_t n = 4111, k = 193;
+  const auto a = RandomVector(k, 21);
+  auto b = RandomVector(k * n, 22);
+  b[0] = std::numeric_limits<float>::infinity();
+  b[n - 1] = std::numeric_limits<float>::quiet_NaN();
+  const auto bias = RandomVector(n, 23);
+  std::vector<float> packed(ml_cpu_compute::detail::GemmPreparedBElements<float>(n, k));
+  ml_cpu_compute::detail::PackGemmPreparedB(false, n, k, b.data(), packed.data());
+  for (const float beta : {0.0f, 0.5f}) {
+    auto output = beta == 0 ? std::vector<float>(n, std::numeric_limits<float>::quiet_NaN()) : bias;
+    const auto expected = ReferenceGemm(false, false, 1, n, k, 0.75f, a, b, beta, &bias);
+    ReversePreparedExecutor executor;
+    ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &ReversePreparedExecutor::Run};
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    ml_cpu_compute::detail::GemmPreparedB(
+        1, n, k, 0.75f, a.data(), packed.data(),
+        {output.data(), ml_cpu_compute::GemmBroadcast::kRow, beta}, output.data(), nullptr);
+    EXPECT_GT(executor.maximum_blocks, 1);
+    for (std::size_t i = 0; i < n; ++i) {
+      if (std::isnan(expected[i])) {
+        EXPECT_TRUE(std::isnan(output[i])) << i;
+      } else if (std::isinf(expected[i])) {
+        EXPECT_EQ(output[i], expected[i]) << i;
+      } else {
+        EXPECT_NEAR(output[i], expected[i], 1e-4f) << i;
+      }
+    }
+  }
+}
+
+TEST(GemmPreparedB, CompactStorageRejectsAnyLossOfPrecision) {
+  namespace gemm = ml_cpu_compute::detail;
+  constexpr std::size_t n = 65, k = 65;
+  std::vector<float> b(n * k, 0.125f);
+  b[0] = -0.0f;
+  b[1] = std::ldexp(1.0f, -24);
+  b.back() = 65504.0f;
+#if defined(ML_CPU_COMPUTE_HAVE_AVX2_FMA) && defined(ML_CPU_COMPUTE_HAVE_F16C)
+  const bool supported =
+      ml_cpu_compute::EffectiveGemmSimdLevel() == ml_cpu_compute::SimdLevel::kAVX2 &&
+      ml_cpu_compute::CpuSupportsF16C();
+#else
+  constexpr bool supported = false;
+#endif
+  ASSERT_EQ(gemm::CanPackGemmPreparedBFloat16(n, k, b.data()), supported);
+  if (!supported) {
+    return;
+  }
+  EXPECT_THROW(
+      gemm::CanPackGemmPreparedBFloat16(std::numeric_limits<std::size_t>::max() / k, k, b.data()),
+      std::invalid_argument);
+  std::vector<std::uint16_t> packed(gemm::GemmPreparedBElements<std::uint16_t>(n, k));
+  gemm::PackGemmPreparedBFloat16(n, k, b.data(), packed.data());
+  EXPECT_EQ(packed[0], 0x8000);
+  EXPECT_EQ(packed[1], 0x0001);
+  for (const std::size_t index : {std::size_t{2}, b.size() - 1}) {
+    const float saved = b[index];
+    for (const float invalid :
+         {std::nextafter(0.125f, 1.0f), 65536.0f, std::numeric_limits<float>::infinity(),
+          std::numeric_limits<float>::quiet_NaN()}) {
+      b[index] = invalid;
+      EXPECT_FALSE(gemm::CanPackGemmPreparedBFloat16(n, k, b.data()));
+    }
+    b[index] = saved;
+  }
+}
+
+TEST(GemmPreparedB, CompactStorageKeepsFp32ArithmeticAndBoundsWorkerWakeups) {
+  namespace gemm = ml_cpu_compute::detail;
+  constexpr std::size_t k = 193;
+  for (const auto &[m, n] : {std::pair{1U, 65U}, {1U, 4099U}, {7U, 79U}}) {
+    auto b = RandomVector(k * n, 22);
+    for (float &value : b) {
+      value = gemm::Float16BitsToFloat(gemm::FloatToFloat16Bits(value));
+    }
+    if (!gemm::CanPackGemmPreparedBFloat16(n, k, b.data())) {
+      GTEST_SKIP() << "Compact FP32 storage requires AVX2/FMA and F16C";
+    }
+    const auto a = RandomVector(m * k, 21);
+    auto y = RandomVector(m * n, 23);
+    const auto expected = ReferenceGemm(false, false, m, n, k, 0.75f, a, b, 0.5f, &y);
+    std::vector<std::uint16_t> packed(gemm::GemmPreparedBElements<std::uint16_t>(n, k));
+    gemm::PackGemmPreparedBFloat16(n, k, b.data(), packed.data());
+    ReversePreparedExecutor executor;
+    ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &ReversePreparedExecutor::Run};
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    gemm::GemmPreparedBFloat16Storage(m, n, k, 0.75f, a.data(), packed.data(),
+                                      {y.data(), ml_cpu_compute::GemmBroadcast::kMatrix, 0.5f},
+                                      y.data());
+    if (m == 1) {
+      EXPECT_EQ(executor.maximum_blocks > 1, n > 1024);
+    }
+    for (std::size_t index = 0; index < y.size(); ++index) {
+      EXPECT_NEAR(y[index], expected[index], 1e-4f) << index;
+    }
+  }
+}
+
+TEST(GemmPreparedB, Float64MatchesReferenceForTailsChunksTransposesAndBiases) {
+  unsigned seed = 400;
+  for (const std::size_t m : {1u, 7u, 70u}) {
+    for (const std::size_t n : {3u, 9u, 33u}) {
+      for (const std::size_t k : {5u, 270u}) {
+        for (const bool trans_b : {false, true}) {
+          for (const auto layout : kPreparedBiasLayouts) {
+            CheckPreparedB<double>(m, n, k, trans_b, layout, seed++);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(GemmPreparedB, HalfWeightsWidenToFloat32Panels) {
+  for (const bool bfloat16 : {false, true}) {
+    for (const bool trans_b : {false, true}) {
+      for (const std::size_t k : {7u, 260u}) {
+        SCOPED_TRACE(::testing::Message()
+                     << "bfloat16=" << bfloat16 << " trans_b=" << trans_b << " K=" << k);
+        constexpr std::size_t m = 11, n = 21;
+        const auto encode = [&](const std::vector<float> &values, std::vector<float> &rounded) {
+          std::vector<std::uint16_t> bits(values.size());
+          rounded.resize(values.size());
+          for (std::size_t index = 0; index < values.size(); ++index) {
+            bits[index] = bfloat16 ? ml_cpu_compute::detail::FloatToBFloat16Bits(values[index])
+                                   : ml_cpu_compute::detail::FloatToFloat16Bits(values[index]);
+            rounded[index] = bfloat16 ? ml_cpu_compute::detail::Bfloat16BitsToFloat(bits[index])
+                                      : ml_cpu_compute::detail::Float16BitsToFloat(bits[index]);
+          }
+          return bits;
+        };
+        std::vector<float> a, b;
+        const auto a_bits = encode(RandomVector(m * k, 31), a);
+        const auto b_bits = encode(RandomVector(k * n, 32), b);
+        std::vector<float> packed(ml_cpu_compute::detail::GemmPreparedBElements<float>(n, k));
+        ml_cpu_compute::detail::PackGemmPreparedBHalf(bfloat16, trans_b, n, k, b_bits.data(),
+                                                      packed.data());
+        std::vector<float> workspace(
+            ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(m, k, true));
+        ASSERT_EQ(workspace.size(), m * k);
+        std::vector<float> output(m * n, std::numeric_limits<float>::quiet_NaN());
+        ml_cpu_compute::detail::GemmPreparedBHalf(bfloat16, m, n, k, 1.5f, a_bits.data(),
+                                                  packed.data(), output.data(), workspace.data());
+        const auto expected = ReferenceGemm<float>(false, trans_b, m, n, k, 1.5f, a, b, 0, nullptr);
+        for (std::size_t index = 0; index < output.size(); ++index) {
+          ASSERT_NEAR(output[index], expected[index], 1e-5f * k) << index;
+        }
+      }
+    }
+  }
+}
+
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
+TEST(GemmPreparedB, Avx2WideProductStoresOnlyValidLanesAndRoundsHalfOutputs) {
+  using namespace ml_cpu_compute;
+  if (DetectSimdLevel() < SimdLevel::kAVX2 || !CpuSupportsFma()) {
+    GTEST_SKIP() << "AVX2/FMA is unavailable";
+  }
+  constexpr std::size_t m = 5, k = 7;
+  const std::vector<float> a(m * k, 1.0f);
+  const auto quiet_nan = std::numeric_limits<float>::quiet_NaN();
+  for (std::size_t n = 1; n <= 32; ++n) {
+    SCOPED_TRACE(n);
+    std::vector<float> b(k * n);
+    for (std::size_t col = 0; col < n; ++col) {
+      b[col] = col == n - 1 ? quiet_nan : 1.0f;
+      b[n + col] = col % 2 == 0 ? 0x1p-11f : 0x1p-8f;
+    }
+    if (n >= 4) {
+      b[0] = -std::numeric_limits<float>::infinity();
+      b[1] = 0x1p-24f;
+      b[n + 1] = 0.0f;
+    }
+    const auto expected = ReferenceGemm<float>(false, false, m, n, k, 1.0f, a, b, 0.0f, nullptr);
+    std::vector<float> packed(detail::GemmPreparedBElements<float>(n, k));
+    detail::PackGemmPreparedB(false, n, k, b.data(), packed.data());
+    // All-ones A has the same contents in row-major and depth-major order.
+    const std::size_t stride = n + 1;
+    std::vector<float> f32(m * stride, -123.0f);
+    GemmPreparedBProductPanel_AVX2(m, n, k, a.data(), packed.data(), stride, f32.data());
+    for (std::size_t row = 0; row < m; ++row) {
+      for (std::size_t col = 0; col < n; ++col) {
+        const auto ref = expected[row * n + col];
+        const auto value = f32[row * stride + col];
+        if (std::isnan(ref)) {
+          EXPECT_TRUE(std::isnan(value));
+        } else {
+          EXPECT_EQ(value, ref);
+        }
+      }
+      EXPECT_EQ(f32[row * stride + n], -123.0f);
+    }
+    const auto check_narrow = [&](auto product, auto encode) {
+      constexpr std::uint16_t sentinel = 0xffff;
+      std::vector<std::uint16_t> y(m * stride, sentinel);
+      product(m, n, k, a.data(), packed.data(), stride, y.data());
+      for (std::size_t row = 0; row < m; ++row) {
+        for (std::size_t col = 0; col < n; ++col) {
+          EXPECT_EQ(y[row * stride + col], encode(expected[row * n + col]));
+        }
+        EXPECT_EQ(y[row * stride + n], sentinel);
+      }
+    };
+    check_narrow(GemmPreparedBProductPanelBF16_AVX2, detail::FloatToBFloat16Bits);
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+    if (CpuSupportsF16C()) {
+      check_narrow(GemmPreparedBProductPanelF16_F16C, detail::FloatToFloat16Bits);
+    }
+#endif
+  }
+}
+#endif
+
+TEST(GemmPreparedB, RejectsMissingBuffersAndAcceptsEmptyOutputs) {
+  const float value = 1;
+  float output = -1;
+  const ml_cpu_compute::detail::GemmPreparedBBias<float> no_bias;
+  EXPECT_EQ(ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(4, 256, false), 0U);
+  EXPECT_EQ(ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(4, 257, false), 4U * 257U);
+  std::vector<float> packed(ml_cpu_compute::detail::GemmPreparedBElements<float>(1, 257), 0);
+  const std::vector<float> a(257, 1);
+  EXPECT_THROW(ml_cpu_compute::detail::GemmPreparedB(1, 1, 257, 1.0f, a.data(), packed.data(),
+                                                     no_bias, &output, nullptr),
+               std::invalid_argument);
+  EXPECT_THROW(ml_cpu_compute::detail::GemmPreparedB(1, 1, 1, 1.0f, nullptr, &value, no_bias,
+                                                     &output, nullptr),
+               std::invalid_argument);
+  EXPECT_THROW(
+      ml_cpu_compute::detail::GemmPreparedB(1, 1, 1, 1.0f, &value, &value,
+                                            ml_cpu_compute::detail::GemmPreparedBBias<float>{
+                                                nullptr, ml_cpu_compute::GemmBroadcast::kRow, 1.0f},
+                                            &output, nullptr),
+      std::invalid_argument);
+  EXPECT_THROW(ml_cpu_compute::detail::PackGemmPreparedB(
+                   false, 1, 1, static_cast<const float *>(nullptr), packed.data()),
+               std::invalid_argument);
+  EXPECT_FLOAT_EQ(output, -1);
+  EXPECT_NO_THROW(ml_cpu_compute::detail::GemmPreparedB(0, 3, 2, 1.0f, nullptr, nullptr, no_bias,
+                                                        nullptr, nullptr));
+  EXPECT_NO_THROW(ml_cpu_compute::detail::PackGemmPreparedB(
+      false, 0, 3, static_cast<const float *>(nullptr), static_cast<float *>(nullptr)));
+}

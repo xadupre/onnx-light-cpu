@@ -770,3 +770,109 @@ TEST(OnnxLightGemmKernel, Opset29ValidationAndZeroBeta) {
 }
 
 } // namespace
+
+TEST(OnnxLightGemmKernel, PreparedConstantWeightsMatchBuiltinForAllTypes) {
+  struct Case {
+    const char *name;
+    rt_ns::Shape a;
+    std::int64_t k;
+    std::int64_t n;
+    rt_ns::Shape c;
+    bool has_bias;
+  };
+  const std::vector<Case> cases = {
+      {"rank2_row_bias_tail", {5, 37}, 37, 21, {21}, true},
+      {"rank2_compact_weight_tails", {7, 67}, 67, 129, {129}, true},
+      {"single_row_compact_weight", {1, 192}, 192, 130, {130}, true},
+      {"chunked_depth", {3, 4, 260}, 260, 37, {37}, true},
+      {"batch_varying_row", {2, 3, 4}, 4, 5, {2, 1, 5}, true},
+      {"column_bias", {2, 3, 4, 5}, 5, 6, {3, 4, 1}, true},
+      {"batch_scalars", {2, 3, 4, 5}, 5, 6, {1, 3, 1, 1}, true},
+      {"matrix_bias", {7, 20}, 20, 18, {7, 18}, true},
+      {"rank5_bias", {2, 3, 2, 4, 5}, 5, 6, {3, 1, 4, 6}, true},
+      {"no_bias", {2, 9, 11}, 11, 33, {}, false},
+  };
+  for (const auto &test : cases) {
+    for (const auto type : {rt_ns::DataType::FLOAT, rt_ns::DataType::DOUBLE,
+                            rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
+      for (const bool trans_b : {false, true}) {
+        SCOPED_TRACE(::testing::Message()
+                     << test.name << " type=" << static_cast<int>(type) << " trans_b=" << trans_b);
+        const auto a = MakeGemmInput(type, test.a, 1);
+        const auto b = MakeGemmInput(
+            type, trans_b ? rt_ns::Shape{test.n, test.k} : rt_ns::Shape{test.k, test.n}, 2);
+        const auto c = MakeGemmInput(type, test.c, 3);
+        const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Gemm builtin(MakeCtx(29));
+        const auto expected =
+            builtin(a, b, test.has_bias ? &c : nullptr, 0.5f, -0.75f, false, trans_b);
+
+        ONNX_LIGHT_NAMESPACE::NodeProto node;
+        node.set_op_type("Gemm");
+        node.add_input("A");
+        node.add_input("B");
+        if (test.has_bias) {
+          node.add_input("C");
+        }
+        node.add_output("Y");
+        auto *trans = node.add_attribute();
+        trans->set_name("transB");
+        trans->set_type(ONNX_LIGHT_NAMESPACE::AttributeProto::INT);
+        trans->set_i(trans_b);
+        for (const auto &[name, value] : {std::pair{"alpha", 0.5f}, std::pair{"beta", -0.75f}}) {
+          auto *attribute = node.add_attribute();
+          attribute->set_name(name);
+          attribute->set_type(ONNX_LIGHT_NAMESPACE::AttributeProto::FLOAT);
+          attribute->set_f(value);
+        }
+        onnx_light_cpu::GemmKernel kernel(MakeCtx(29));
+        kernel.set_node(node);
+        std::vector<rt_ns::KernelPreparation> preparations;
+        kernel.DeclarePreparations({"B"}, preparations);
+        ASSERT_EQ(preparations.size(), 1U);
+        rt_ns::RuntimeContext runtime(MakeCtx(29));
+        runtime.Set("A", a);
+        runtime.Set("B", b);
+        if (test.has_bias) {
+          runtime.Set("C", c);
+        }
+        preparations[0].execute(runtime);
+        EXPECT_GT(runtime.value_store().prepared_bytes(), 0U);
+        runtime.set_kernel_usage_enabled(true);
+        kernel.Run(runtime);
+        const auto usage = runtime.GetKernelUsage();
+        EXPECT_NE(std::find(usage.begin(), usage.end(), "Gemm.prepared_b"), usage.end());
+        ExpectGemmMatches(runtime.Get("Y"), expected);
+      }
+    }
+  }
+}
+
+TEST(OnnxLightGemmKernel, PreparedWeightsAreIgnoredForTransposedA) {
+  const auto a = MakeGemmInput(rt_ns::DataType::FLOAT, {6, 4}, 1);
+  const auto b = MakeGemmInput(rt_ns::DataType::FLOAT, {6, 5}, 2);
+  const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Gemm builtin(MakeCtx());
+  const auto expected = builtin(a, b, nullptr, 1.0f, 0.0f, true, false);
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("Gemm");
+  node.add_input("A");
+  node.add_input("B");
+  node.add_output("Y");
+  auto *trans = node.add_attribute();
+  trans->set_name("transA");
+  trans->set_type(ONNX_LIGHT_NAMESPACE::AttributeProto::INT);
+  trans->set_i(1);
+  onnx_light_cpu::GemmKernel kernel(MakeCtx());
+  kernel.set_node(node);
+  std::vector<rt_ns::KernelPreparation> preparations;
+  kernel.DeclarePreparations({"B"}, preparations);
+  ASSERT_EQ(preparations.size(), 1U);
+  rt_ns::RuntimeContext runtime(MakeCtx());
+  runtime.Set("A", a);
+  runtime.Set("B", b);
+  preparations[0].execute(runtime);
+  runtime.set_kernel_usage_enabled(true);
+  kernel.Run(runtime);
+  const auto usage = runtime.GetKernelUsage();
+  EXPECT_EQ(std::find(usage.begin(), usage.end(), "Gemm.prepared_b"), usage.end());
+  ExpectGemmMatches(runtime.Get("Y"), expected);
+}

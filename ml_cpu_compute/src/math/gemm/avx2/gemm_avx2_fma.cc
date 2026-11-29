@@ -8,6 +8,8 @@
 #include "ml_cpu_compute/math/half_conversion.h"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <immintrin.h>
 #include <type_traits>
 
@@ -43,6 +45,12 @@ template <bool Bfloat16> inline __m256 WidenHalf8(const std::uint16_t *values) {
     return _mm256_cvtph_ps(halves);
   }
 }
+
+inline __m256 LoadPrepared8(const float *values) { return _mm256_loadu_ps(values); }
+
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+inline __m256 LoadPrepared8(const std::uint16_t *values) { return WidenHalf8<false>(values); }
+#endif
 
 inline void Transpose8x8U16(const std::uint16_t *src, std::size_t src_stride, std::uint16_t *dst) {
   const __m128i r0 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src));
@@ -402,6 +410,70 @@ void GemmSkinnyM1Range_AVX2_F32(std::size_t N, std::size_t K, float alpha, const
   GemmSkinnyM1Range(N, K, alpha, A, B, beta, C, Y, begin, end);
 }
 
+template <typename Weight>
+void GemmPreparedBRowRangeImpl(std::size_t n, std::size_t k, float alpha, const float *a,
+                               const Weight *packed_b, float beta, const float *c, float *y,
+                               std::size_t begin, std::size_t end) {
+  constexpr std::size_t width = detail::GemmPreparedBPanelWidth<Weight>();
+  constexpr std::size_t group = 64 / width;
+  constexpr std::size_t vectors = width / 8;
+  const __m256 valpha = _mm256_set1_ps(alpha);
+  const __m256 vbeta = _mm256_set1_ps(beta);
+  std::size_t panel = begin;
+  for (; panel + group <= end && panel + group <= n / width; panel += group) {
+    __m256 sums[8];
+    for (auto &sum : sums) {
+      sum = _mm256_setzero_ps();
+    }
+    const Weight *b = packed_b + panel * width * k;
+    for (std::size_t depth = 0; depth < k; ++depth) {
+      const __m256 x = _mm256_broadcast_ss(a + depth);
+      for (std::size_t i = 0; i < 8; ++i) {
+        const Weight *w = b + (i / vectors * k + depth) * width + i % vectors * 8;
+        sums[i] = _mm256_fmadd_ps(x, LoadPrepared8(w), sums[i]);
+      }
+    }
+    for (std::size_t i = 0; i < 8; ++i) {
+      const std::size_t col = panel * width + i * 8;
+      __m256 result = _mm256_mul_ps(valpha, sums[i]);
+      if (c != nullptr) {
+        result = _mm256_add_ps(result, _mm256_mul_ps(vbeta, _mm256_loadu_ps(c + col)));
+      }
+      _mm256_storeu_ps(y + col, result);
+    }
+  }
+  for (; panel < end; ++panel) {
+    const std::size_t col = panel * width;
+    const auto columns = std::min(width, n - col);
+    const float *bias = c == nullptr ? nullptr : c + col;
+    const auto mode = c == nullptr ? GemmAccumMode::kInitZero : GemmAccumMode::kInitBias;
+    if constexpr (std::is_same_v<Weight, float>) {
+      GemmMicroTile_AVX2FMA_F32(1, columns, k, alpha, beta, packed_b + col * k, width, bias, 0,
+                                y + col, n, 0, mode, a);
+    }
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+    else {
+      GemmMicroTile_AVX2F16CPreparedF32(1, columns, k, alpha, beta, packed_b + col * k, width, bias,
+                                        0, y + col, n, mode, a);
+    }
+#endif
+  }
+}
+
+void GemmPreparedBRowRange_AVX2_F32(std::size_t n, std::size_t k, float alpha, const float *a,
+                                    const float *packed_b, float beta, const float *c, float *y,
+                                    std::size_t begin, std::size_t end) {
+  GemmPreparedBRowRangeImpl(n, k, alpha, a, packed_b, beta, c, y, begin, end);
+}
+
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+void GemmPreparedBRowRange_AVX2_F32(std::size_t n, std::size_t k, float alpha, const float *a,
+                                    const std::uint16_t *packed_b, float beta, const float *c,
+                                    float *y, std::size_t begin, std::size_t end) {
+  GemmPreparedBRowRangeImpl(n, k, alpha, a, packed_b, beta, c, y, begin, end);
+}
+#endif
+
 void GemmSkinnyN1Range_AVX2_F32(std::size_t K, float alpha, const float *A, const float *B,
                                 float beta, const float *C, float *Y, std::size_t begin,
                                 std::size_t end) {
@@ -457,9 +529,63 @@ void GemmSkinnyNRange_AVX2(std::size_t N, std::size_t K, float alpha, const floa
   }
 }
 
-template <std::size_t MR>
+inline __m128i RoundBFloat16(__m256 values) {
+  const __m256i bits = _mm256_castps_si256(values);
+  const __m256i upper = _mm256_srli_epi32(bits, 16);
+  const __m256i rounding =
+      _mm256_add_epi32(_mm256_set1_epi32(0x7fff), _mm256_and_si256(upper, _mm256_set1_epi32(1)));
+  const __m256i rounded = _mm256_srli_epi32(_mm256_add_epi32(bits, rounding), 16);
+  const __m256i is_nan = _mm256_cmpgt_epi32(_mm256_and_si256(bits, _mm256_set1_epi32(0x7fffffff)),
+                                            _mm256_set1_epi32(0x7f800000));
+  const __m256i converted =
+      _mm256_blendv_epi8(rounded, _mm256_or_si256(upper, _mm256_set1_epi32(0x40)), is_nan);
+  return _mm_packus_epi32(_mm256_castsi256_si128(converted),
+                          _mm256_extracti128_si256(converted, 1));
+}
+
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+inline __m128i RoundFloat16(__m256 values) {
+  const __m128i converted = _mm256_cvtps_ph(values, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+  if (_mm256_movemask_ps(_mm256_cmp_ps(values, values, _CMP_UNORD_Q)) == 0) {
+    return converted;
+  }
+  const __m128i exponent = _mm_and_si128(converted, _mm_set1_epi16(0x7c00));
+  const __m128i mantissa = _mm_and_si128(converted, _mm_set1_epi16(0x03ff));
+  const __m128i is_nan = _mm_and_si128(_mm_cmpeq_epi16(exponent, _mm_set1_epi16(0x7c00)),
+                                       _mm_cmpgt_epi16(mantissa, _mm_setzero_si128()));
+  return _mm_or_si128(_mm_andnot_si128(_mm_and_si128(is_nan, _mm_set1_epi16(0x01ff)), converted),
+                      _mm_and_si128(is_nan, _mm_set1_epi16(0x0200)));
+}
+#endif
+
+template <GemmOutputConversion Conversion>
+using ProductOutput =
+    std::conditional_t<Conversion == GemmOutputConversion::kNone, float, std::uint16_t>;
+
+template <GemmOutputConversion Conversion>
+inline void StoreNarrowProduct(std::uint16_t *y, __m256 values, std::size_t count) {
+  const __m128i rounded = [&] {
+    if constexpr (Conversion == GemmOutputConversion::kBFloat16) {
+      return RoundBFloat16(values);
+    } else {
+      static_assert(Conversion == GemmOutputConversion::kFloat16);
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+      return RoundFloat16(values);
+#endif
+    }
+  }();
+  if (count == 8) {
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(y), rounded);
+  } else {
+    alignas(16) std::uint16_t tail[8];
+    _mm_store_si128(reinterpret_cast<__m128i *>(tail), rounded);
+    std::copy_n(tail, count, y);
+  }
+}
+
+template <std::size_t MR, typename Weight>
 void GemmMicroTile_AVX2FMA_F32Impl(std::size_t nb, std::size_t K, float alpha, float beta,
-                                   const float *Bmat, std::size_t N, const float *Crow_base,
+                                   const Weight *Bmat, std::size_t N, const float *Crow_base,
                                    std::size_t Cstride, float *Yrow_base, std::size_t Ystride,
                                    std::size_t n0, GemmAccumMode mode, const float *Apack) {
   static_assert(MR >= 1 && MR <= kGemmAVX2MR);
@@ -478,9 +604,9 @@ void GemmMicroTile_AVX2FMA_F32Impl(std::size_t nb, std::size_t K, float alpha, f
     __m256 c40 = _mm256_setzero_ps(), c41 = _mm256_setzero_ps();
     __m256 c50 = _mm256_setzero_ps(), c51 = _mm256_setzero_ps();
     const auto accumulate_k = [&](std::size_t k) {
-      const float *Brow = Bmat + k * N + n0 + n;
-      const __m256 vb0 = _mm256_loadu_ps(Brow);
-      const __m256 vb1 = _mm256_loadu_ps(Brow + 8);
+      const Weight *Brow = Bmat + k * N + n0 + n;
+      const __m256 vb0 = LoadPrepared8(Brow);
+      const __m256 vb1 = LoadPrepared8(Brow + 8);
       if (k + kGemmPrefetchDistanceK < K) {
         PrefetchT0(Brow + kGemmPrefetchDistanceK * N);
       }
@@ -563,8 +689,8 @@ void GemmMicroTile_AVX2FMA_F32Impl(std::size_t nb, std::size_t K, float alpha, f
       acc[r] = _mm256_setzero_ps();
     }
     const auto accumulate_k = [&](std::size_t k) {
-      const float *Brow = Bmat + k * N + n0 + n;
-      const __m256 vb = _mm256_loadu_ps(Brow);
+      const Weight *Brow = Bmat + k * N + n0 + n;
+      const __m256 vb = LoadPrepared8(Brow);
       if (k + kGemmPrefetchDistanceK < K) {
         PrefetchT0(Brow + kGemmPrefetchDistanceK * N);
       }
@@ -605,7 +731,15 @@ void GemmMicroTile_AVX2FMA_F32Impl(std::size_t nb, std::size_t K, float alpha, f
       acc[r] = _mm256_setzero_ps();
     }
     for (std::size_t k = 0; k < K; ++k) {
-      const __m256 vb = _mm256_maskload_ps(Bmat + k * N + n0 + n, tail);
+      const auto *b = Bmat + k * N + n0 + n;
+      const __m256 vb = [&] {
+        if constexpr (std::is_same_v<Weight, float>) {
+          return _mm256_maskload_ps(b, tail);
+        } else {
+          // Compact panels are padded to the full SIMD width.
+          return LoadPrepared8(b);
+        }
+      }();
       for (std::size_t r = 0; r < MR; ++r) {
         acc[r] = _mm256_fmadd_ps(_mm256_set1_ps(Apack[r * K + k]), vb, acc[r]);
       }
@@ -746,10 +880,11 @@ void GemmMicroTile_AVX2FMA_F64Impl(std::size_t nb, std::size_t K, double alpha, 
   }
 }
 
-void GemmMicroTile_AVX2FMA_F32(std::size_t mr, std::size_t nb, std::size_t K, float alpha,
-                               float beta, const float *Bmat, std::size_t N, const float *Crow_base,
-                               std::size_t Cstride, float *Yrow_base, std::size_t Ystride,
-                               std::size_t n0, GemmAccumMode mode, const float *Apack) {
+template <typename Weight>
+void GemmMicroTileF32(std::size_t mr, std::size_t nb, std::size_t K, float alpha, float beta,
+                      const Weight *Bmat, std::size_t N, const float *Crow_base,
+                      std::size_t Cstride, float *Yrow_base, std::size_t Ystride, std::size_t n0,
+                      GemmAccumMode mode, const float *Apack) {
   switch (mr) {
   case 1:
     return GemmMicroTile_AVX2FMA_F32Impl<1>(nb, K, alpha, beta, Bmat, N, Crow_base, Cstride,
@@ -770,10 +905,176 @@ void GemmMicroTile_AVX2FMA_F32(std::size_t mr, std::size_t nb, std::size_t K, fl
     return GemmMicroTile_AVX2FMA_F32Impl<6>(nb, K, alpha, beta, Bmat, N, Crow_base, Cstride,
                                             Yrow_base, Ystride, n0, mode, Apack);
   default:
-    return GemmMicroTile_Scalar_F32(mr, nb, K, alpha, beta, Bmat, N, Crow_base, Cstride, Yrow_base,
-                                    Ystride, n0, mode, Apack);
+    if constexpr (std::is_same_v<Weight, float>) {
+      return GemmMicroTile_Scalar_F32(mr, nb, K, alpha, beta, Bmat, N, Crow_base, Cstride,
+                                      Yrow_base, Ystride, n0, mode, Apack);
+    } else {
+      for (std::size_t row = 0; row < mr; ++row) {
+        GemmMicroTile_AVX2FMA_F32Impl<1>(
+            nb, K, alpha, beta, Bmat, N, Crow_base == nullptr ? nullptr : Crow_base + row * Cstride,
+            Cstride, Yrow_base + row * Ystride, Ystride, n0, mode, Apack + row * K);
+      }
+    }
   }
 }
+
+void GemmMicroTile_AVX2FMA_F32(std::size_t mr, std::size_t nb, std::size_t K, float alpha,
+                               float beta, const float *Bmat, std::size_t N, const float *Crow_base,
+                               std::size_t Cstride, float *Yrow_base, std::size_t Ystride,
+                               std::size_t n0, GemmAccumMode mode, const float *Apack) {
+  GemmMicroTileF32(mr, nb, K, alpha, beta, Bmat, N, Crow_base, Cstride, Yrow_base, Ystride, n0,
+                   mode, Apack);
+}
+
+template <GemmOutputConversion Conversion, std::size_t Rows, bool Full>
+void GemmPreparedBProductTile(std::size_t columns, std::size_t k, const float *a, const float *b,
+                              std::size_t y_stride, ProductOutput<Conversion> *y) {
+  __m256 c00 = _mm256_setzero_ps(), c01 = c00, c02 = c00, c03 = c00;
+  __m256 c10 = c00, c11 = c00, c12 = c00, c13 = c00;
+  __m256 c20 = c00, c21 = c00, c22 = c00, c23 = c00;
+  constexpr std::size_t width = detail::GemmPreparedBPanelWidth<float>();
+  const bool paired = Full || columns > width;
+  const float *second = b + k * width;
+  for (std::size_t p = 0; p < k; ++p, b += width, a += Rows) {
+    const __m256 x0 = _mm256_broadcast_ss(a);
+    const __m256 x1 = Rows >= 2 ? _mm256_broadcast_ss(a + 1) : _mm256_setzero_ps();
+    const __m256 x2 = Rows >= 3 ? _mm256_broadcast_ss(a + 2) : _mm256_setzero_ps();
+    const auto step = [&](const float *w, __m256 &s0, __m256 &s1, __m256 &s2) {
+      const __m256 v = _mm256_loadu_ps(w);
+      s0 = _mm256_fmadd_ps(x0, v, s0);
+      if constexpr (Rows >= 2) {
+        s1 = _mm256_fmadd_ps(x1, v, s1);
+      }
+      if constexpr (Rows >= 3) {
+        s2 = _mm256_fmadd_ps(x2, v, s2);
+      }
+    };
+    step(b, c00, c10, c20);
+    step(b + 8, c01, c11, c21);
+    if (paired) {
+      step(second, c02, c12, c22);
+      step(second + 8, c03, c13, c23);
+      second += width;
+    }
+  }
+  const auto store = [columns](auto *row, __m256 v0, __m256 v1, __m256 v2, __m256 v3) {
+    const auto write = [&](std::size_t col, __m256 values) {
+      if (!Full && col >= columns) {
+        return;
+      }
+      const auto count = Full ? 8 : std::min<std::size_t>(8, columns - col);
+      if constexpr (Conversion == GemmOutputConversion::kNone) {
+        if (count == 8) {
+          _mm256_storeu_ps(row + col, values);
+        } else {
+          const auto mask = _mm256_cmpgt_epi32(_mm256_set1_epi32(static_cast<int>(count)),
+                                               _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
+          _mm256_maskstore_ps(row + col, mask, values);
+        }
+      } else {
+        StoreNarrowProduct<Conversion>(row + col, values, count);
+      }
+    };
+    write(0, v0);
+    write(8, v1);
+    write(16, v2);
+    write(24, v3);
+  };
+  store(y, c00, c01, c02, c03);
+  if constexpr (Rows >= 2) {
+    store(y + y_stride, c10, c11, c12, c13);
+  }
+  if constexpr (Rows >= 3) {
+    store(y + 2 * y_stride, c20, c21, c22, c23);
+  }
+}
+
+template <GemmOutputConversion Conversion>
+void GemmPreparedBProductPanel(std::size_t m, std::size_t columns, std::size_t k, const float *a,
+                               const float *b, std::size_t y_stride, ProductOutput<Conversion> *y) {
+  const bool full = columns == 2 * detail::GemmPreparedBPanelWidth<float>();
+  std::size_t row = 0;
+  for (; row + kGemmPreparedBWideRowsAVX2 <= m; row += kGemmPreparedBWideRowsAVX2) {
+    if (full) {
+      GemmPreparedBProductTile<Conversion, 3, true>(columns, k, a + row * k, b, y_stride,
+                                                    y + row * y_stride);
+    } else {
+      GemmPreparedBProductTile<Conversion, 3, false>(columns, k, a + row * k, b, y_stride,
+                                                     y + row * y_stride);
+    }
+  }
+  if (m - row == 1) {
+    GemmPreparedBProductTile<Conversion, 1, false>(columns, k, a + row * k, b, y_stride,
+                                                   y + row * y_stride);
+  } else if (m - row == 2) {
+    GemmPreparedBProductTile<Conversion, 2, false>(columns, k, a + row * k, b, y_stride,
+                                                   y + row * y_stride);
+  }
+}
+
+void GemmPreparedBProductPanel_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                    const float *a, const float *b, std::size_t y_stride,
+                                    float *y) {
+  GemmPreparedBProductPanel<GemmOutputConversion::kNone>(m, columns, k, a, b, y_stride, y);
+}
+
+void GemmPreparedBProductPanelBF16_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                        const float *a, const float *b, std::size_t y_stride,
+                                        std::uint16_t *y) {
+  GemmPreparedBProductPanel<GemmOutputConversion::kBFloat16>(m, columns, k, a, b, y_stride, y);
+}
+
+#ifdef ML_CPU_COMPUTE_HAVE_F16C
+void GemmPreparedBProductPanelF16_F16C(std::size_t m, std::size_t columns, std::size_t k,
+                                       const float *a, const float *b, std::size_t y_stride,
+                                       std::uint16_t *y) {
+  GemmPreparedBProductPanel<GemmOutputConversion::kFloat16>(m, columns, k, a, b, y_stride, y);
+}
+
+void GemmWidenPreparedBStripe_F16C(std::size_t k, const std::uint16_t *b, float *panel) {
+  constexpr std::size_t width = detail::GemmPreparedBPanelWidth<float>();
+  constexpr std::size_t stride = detail::GemmPreparedBPanelWidth<std::uint16_t>();
+  for (std::size_t depth = 0; depth < k; ++depth) {
+    _mm256_storeu_ps(panel + depth * width, WidenHalf8<false>(b + depth * stride));
+    _mm256_storeu_ps(panel + depth * width + 8, WidenHalf8<false>(b + depth * stride + 8));
+  }
+}
+
+void GemmMicroTile_AVX2F16CPreparedF32(std::size_t mr, std::size_t nb, std::size_t k, float alpha,
+                                       float beta, const std::uint16_t *b, std::size_t b_stride,
+                                       const float *c, std::size_t c_stride, float *y,
+                                       std::size_t y_stride, GemmAccumMode mode, const float *a) {
+  GemmMicroTileF32(mr, nb, k, alpha, beta, b, b_stride, c, c_stride, y, y_stride, 0, mode, a);
+}
+
+bool GemmIsExactlyFloat16_F16C(const float *values, std::size_t count) {
+  const __m256i absolute_mask = _mm256_set1_epi32(0x7fffffff);
+  const __m256i maximum = _mm256_set1_epi32(std::bit_cast<int>(65504.0f));
+  std::size_t i = 0;
+  for (; i + 8 <= count; i += 8) {
+    const __m256 value = _mm256_loadu_ps(values + i);
+    const __m256i bits = _mm256_castps_si256(value);
+    const __m256i abs_bits = _mm256_and_si256(bits, absolute_mask);
+    if (_mm256_movemask_epi8(_mm256_cmpgt_epi32(abs_bits, maximum))) {
+      return false;
+    }
+    const auto encoded = _mm256_cvtps_ph(value, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    const auto decoded = _mm256_castps_si256(_mm256_cvtph_ps(encoded));
+    if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(bits, decoded)) != -1) {
+      return false;
+    }
+  }
+  for (; i < count; ++i) {
+    const float value = values[i];
+    if (!std::isfinite(value) || std::bit_cast<std::uint32_t>(value) !=
+                                     std::bit_cast<std::uint32_t>(detail::Float16BitsToFloat(
+                                         detail::FloatToFloat16Bits(value)))) {
+      return false;
+    }
+  }
+  return true;
+}
+#endif
 
 void GemmMicroTile_AVX2FMA_F64(std::size_t mr, std::size_t nb, std::size_t K, double alpha,
                                double beta, const double *Bmat, std::size_t N,
@@ -869,23 +1170,9 @@ void GemmPackTransposeBFloat16ToFloat32_AVX2(const std::uint16_t *src, std::size
 }
 
 void GemmConvertFloat32ToBFloat16_AVX2(const float *src, std::uint16_t *dst, std::size_t n) {
-  const __m256i absolute_mask = _mm256_set1_epi32(0x7fffffff);
-  const __m256i infinity = _mm256_set1_epi32(0x7f800000);
-  const __m256i rounding_base = _mm256_set1_epi32(0x7fff);
-  const __m256i one = _mm256_set1_epi32(1);
-  const __m256i quiet_nan = _mm256_set1_epi32(0x40);
   std::size_t i = 0;
   for (; i + 8 <= n; i += 8) {
-    const __m256i bits = _mm256_castps_si256(_mm256_loadu_ps(src + i));
-    const __m256i upper = _mm256_srli_epi32(bits, 16);
-    const __m256i rounding = _mm256_add_epi32(rounding_base, _mm256_and_si256(upper, one));
-    const __m256i rounded = _mm256_srli_epi32(_mm256_add_epi32(bits, rounding), 16);
-    const __m256i is_nan = _mm256_cmpgt_epi32(_mm256_and_si256(bits, absolute_mask), infinity);
-    const __m256i canonical_nan = _mm256_or_si256(upper, quiet_nan);
-    const __m256i converted = _mm256_blendv_epi8(rounded, canonical_nan, is_nan);
-    const __m128i packed =
-        _mm_packus_epi32(_mm256_castsi256_si128(converted), _mm256_extracti128_si256(converted, 1));
-    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i), packed);
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i), RoundBFloat16(_mm256_loadu_ps(src + i)));
   }
   for (; i < n; ++i) {
     dst[i] = detail::FloatToBFloat16Bits(src[i]);
@@ -968,18 +1255,7 @@ void GemmPackTransposeFloat16ToFloat32_F16C(const std::uint16_t *src, std::size_
 void GemmConvertFloat32ToFloat16_F16C(const float *src, std::uint16_t *dst, std::size_t n) {
   std::size_t i = 0;
   for (; i + 8 <= n; i += 8) {
-    const __m256 values = _mm256_loadu_ps(src + i);
-    const __m128i halves = _mm256_cvtps_ph(values, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
-    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i), halves);
-    const int nan_mask = _mm256_movemask_ps(_mm256_cmp_ps(values, values, _CMP_UNORD_Q));
-    if (nan_mask != 0) {
-      for (int lane = 0; lane < 8; ++lane) {
-        if ((nan_mask & (1 << lane)) != 0) {
-          dst[i + static_cast<std::size_t>(lane)] =
-              detail::FloatToFloat16Bits(src[i + static_cast<std::size_t>(lane)]);
-        }
-      }
-    }
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i), RoundFloat16(_mm256_loadu_ps(src + i)));
   }
   for (; i < n; ++i) {
     dst[i] = detail::FloatToFloat16Bits(src[i]);

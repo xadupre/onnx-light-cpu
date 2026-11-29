@@ -256,7 +256,7 @@ struct AttentionPlan {
 /// GEMM packing, and full half conversions on QK-output/FP64 paths.
 std::size_t AttentionPeakMemoryBytes(const AttentionPlan &plan);
 
-/// Executes the stateless-or-cached FP32 materialized baseline:
+/// Executes stateless or cached FP32 Attention:
 /// ``S = scale * Q @ transpose(K)``; applies ``softcap`` when configured;
 /// composes causal and ``attn_mask`` biases additively (bottom-right,
 /// offset-aware causal per :cpp:member:`AttentionPlan::causal_offset` or, when
@@ -293,15 +293,11 @@ void ComputeAttentionFloat32(const AttentionPlan &plan, const float *q, const fl
 /// Roadmap PR13/PR14: executes the FP32 attention blocked online-softmax
 /// recurrence directly, consuming an internal tensor ``past_key``/
 /// ``past_value`` cache and/or a v24 ``nonpad_kv_seqlen`` external cache
-/// block by block when supplied. ``ComputeAttentionFloat32`` already
-/// dispatches to this path automatically whenever its preconditions hold (no
-/// observable ``qk_matmul_output`` and no requested ``present`` output, i.e.
-/// :cpp:member:`AttentionPlan::has_qk_matmul_output` and
-/// :cpp:member:`AttentionPlan::has_present_output` are both ``false``); this
-/// entry point exists so tests and benchmarks can invoke the streaming
-/// recurrence directly and compare it against
+/// block by block when supplied. ``ComputeAttentionFloat32`` dispatches here
+/// when no QK output or FP64 softmax is needed and the inputs meet the
+/// streaming requirements. The adapter builds ``present_key`` and
+/// ``present_value`` independently. This entry point can be compared with
 /// :cpp:func:`ComputeAttentionFloat32Materialized` for identical inputs.
-/// Callers must not invoke it when those preconditions do not hold.
 ///
 /// For each query row, ``Kv`` blocks are visited left to right while
 /// maintaining a running maximum, denominator, and unnormalized output (the

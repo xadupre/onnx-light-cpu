@@ -632,13 +632,78 @@ available modern Intel Core AVX2 measurements as benchmark hosts become
 available, before adding additional family/model
 dispatch.
 
+.. _gemm-prepared-constant-b:
+
+Prepared constant-B panels for MatMul and Gemm
+----------------------------------------------
+
+When ``B`` is an immutable initializer, ``MatMulKernel`` and ``GemmKernel``
+declare one session preparation that stores its packed panels in the runtime
+value store. Both operators share the ``GemmPreparedB:panels-v2``
+representation: the slot key contains the initializer name, data type, shape,
+``transB`` orientation, and a content digest, so a MatMul and a Gemm reading the
+same weight with the same orientation reuse one copy.
+
+The layout stores ``ceil(N / W)`` panels of ``K`` rows by ``W`` contiguous
+columns (16 FP32, 8 FP64, or 64 compact FP16). Columns past ``N`` are zero;
+``transB`` weights are transposed while packing. FP16 weights use compact
+panels on eligible AVX2/FMA+F16C shapes; other FP16 and BF16 weights use
+widened FP32 panels. Unsupported ranks, empty matrices, and other data types
+keep the original path.
+
+``GemmPreparedB`` reads row-major ``A`` directly when ``K <= 256``. Longer
+reductions are split into 256-deep chunks: ``A`` is first repacked into
+per-tile chunk panels in a workspace the adapter allocates from the runtime
+execution allocator before dispatch, and later chunks accumulate into ``Y``.
+FP16/BF16 ``A`` is widened into the same workspace and the FP32 product is
+narrowed with the existing epilogue. Work items are balanced row blocks by panel
+groups of up to 256 output columns, so each row tile stores contiguous output
+rows; the scheduler cost includes the streamed weight bytes so memory-bound
+small-M products still use every worker. Row and matrix biases are fused into the
+first chunk; scalar and column biases, which not every ISA tile fuses, are applied
+by ``ApplyGemmEpilogue``. Gemm folds contiguous ``A`` batches into one product when
+there is no bias or every batch shares the same scalar or row bias; MatMul folds
+batches whenever ``B`` is rank two. Transposed ``A`` uses the unprepared path.
+
+Interleaved A/B measurements on a 4-thread AVX2 run (WSL host, noisy; prepared
+initializer vs. the same weight fed as an input) motivated the dispatch rule.
+Prepared panels were 1.1-6.4x faster for ``2 <= M <= 64`` (for example
+``M=4, K=768, N=3072``: 0.36 ms vs. 2.30 ms), 2.8-3.7x faster for transposed
+Gemm weights, and 1.3-1.9x faster for FP64. Outside the wide AVX2 MatMul path
+below, non-transposed FP32 products with ``M >= 128`` and ``N >= 1024`` retain
+the cache-blocked path.
+
+On AVX2/FMA with F16C, non-transposed FP32 weights with ``N >= 64`` and
+``64 <= K <= 256`` are stored in packed FP16 panels only if every value is
+finite and round-trips bit for bit through FP16. The decoder loads one
+64-column panel at a time and widens in registers; A, dot products, bias, and
+outputs remain FP32. Small projections stay on the calling thread. This
+halves the packed storage for aligned projections such as the ``192 x 32000``
+logits projection of ``arnir0/tiny-llm``. Wider single-row products with
+inexact FP16 weights still use the four-panel FP32 AVX2 path.
+
+On AVX2/FMA, eligible constant-B MatMul projections use a 3-by-32 register
+tile over pairs of prepared 16-column FP32 panels. Short reductions
+(``64 <= K <= 256``) cover wide outputs (``M >= 64``, ``N >= 512``) and
+attention projections (``M >= 128``, ``N >= 96``, ``K >= 128``).
+Deeper reductions (``256 < K <= 1024``) cover down-projections with
+``M >= 64`` and ``128 <= N <= 512``. A is packed depth-major within each
+three-row tile. Executor ranges own disjoint output tiles; when there are
+too few column groups to fill the executor, they also partition the rows.
+Compact FP16 weights are widened into one reusable panel pair per range.
+FP16 and BF16 outputs are rounded directly from the FP32 accumulators,
+without a full FP32 result buffer. FP16 output additionally requires F16C.
+The kernel writes every row; single-token decode and ineligible shapes
+retain their existing dispatch.
+
 Prepared wide-projection scheduling investigation
 -------------------------------------------------
 
 The ``prepared_wide`` mode of ``tools/gemm_throughput.cc`` measures the
 runtime's ``GemmWidePreparedB`` entry point directly. This distinction matters:
-``GemmPlan`` prepares wide weights only for M=128, while the MatMul adapter
-currently selects its prepared slot only for one batch and 16 <= M <= 512.
+``GemmPlan`` prepares wide weights only for M=128. The MatMul and Gemm adapters
+now use the general ``GemmPreparedB`` panels described in
+:ref:`gemm-prepared-constant-b`, so the adapter policy below is historical.
 Consequently, a constant-B decode ``GemmPlan`` benchmark does **not** establish
 prepared decode performance.
 

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "ml_cpu_compute/math/math.h"
 #include "ml_cpu_compute/simd_level.h"
 
 #include <cstddef>
@@ -113,6 +114,75 @@ void PackGemmWideB(std::size_t n, std::size_t k, const float *b, float *packed);
 /// zero K requires only Y (and optional C) and computes alpha * 0 + beta * C.
 void GemmWidePreparedB(std::size_t m, std::size_t n, std::size_t k, float alpha, const float *a,
                        const float *packed_b, float beta, const float *c, float *y, std::size_t mr);
+
+/// General constant-B layout shared by MatMul and Gemm. B is stored as ceil(N / W)
+/// panels of K rows by W contiguous columns (16 FP32, 8 FP64, or 64 compact
+/// FP16); columns beyond N are zero. Native BF16 inputs use widened FP32 panels; native
+/// FP16 inputs keep binary16 panels when CanPackGemmPreparedBHalfCompact allows it.
+/// Packing accepts B as K x N, or N x K when ``trans_b`` is true.
+template <typename T> constexpr std::size_t GemmPreparedBPanelWidth() {
+  return sizeof(T) == sizeof(std::uint16_t) ? 64 : 64 / sizeof(T);
+}
+template <typename T> std::size_t GemmPreparedBElements(std::size_t n, std::size_t k);
+void PackGemmPreparedB(bool trans_b, std::size_t n, std::size_t k, const float *b, float *packed);
+void PackGemmPreparedB(bool trans_b, std::size_t n, std::size_t k, const double *b, double *packed);
+void PackGemmPreparedBHalf(bool is_bfloat16, bool trans_b, std::size_t n, std::size_t k,
+                           const std::uint16_t *b, float *packed);
+
+/// Whether to use the packed FP32 single-row kernel instead of streaming unpacked B.
+bool HasGemmPreparedBRowFloat32(std::size_t n, std::size_t k);
+
+/// Losslessly compact eligible FP32 weights to binary16 on AVX2/FMA+F16C hosts.
+bool CanPackGemmPreparedBFloat16(std::size_t n, std::size_t k, const float *b);
+/// Requires the unchanged non-transposed B to have passed CanPackGemmPreparedBFloat16.
+void PackGemmPreparedBFloat16(std::size_t n, std::size_t k, const float *b, std::uint16_t *packed);
+/// Whether native FP16 weights can keep binary16 panels (AVX2/FMA+F16C, 64 <= K <= 256).
+bool CanPackGemmPreparedBHalfCompact(bool is_bfloat16, std::size_t n, std::size_t k);
+/// Copies FP16 B into 64-column binary16 panels; requires CanPackGemmPreparedBHalfCompact.
+void PackGemmPreparedBHalfCompact(bool trans_b, std::size_t n, std::size_t k,
+                                  const std::uint16_t *b, std::uint16_t *packed);
+
+/// Optional bias combined as ``beta * C`` while storing the first K chunk.
+template <typename T> struct GemmPreparedBBias {
+  const T *data = nullptr;
+  GemmBroadcast layout = GemmBroadcast::kNone;
+  T beta = T(0);
+};
+
+/// FP32 workspace elements GemmPreparedB needs for row-major A (M x K). A is
+/// repacked only when K spans several cache chunks or must be widened from FP16/BF16.
+/// The caller allocates the workspace before execution so workers never allocate.
+std::size_t GemmPreparedBWorkspaceElements(std::size_t m, std::size_t k, bool convert_a);
+
+/// Computes ``Y = alpha * A @ B + beta * C`` from a GemmPreparedB layout. A and Y are
+/// row-major with strides K and N. ``a_workspace`` may be null when
+/// GemmPreparedBWorkspaceElements(m, k, false) is zero.
+void GemmPreparedB(std::size_t m, std::size_t n, std::size_t k, float alpha, const float *a,
+                   const float *packed_b, const GemmPreparedBBias<float> &bias, float *y,
+                   float *a_workspace);
+void GemmPreparedB(std::size_t m, std::size_t n, std::size_t k, double alpha, const double *a,
+                   const double *packed_b, const GemmPreparedBBias<double> &bias, double *y,
+                   double *a_workspace);
+/// Keeps FP32 A, arithmetic and output; widens the losslessly compacted B on load.
+void GemmPreparedBFloat16Storage(std::size_t m, std::size_t n, std::size_t k, float alpha,
+                                 const float *a, const std::uint16_t *packed_b,
+                                 const GemmPreparedBBias<float> &bias, float *y);
+/// FP16/BF16 A widened into ``a_workspace``; writes the FP32 product to ``y``.
+void GemmPreparedBHalf(bool is_bfloat16, std::size_t m, std::size_t n, std::size_t k, float alpha,
+                       const std::uint16_t *a, const float *packed_b, float *y, float *a_workspace);
+/// FP16 A widened into ``a_workspace`` multiplied by binary16 panels; FP32 product in ``y``.
+void GemmPreparedBHalfCompact(std::size_t m, std::size_t n, std::size_t k, float alpha,
+                              const std::uint16_t *a, const std::uint16_t *packed_b, float *y,
+                              float *a_workspace);
+
+/// Prepared projection with a single FP32 accumulation pass. B uses the
+/// prepared layout above (binary16 panels when compact_b is true). A and Y are
+/// both typed by conversion: FP32 for kNone, FP16 or BF16 otherwise.
+bool CanUseGemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k,
+                                    GemmOutputConversion conversion);
+void GemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k,
+                              GemmOutputConversion conversion, const void *a, const void *packed_b,
+                              bool compact_b, void *y);
 
 template <GemmAlgorithm Algorithm>
 void GemmFloat32Planned(bool trans_a, bool trans_b, std::size_t M, std::size_t N, std::size_t K,

@@ -7,6 +7,7 @@
 #include "onnx_core/runtime/kernels/kernel_context.h"
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
+#include "onnx_light_cpu/kernels/math/prepared_gemm_weights.h"
 
 #include <memory>
 #include <string>
@@ -38,15 +39,14 @@ public:
 
 private:
   struct MatMulPlanCache;
-  struct PreparedWeights;
   std::unique_ptr<MatMulPlanCache> plan_cache_;
-  std::unique_ptr<PreparedWeights> prepared_weights_;
+  std::unique_ptr<PreparedGemmWeights> prepared_weights_;
 
   static ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
   Compute(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &a,
           const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &b,
           ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt, MatMulPlanCache *cache,
-          const PreparedWeights *prepared);
+          const PreparedGemmWeights *prepared);
 };
 
 void RegisterMatMulKernel();

@@ -50,9 +50,14 @@ TEST(MatMulMemory, DecoderShapesUseCpuPlansWithoutTensorAllocation) {
     const std::array<std::size_t, 2> b{1024, 151936};
     const ml_cpu_compute::MatMulPlan<float> f32(a, b);
     const ml_cpu_compute::MatMulPlan<double> f64(a, b);
+    // Prepared FP16/BF16 weights widen A and keep the FP32 product before narrowing.
+    const std::size_t prepared_half =
+        (ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(sequence, 1024, true) +
+         sequence * 151936) *
+        sizeof(float);
     const std::size_t expected =
         std::max({f32.ScratchBytes(), f64.ScratchBytes(), f32.HalfScratchBytes(false),
-                  f32.HalfScratchBytes(true)});
+                  f32.HalfScratchBytes(true), prepared_half});
     const auto estimate = shapes_ns::ComputePeakMemory(
         sym_ns::Device::kCPU, MatMulNode(),
         {SymShape({1, static_cast<std::int64_t>(sequence), 1024}), SymShape({1024, 151936})});
@@ -166,6 +171,70 @@ struct InlineGemmExecutor {
     executor.allocator->in_dispatch = false;
   }
 };
+
+TEST(MatMulMemory, WidePreparedFloat16UsesPanelScratchBeforeDispatch) {
+  constexpr std::int64_t m = 65;
+  if (!ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(
+          m, 4097, 64, ml_cpu_compute::GemmOutputConversion::kFloat16)) {
+    GTEST_SKIP() << "Wide FP16 MatMul is unavailable";
+  }
+  struct Case {
+    std::int64_t n, k;
+    bool compact;
+  };
+  constexpr Case cases[] = {{4097, 64, true}, {191, 769, false}};
+  for (const auto &[n, k, compact] : cases) {
+    SCOPED_TRACE(k);
+    DispatchCheckingAllocator scratch(8);
+    RecordingAllocator outputs;
+    InlineGemmExecutor executor{&scratch};
+    ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineGemmExecutor::Run};
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    const rt_ns::KernelContext context(rt_ns::OpsetId("", 18));
+    rt_ns::RuntimeContext runtime(
+        context, rt_ns::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
+    runtime.SetActiveAllocator(&outputs);
+    runtime.Set("A", rt_ns::MakeFloat16Tensor("A", {m, k}, std::vector<float>(m * k, 0.25f)));
+    runtime.Set("B", rt_ns::MakeFloat16Tensor("B", {k, n}, std::vector<float>(k * n, 0.5f)));
+    const auto node = MatMulNode();
+    onnx_light_cpu::MatMulKernel kernel(context);
+    kernel.set_node(node);
+    std::vector<rt_ns::KernelPreparation> preparations;
+    kernel.DeclarePreparations({"B"}, preparations);
+    ASSERT_EQ(preparations.size(), 1U);
+    preparations[0].execute(runtime);
+    const auto resident = scratch.TotalAllocatedSize();
+    scratch.requests.clear();
+    scratch.ResetPeak();
+    executor.dispatches = executor.maximum_blocks = 0;
+    runtime.set_kernel_usage_enabled(true);
+
+    kernel.Run(runtime);
+
+    const auto usage = runtime.GetKernelUsage();
+    EXPECT_NE(std::find(usage.begin(), usage.end(), "MatMul.prepared_b.wide"), usage.end());
+    EXPECT_EQ(executor.dispatches, 1);
+    EXPECT_GT(executor.maximum_blocks, 1);
+    EXPECT_LE(executor.maximum_blocks, view.effective_threads);
+    EXPECT_FALSE(scratch.allocated_during_dispatch);
+    EXPECT_EQ(scratch.TotalAllocatedSize(), resident);
+    if (compact) {
+      EXPECT_LT(scratch.PeakAllocatedSize() - resident, m * n * sizeof(std::uint16_t));
+    } else {
+      // This workload has only three 64-column groups; row tiling can use more workers.
+      EXPECT_GT(executor.maximum_blocks, 3);
+      EXPECT_LE(scratch.PeakAllocatedSize() - resident, m * k * sizeof(float) + 63);
+    }
+    EXPECT_EQ(outputs.requests, (std::vector<std::size_t>{m * n * sizeof(std::uint16_t)}));
+    const auto &y = runtime.Get("Y");
+    ASSERT_EQ(y.size_bytes(), m * n * sizeof(std::uint16_t));
+    const auto *bits = reinterpret_cast<const std::uint16_t *>(y.bytes());
+    const float expected = 0.125f * static_cast<float>(k);
+    EXPECT_TRUE(std::all_of(bits, bits + m * n, [&](std::uint16_t value) {
+      return rt_ns::Float16BitsToFloat(value) == expected;
+    }));
+  }
+}
 
 TEST(MatMulMemory, RuntimeAllocatorOwnsGenericPackingAndWorkspaceNotDeclaredOutput) {
   constexpr std::size_t m = 17, n = 1057, k = 129;
