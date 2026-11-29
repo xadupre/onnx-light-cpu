@@ -179,13 +179,18 @@ python -m tools.tiny_llm tiny-llm/model.onnx \
 Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
 half-precision models are converted from the FP32 model; ONNX Runtime CPU may
 report a precision as unsupported when it has no matching kernel.
+For a native FP16 model with the same input naming convention, use
+`--dtype float16`. The original model is used unchanged, and the benchmark
+uses the key and value caches of every layer.
 
 Run this command from the source checkout. It reports median prefill and
 one-token decode latencies in milliseconds and the ORT/CPU speedup.
 Both runtimes use identical inputs, including the reference prefill KV cache
-for decode. Logits and both cache outputs are checked against ONNX Runtime
-before timing. Preparation and each backend run in separate spawned processes;
-model loading, input conversion, and correctness checks are not timed.
+for decode. Logits and all cache outputs are checked against ONNX Runtime
+before timing. Use `--allow-mismatch` to report numerical tolerance violations
+and still collect timings. Preparation and each backend run in separate
+spawned processes; model loading, input conversion, and correctness checks
+are not timed.
 
 ## C++ usage
 

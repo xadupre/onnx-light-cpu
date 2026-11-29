@@ -47,20 +47,31 @@ require_instruction(AVX512BF16 GemmMicroTile_AVX512BF16 vdpbf16ps zmm)
 require_instruction(AVX512FP16 BinaryAddFloat16_AVX512FP16 vaddph zmm)
 require_instruction(AVX512VNNI MatMulNBitsInt8TileAvx512Vnni vpdpbusd zmm)
 
-function(require_fma_destinations isa kernel register minimum)
-  if(NOT CHECK_REGISTER_ALLOCATION OR NOT "${isa}" IN_LIST ISAS)
-    return()
-  endif()
+function(read_gemm_kernel isa kernel result)
   string(REGEX MATCH
       "\n[0-9a-f]+ <void ml_cpu_compute::${kernel}\\([^\n]*\\)( \\[clone [^\n]+\\])?>:[ \t]*\n([ \t]+[0-9a-f]+:[^\n]*\n)*"
       body "${assembly}")
   if(NOT body)
     message(FATAL_ERROR "${isa}: ${kernel} not found in ${LIBRARY}")
   endif()
-  string(REGEX MATCHALL ":[ \t]+vfmadd[0-9]+ps[ \t]+${register}[0-9]+," destinations "${body}")
-  list(TRANSFORM destinations REPLACE ".*[ \t](${register}[0-9]+),$" "\\1")
+  set(${result} "${body}" PARENT_SCOPE)
+endfunction()
+
+function(count_fma_destinations body register result)
+  string(REGEX MATCHALL
+      ":[ \t]+vfmadd[0-9]+ps[ \t]+${register}[0-9]+[ \t]*," destinations "${body}")
+  list(TRANSFORM destinations REPLACE ".*[ \t](${register}[0-9]+)[ \t]*,$" "\\1")
   list(REMOVE_DUPLICATES destinations)
   list(LENGTH destinations count)
+  set(${result} "${count}" PARENT_SCOPE)
+endfunction()
+
+function(require_fma_destinations isa kernel register minimum)
+  if(NOT CHECK_REGISTER_ALLOCATION OR NOT "${isa}" IN_LIST ISAS)
+    return()
+  endif()
+  read_gemm_kernel("${isa}" "${kernel}" body)
+  count_fma_destinations("${body}" "${register}" count)
   if(count LESS minimum)
     string(TOUPPER "${register}" register_upper)
     message(FATAL_ERROR
@@ -68,9 +79,49 @@ function(require_fma_destinations isa kernel register minimum)
   endif()
 endfunction()
 
-# Both the AVX2 6-by-16 and AVX-512 12-by-32 tiles use two accumulators per row.
+function(require_avx2_accumulation_loop kernel minimum)
+  if(NOT CHECK_REGISTER_ALLOCATION OR NOT "AVX2_FMA" IN_LIST ISAS)
+    return()
+  endif()
+  read_gemm_kernel(AVX2_FMA "${kernel}" body)
+  string(TOLOWER "${body}" body)
+  set(stack_base rsp)
+  if(body MATCHES ":[ \t]+mov[ \t]+rbp,[ \t]*rsp[ \t\r\n]")
+    set(stack_base "(rsp|rbp)")
+  endif()
+
+  # Look for the full-width K loop, not register names in disjoint tails or
+  # epilogues. The prologue and final stores may legitimately use the stack.
+  string(REGEX MATCHALL "[ \t]+[0-9a-f]+:[^\n]*" instructions "${body}")
+  set(index 0)
+  foreach(instruction IN LISTS instructions)
+    string(REGEX MATCH "[ \t]+([0-9a-f]+):" address "${instruction}")
+    set(offset_${CMAKE_MATCH_1} "${index}")
+    if(instruction MATCHES ":[ \t]+j[a-z]+[ \t]+(0x)?([0-9a-f]+)([ \t]|$)")
+      set(target "offset_${CMAKE_MATCH_2}")
+      if(DEFINED ${target} AND ${target} LESS index)
+        math(EXPR length "${index} - ${${target}} + 1")
+        list(SUBLIST instructions "${${target}}" "${length}" loop_lines)
+        list(JOIN loop_lines "\n" loop)
+        count_fma_destinations("${loop}" ymm count)
+        if(count GREATER_EQUAL minimum
+            AND NOT loop MATCHES ":[ \t]+callq?[ \t]"
+            AND NOT loop MATCHES "[xy]mmword[ \t]+ptr[ \t]+\\[[ \t]*${stack_base}[^a-z0-9_]")
+          return()
+        endif()
+      endif()
+    endif()
+    math(EXPR index "${index} + 1")
+  endforeach()
+  message(FATAL_ERROR
+      "AVX2_FMA: ${kernel} has no accumulation loop with ${minimum} distinct YMM FMA destinations without calls or vector stack traffic")
+endfunction()
+
+# The 5-by-16 tile is the default on Intel Core; each row needs two accumulators.
+require_avx2_accumulation_loop("GemmMicroTile_AVX2FMA_F32Impl<5ul, float>" 10)
 require_fma_destinations(AVX2_FMA "GemmMicroTile_AVX2FMA_F32Impl<6ul, float>" ymm 12)
 if("F16C" IN_LIST ISAS)
+  require_avx2_accumulation_loop("GemmMicroTile_AVX2FMA_F32Impl<5ul, unsigned short>" 10)
   require_fma_destinations(AVX2_FMA "GemmMicroTile_AVX2FMA_F32Impl<6ul, unsigned short>" ymm 12)
 endif()
 require_fma_destinations(AVX512F "GemmMicroTile_AVX512_F32_MR12<true>" zmm 24)
