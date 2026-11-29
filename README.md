@@ -164,6 +164,29 @@ The C++ standalone CI tests both default and AVX2-ceiling builds under
 AVX2/FMA). It checks the detected level and runs kernel tests on each
 feature-masked CPU, rather than merely limiting dispatch on a modern host.
 
+## Tiny-LLM CPU benchmark
+
+Compare ONNX Runtime and onnx-light-cpu on the original single-layer FP32
+`arnir0/tiny-llm` ONNX export (for example, exported with `mobius-onnx`).
+Keep any external weight files next to the model and install `onnxruntime`
+in addition to onnx-light-cpu:
+
+```bash
+python -m tools.tiny_llm tiny-llm/model.onnx \
+    --prompt-length 256 --threads 4 --warmup 10 --repeat 50
+```
+
+Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
+half-precision models are converted from the FP32 model; ONNX Runtime CPU may
+report a precision as unsupported when it has no matching kernel.
+
+Run this command from the source checkout. It reports median prefill and
+one-token decode latencies in milliseconds and the ORT/CPU speedup.
+Both runtimes use identical inputs, including the reference prefill KV cache
+for decode. Logits and both cache outputs are checked against ONNX Runtime
+before timing. Preparation and each backend run in separate spawned processes;
+model loading, input conversion, and correctness checks are not timed.
+
 ## C++ usage
 
 The numerical code lives in `ml_cpu_compute/`, next to the ONNX/Python

@@ -9,6 +9,7 @@
 #include "ml_cpu_compute/math/gemm/gemm_plan.h"
 #include "ml_cpu_compute/math/math.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/math/prepared_gemm_weights.h"
 
 #include "onnx_core/runtime/kernels/cast_helper.h"
 #include "onnx_core/runtime/kernels/kernel_dispatch_table.h"
@@ -390,6 +391,78 @@ void ExecuteGemmBatches(const ml_cpu_compute::GemmPlan<T> &plan, const Tensor &a
   }
 }
 
+// Contiguous A batches fold into rows when every batch adds the same scalar or row bias.
+bool FoldsPreparedBatches(const Tensor *c, bool has_bias, ml_cpu_compute::GemmBroadcast layout,
+                          std::size_t batches) {
+  if (batches == 1 || !has_bias) {
+    return true;
+  }
+  if (layout != ml_cpu_compute::GemmBroadcast::kScalar &&
+      layout != ml_cpu_compute::GemmBroadcast::kRow) {
+    return false;
+  }
+  return c->shape.size() <= 2 ||
+         std::all_of(c->shape.begin(), c->shape.end() - 2, [](auto dim) { return dim == 1; });
+}
+
+template <typename T>
+void ExecutePreparedGemm(const Tensor &a, const Tensor *c, const Shape &output_shape,
+                         std::size_t batches, std::size_t m, std::size_t n, std::size_t k, T alpha,
+                         T beta, bool has_bias, ml_cpu_compute::GemmBroadcast bias_layout,
+                         const Tensor &packed, RuntimeContext &rt, T *output) {
+  const bool fold = FoldsPreparedBatches(c, has_bias, bias_layout, batches);
+  const std::size_t rows = fold ? batches * m : m;
+  const std::size_t groups = fold ? 1 : batches;
+  rt_ns::detail::TemporaryTypedBuffer<T> workspace(
+      ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, k, false),
+      rt.execution_allocator(), "Gemm prepared A workspace");
+  ml_cpu_compute::detail::GemmPreparedBBias<T> bias;
+  if (has_bias) {
+    bias.layout = bias_layout;
+    bias.beta = beta;
+  }
+  for (std::size_t group = 0; group < groups; ++group) {
+    if (has_bias) {
+      bias.data = c->As<T>() + BiasBatchOffset(*c, output_shape, group);
+    }
+    ExecutePreparedGemmProduct(rows, n, k, alpha, a.As<T>() + group * m * k, packed, bias,
+                               output + group * m * n, workspace.data());
+  }
+}
+
+void ExecutePreparedGemmHalf(bool is_bfloat16, const Tensor &a, const Tensor *c,
+                             const Shape &output_shape, std::size_t batches, std::size_t m,
+                             std::size_t n, std::size_t k, float alpha, float beta, bool has_bias,
+                             ml_cpu_compute::GemmBroadcast bias_layout, const Tensor &packed,
+                             RuntimeContext &rt, std::uint16_t *output) {
+  const bool fold = FoldsPreparedBatches(c, has_bias, bias_layout, batches);
+  const std::size_t rows = fold ? batches * m : m;
+  const std::size_t groups = fold ? 1 : batches;
+  rt_ns::detail::TemporaryTypedBuffer<float> a_workspace(
+      ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, k, true),
+      rt.execution_allocator(), "Gemm prepared A workspace");
+  rt_ns::detail::TemporaryTypedBuffer<float> product(rows * n, rt.execution_allocator(),
+                                                     "Gemm FP32 workspace");
+  const auto *a_bits = reinterpret_cast<const std::uint16_t *>(a.bytes());
+  for (std::size_t group = 0; group < groups; ++group) {
+    std::uint16_t *y = output + group * m * n;
+    ExecutePreparedHalfGemmProduct(is_bfloat16, rows, n, k, alpha, a_bits + group * m * k, packed,
+                                   product.data(), a_workspace.data());
+    if (has_bias) {
+      const auto *bias_bits = reinterpret_cast<const std::uint16_t *>(c->bytes()) +
+                              BiasBatchOffset(*c, output_shape, group);
+      ml_cpu_compute::GemmAddHalfBiasConvertFloat32(product.data(), bias_bits, y, rows, n, beta,
+                                                    bias_layout, is_bfloat16);
+    } else {
+      ml_cpu_compute::GemmEpilogue<float> epilogue;
+      epilogue.output_conversion = is_bfloat16 ? ml_cpu_compute::GemmOutputConversion::kBFloat16
+                                               : ml_cpu_compute::GemmOutputConversion::kFloat16;
+      epilogue.converted_output = y;
+      ml_cpu_compute::ApplyGemmEpilogue(rows, n, epilogue, product.data());
+    }
+  }
+}
+
 } // namespace
 
 // Shared implementation for the ``Run`` and both ``operator()`` overloads.
@@ -399,7 +472,8 @@ void ExecuteGemmBatches(const ml_cpu_compute::GemmPlan<T> &plan, const Tensor &a
 // blocking, and thread count on every run (Roadmap PR06.4).
 Tensor GemmKernel::Compute(const Tensor &a, const Tensor &b, const Tensor *c, float alpha,
                            float beta, bool trans_a, bool trans_b, RuntimeContext *rt,
-                           GemmPlanCache *cache, const Tuning &tuning) const {
+                           GemmPlanCache *cache, const Tuning &tuning,
+                           const PreparedGemmWeights *prepared) const {
   if (a.data_type != b.data_type) {
     throw std::invalid_argument("onnx_light_cpu::GemmKernel: A and B must share the same dtype.");
   }
@@ -481,6 +555,36 @@ Tensor GemmKernel::Compute(const Tensor &a, const Tensor &b, const Tensor *c, fl
           ? 0
           : ml_cpu_compute::CheckedMultiply(M, N, "GemmKernel", "output matrix size");
   const GemmParticipantLimitScope participant_limit(tuning.maximum_participants);
+
+  if (prepared != nullptr && rt != nullptr && !trans_a && output_elements != 0 &&
+      prepared->Matches(b, *rt, trans_b) &&
+      PrefersPreparedGemm(a.data_type, batches * M, N, K, trans_b, prepared->compact_float32)) {
+    rt->RecordKernelUsage("Gemm.prepared_b");
+    if (prepared->compact_float32) {
+      rt->RecordKernelUsage("Gemm.prepared_b.f16_storage");
+    }
+    const auto type = static_cast<DataType>(a.data_type);
+    const std::size_t element_size = type == DataType::FLOAT    ? sizeof(float)
+                                     : type == DataType::DOUBLE ? sizeof(double)
+                                                                : sizeof(std::uint16_t);
+    const std::size_t n_bytes = ml_cpu_compute::CheckedByteSize(output_elements, element_size,
+                                                                "GemmKernel", "output byte size");
+    Tensor y = rt->MakeOutputTensor(0, a.data_type, out_shape, n_bytes);
+    const Tensor &packed = prepared->Packed(*rt);
+    if (type == DataType::FLOAT) {
+      ExecutePreparedGemm<float>(a, c, out_shape, batches, M, N, K, alpha, beta, has_bias,
+                                 bias_layout, packed, *rt, y.AsFloat());
+    } else if (type == DataType::DOUBLE) {
+      ExecutePreparedGemm<double>(a, c, out_shape, batches, M, N, K, static_cast<double>(alpha),
+                                  static_cast<double>(beta), has_bias, bias_layout, packed, *rt,
+                                  y.AsDouble());
+    } else {
+      ExecutePreparedGemmHalf(type == DataType::BFLOAT16, a, c, out_shape, batches, M, N, K, alpha,
+                              beta, has_bias, bias_layout, packed, *rt,
+                              reinterpret_cast<std::uint16_t *>(y.mutable_bytes()));
+    }
+    return y;
+  }
 
   switch (static_cast<DataType>(a.data_type)) {
   case DataType::FLOAT: {
@@ -615,13 +719,13 @@ Tensor GemmKernel::Compute(const Tensor &a, const Tensor &b, const Tensor *c, fl
 Tensor GemmKernel::operator()(const Tensor &a, const Tensor &b, const Tensor &c, float alpha,
                               float beta, bool trans_a, bool trans_b, RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope(rt);
-  return Compute(a, b, &c, alpha, beta, trans_a, trans_b, rt, nullptr, tuning_);
+  return Compute(a, b, &c, alpha, beta, trans_a, trans_b, rt, nullptr, tuning_, nullptr);
 }
 
 Tensor GemmKernel::operator()(const Tensor &a, const Tensor &b, float alpha, bool trans_a,
                               bool trans_b, RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope(rt);
-  return Compute(a, b, nullptr, alpha, 0.0f, trans_a, trans_b, rt, nullptr, tuning_);
+  return Compute(a, b, nullptr, alpha, 0.0f, trans_a, trans_b, rt, nullptr, tuning_, nullptr);
 }
 
 void GemmKernel::Run(RuntimeContext &rt) {
@@ -636,8 +740,21 @@ void GemmKernel::Run(RuntimeContext &rt) {
   const float beta = rt_ns::GetAttributeFloatOrDefault(node, "beta", 1.0f);
   const bool trans_a = rt_ns::GetAttributeIntOrDefault(node, "transA", 0) != 0;
   const bool trans_b = rt_ns::GetAttributeIntOrDefault(node, "transB", 0) != 0;
-  Tensor y = Compute(a, b, c, alpha, beta, trans_a, trans_b, &rt, plan_cache_.get(), tuning_);
+  Tensor y = Compute(a, b, c, alpha, beta, trans_a, trans_b, &rt, plan_cache_.get(), tuning_,
+                     prepared_weights_.get());
   rt_ns::SetOutput(node, 0, std::move(y), rt);
+}
+
+bool GemmKernel::HasPreparations(const std::unordered_set<std::string> &immutable_inputs) const {
+  return node_ != nullptr && node_->input_size() >= 2 && immutable_inputs.contains(node_->input(1));
+}
+
+void GemmKernel::DeclarePreparations(const std::unordered_set<std::string> &immutable_inputs,
+                                     std::vector<rt_ns::KernelPreparation> &preparations) {
+  if (HasPreparations(immutable_inputs)) {
+    const bool trans_b = rt_ns::GetAttributeIntOrDefault(*node_, "transB", 0) != 0;
+    preparations.push_back(MakeGemmWeightPreparation(node_->input(1), trans_b, prepared_weights_));
+  }
 }
 
 void RegisterGemmKernel() {

@@ -72,6 +72,29 @@ void CheckScaleBroadcast(shapes_ns::ShapesContext &ctx, const SymShape &x, const
 
 } // namespace
 
+namespace {
+
+// Constant-B panels repack A when K spans several chunks; FP16/BF16 also widen A and
+// may keep an FP32 product before narrowing. The AVX2 wide path packs A but bounds
+// panel scratch by the size of that product. Contiguous A batches share one product.
+std::size_t PreparedMatMulScratchBytes(const ml_cpu_compute::MatMulPlan<float> &plan) {
+  const auto &gemm = plan.gemm_plan();
+  const std::size_t rows =
+      ml_cpu_compute::CheckedMultiply(plan.batch_count(), gemm.m(), "MatMul", "prepared rows");
+  const std::size_t float_bytes = ml_cpu_compute::CheckedByteSize(
+      ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, gemm.k(), false), sizeof(double),
+      "MatMul", "prepared workspace");
+  const std::size_t half_bytes = ml_cpu_compute::CheckedByteSize(
+      ml_cpu_compute::CheckedAdd(
+          ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, gemm.k(), true),
+          ml_cpu_compute::CheckedMultiply(rows, gemm.n(), "MatMul", "prepared output"), "MatMul",
+          "prepared half workspace"),
+      sizeof(float), "MatMul", "prepared half workspace");
+  return std::max(float_bytes, half_bytes);
+}
+
+} // namespace
+
 shapes_ns::PeakMemoryEstimate ComputePeakMemoryMatMul(sym_ns::Device device,
                                                       const ONNX_LIGHT_NAMESPACE::NodeProto &node,
                                                       const std::vector<SymShape> &input_shapes) {
@@ -98,8 +121,11 @@ shapes_ns::PeakMemoryEstimate ComputePeakMemoryMatMul(sym_ns::Device device,
   const ml_cpu_compute::MatMulPlan<double> f64(shapes[0], shapes[1]);
   // ComputeHalf owns exactly one full FP32 output workspace. Inputs are converted
   // only inside packing/reduction; Y is already counted by the graph memory planner.
-  const std::size_t bytes = std::max({f32.ScratchBytes(), f64.ScratchBytes(),
-                                      f32.HalfScratchBytes(false), f32.HalfScratchBytes(true)});
+  std::size_t bytes = std::max({f32.ScratchBytes(), f64.ScratchBytes(), f32.HalfScratchBytes(false),
+                                f32.HalfScratchBytes(true)});
+  if (shapes[1].size() == 2) {
+    bytes = std::max(bytes, PreparedMatMulScratchBytes(f32));
+  }
   if (bytes > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
     throw std::invalid_argument("MatMul: peak memory bytes overflow int64_t.");
   }

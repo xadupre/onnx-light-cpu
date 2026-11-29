@@ -1,0 +1,176 @@
+import contextlib
+import io
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from onnx_light.ext_test_case import ExtTestCase
+from onnx_light.onnx import TensorProto, helper, numpy_helper, save
+
+from tools.tiny_llm import OUTPUTS, PAST_KEY, PAST_VALUE, _measure_backend, _prepare_inputs, main
+
+
+def _make_model(path, external_data=False):
+    rng = np.random.default_rng(0)
+    model = helper.make_model(
+        helper.make_graph(
+            [
+                helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
+                helper.make_node("MatMul", ["hidden", "weight"], ["logits"]),
+                helper.make_node("Unsqueeze", ["hidden", "axes"], ["cache"]),
+                helper.make_node("Concat", [PAST_KEY, "cache"], ["present.0.key"], axis=2),
+                helper.make_node("Concat", [PAST_VALUE, "cache"], ["present.0.value"], axis=2),
+            ],
+            "tiny-llm-benchmark-test",
+            [
+                helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
+                helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"]),
+                helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
+                helper.make_tensor_value_info(PAST_KEY, TensorProto.FLOAT, [1, 1, "past", 4]),
+                helper.make_tensor_value_info(PAST_VALUE, TensorProto.FLOAT, [1, 1, "past", 4]),
+            ],
+            [
+                helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, "sequence", 7]),
+                helper.make_tensor_value_info(
+                    "present.0.key", TensorProto.FLOAT, [1, 1, "total", 4]
+                ),
+                helper.make_tensor_value_info(
+                    "present.0.value", TensorProto.FLOAT, [1, 1, "total", 4]
+                ),
+            ],
+            initializer=[
+                numpy_helper.from_array(
+                    rng.standard_normal((7, 4)).astype(np.float32), name="embedding"
+                ),
+                numpy_helper.from_array(
+                    rng.standard_normal((4, 7)).astype(np.float32), name="weight"
+                ),
+                numpy_helper.from_array(np.array([1], dtype=np.int64), name="axes"),
+            ],
+        ),
+        opset_imports=[helper.make_opsetid("", 18)],
+        ir_version=10,
+    )
+    save(model, str(path), save_as_external_data=external_data, size_threshold=64)
+
+
+class TestTinyLlmBenchmark(ExtTestCase):
+    def test_prefill_and_decode_share_reference_cache(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model)
+            _prepare_inputs(model, directory, prompt_length=3, threads=1)
+            with (
+                np.load(directory / "prefill-inputs.npz") as prefill,
+                np.load(directory / "prefill-expected.npz") as expected,
+                np.load(directory / "decode-inputs.npz") as decode,
+            ):
+                self.assertEqual(prefill[PAST_KEY].shape, (1, 1, 0, 4))
+                self.assertEqual(prefill["input_ids"].shape, (1, 3))
+                self.assertEqual(decode["input_ids"].shape, (1, 1))
+                self.assertEqual(decode["attention_mask"].shape, (1, 4))
+                self.assertEqual(decode["position_ids"].tolist(), [[3]])
+                for name, output in (
+                    (PAST_KEY, "present.0.key"),
+                    (PAST_VALUE, "present.0.value"),
+                ):
+                    np.testing.assert_array_equal(decode[name], expected[output])
+            for backend in ("onnxruntime", "onnx-light-cpu"):
+                result = _measure_backend(backend, model, directory, 1, 2, 1)
+                self.assertEqual(
+                    set(result), {"prefill", "decode", "prefill_error", "decode_error"}
+                )
+                self.assertGreater(result["prefill"], 0)
+                self.assertGreater(result["decode"], 0)
+
+    def test_external_weights_are_loaded(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model, external_data=True)
+            self.assertTrue(any(directory.glob("*.data")))
+            _prepare_inputs(model, directory, prompt_length=3, threads=1)
+            result = _measure_backend("onnx-light-cpu", model, directory, 1, 1, 0)
+            self.assertEqual(set(result), {"prefill", "decode", "prefill_error", "decode_error"})
+
+    def test_numerical_mismatch_is_not_benchmarked(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model)
+            _prepare_inputs(model, directory, prompt_length=3, threads=1)
+            archive_path = directory / "decode-expected.npz"
+            with np.load(archive_path) as archive:
+                expected = dict(archive)
+            expected[OUTPUTS[0]] = expected[OUTPUTS[0]] + 1
+            np.savez(archive_path, **expected)
+            with self.assertRaisesRegex(AssertionError, "onnx-light-cpu float32 decode: logits"):
+                _measure_backend("onnx-light-cpu", model, directory, 1, 1, 0)
+
+    def test_cli_uses_spawned_workers(self):
+        with TemporaryDirectory() as workdir:
+            model = Path(workdir) / "model.onnx"
+            _make_model(model)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tools.tiny_llm",
+                    str(model),
+                    "--prompt-length",
+                    "3",
+                    "--threads",
+                    "1",
+                    "--warmup",
+                    "0",
+                    "--repeat",
+                    "2",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                cwd=Path(__file__).resolve().parents[2],
+                timeout=60,
+            )
+            self.assertIn("3 prompt tokens, 1 threads, 0 warmups, 2 runs", result.stdout)
+            self.assertIn("past_key_values.0.key    (1, 1, 0, 4)", result.stdout)
+            self.assertIn("past_key_values.0.key    (1, 1, 3, 4)", result.stdout)
+            self.assertIn("attention_mask           (1, 4)", result.stdout)
+            self.assertIn("Prefill (ms)", result.stdout)
+            self.assertIn("Decode (ms)", result.stdout)
+            self.assertIn("onnxruntime", result.stdout)
+            self.assertIn("onnx-light-cpu", result.stdout)
+            self.assertIn("Speedup float32 (ORT / CPU)", result.stdout)
+
+    def test_low_precision_conversion_runs_and_checks_against_fp32(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model)
+            _prepare_inputs(
+                model, directory, prompt_length=3, threads=1, dtypes=("float16", "bfloat16")
+            )
+            for dtype in ("float16", "bfloat16"):
+                result = _measure_backend(
+                    "onnx-light-cpu", model, directory, 1, repeat=1, warmup=0, dtype=dtype
+                )
+                self.assertGreater(result["prefill"], 0)
+                self.assertGreater(result["decode"], 0)
+                self.assertGreaterEqual(result["prefill_error"], 0)
+                self.assertGreaterEqual(result["decode_error"], 0)
+
+    def test_invalid_timing_options(self):
+        for option in ("--prompt-length", "--threads", "--repeat", "--warmup"):
+            with self.subTest(option=option), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    main(["unused.onnx", option, "-1"])
+                self.assertEqual(raised.exception.code, 2)
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

@@ -9,6 +9,7 @@
 #include "ml_cpu_compute/math/gemm/gemm_plan.h"
 #include "ml_cpu_compute/math/half_conversion.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/math/prepared_gemm_weights.h"
 
 #include "onnx_core/runtime/kernels/cast_helper.h"
 #include "onnx_core/runtime/kernels/kernel_dispatch_table.h"
@@ -32,41 +33,12 @@ namespace sym_ns = ONNX_LIGHT_NAMESPACE::core::symbolic;
 
 using NodeProto = ONNX_LIGHT_NAMESPACE::NodeProto;
 using DataType = rt_ns::DataType;
+using ml_cpu_compute::GemmOutputConversion;
 using RuntimeContext = rt_ns::RuntimeContext;
 using Shape = rt_ns::Shape;
 using Tensor = rt_ns::Tensor;
 
 namespace {
-
-bool CanPrepareWideWeights(const Tensor &b) {
-  if (b.data_type != static_cast<int>(DataType::FLOAT) || b.shape.size() != 2 ||
-      b.shape[0] != 512 || b.shape[1] < 32000 || b.shape[1] % 16 != 0) {
-    return false;
-  }
-  if (!std::in_range<std::size_t>(b.shape[1])) {
-    throw std::invalid_argument(
-        "onnx_light_cpu::MatMul: prepared weight dimension overflows size_t.");
-  }
-  const std::size_t elements = ml_cpu_compute::CheckedMultiply(
-      static_cast<std::size_t>(b.shape[0]), static_cast<std::size_t>(b.shape[1]), "MatMul",
-      "prepared weight elements");
-  const std::size_t bytes =
-      ml_cpu_compute::CheckedByteSize(elements, sizeof(float), "MatMul", "prepared weights");
-  if (b.size_bytes() != bytes) {
-    throw std::invalid_argument("onnx_light_cpu::MatMul: prepared weight storage size mismatch.");
-  }
-  return true;
-}
-
-std::string PreparedWeightsKey(const std::string &name, const Tensor &b) {
-  // Pointer/shape identity cannot detect replacement of borrowed storage during preparation.
-  std::uint64_t digest = 14695981039346656037ULL;
-  for (std::size_t index = 0; index < b.size_bytes(); ++index) {
-    digest = (digest ^ b.bytes()[index]) * 1099511628211ULL;
-  }
-  return "MatMul:fp32-panel16-v1:" + std::to_string(name.size()) + ":" + name +
-         ":N=" + std::to_string(b.shape[1]) + ":digest=" + std::to_string(digest);
-}
 
 std::vector<std::size_t> ShapeAsSize(const Shape &shape) {
   std::vector<std::size_t> result;
@@ -139,22 +111,93 @@ Tensor ComputeHalf(const Tensor &a, const Tensor &b, RuntimeContext *rt, bool bf
   return y;
 }
 
+template <typename T>
+bool UsesPrepared(const PreparedGemmWeights *prepared, const Tensor &b, RuntimeContext *rt,
+                  const ml_cpu_compute::MatMulPlan<T> &plan) {
+  if (prepared == nullptr || rt == nullptr || b.shape.size() != 2 ||
+      ElementCount(plan.output_shape()) == 0 || !prepared->Matches(b, *rt, false)) {
+    return false;
+  }
+  const auto &gemm = plan.gemm_plan();
+  const auto rows = plan.batch_count() * gemm.m();
+  if (!PrefersPreparedGemm(b.data_type, rows, gemm.n(), gemm.k(), false,
+                           prepared->compact_float32) &&
+      !(b.data_type == DataType::FLOAT &&
+        ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(rows, gemm.n(), gemm.k(),
+                                                               GemmOutputConversion::kNone))) {
+    return false;
+  }
+  rt->RecordKernelUsage("MatMul.prepared_b");
+  if (prepared->compact_float32) {
+    rt->RecordKernelUsage("MatMul.prepared_b.f16_storage");
+  }
+  return true;
+}
+
+bool TryExecutePreparedWide(const Tensor &a, const Tensor &b, Tensor &y, RuntimeContext &rt,
+                            std::size_t m, std::size_t n, std::size_t k,
+                            GemmOutputConversion conversion) {
+  if (!ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(m, n, k, conversion)) {
+    return false;
+  }
+  rt.RecordKernelUsage("MatMul.prepared_b.wide");
+  ml_cpu_compute::detail::GemmPreparedBWideProduct(m, n, k, conversion, a.bytes(), b.bytes(),
+                                                   b.data_type == DataType::FLOAT16,
+                                                   y.mutable_bytes());
+  return true;
+}
+
+template <typename T>
+Tensor ComputePreparedFloating(const Tensor &a, RuntimeContext &rt,
+                               const ml_cpu_compute::MatMulPlan<T> &plan, const Tensor &packed) {
+  const auto &gemm = plan.gemm_plan();
+  // B is shared by every batch, so contiguous A batches fold into one row-major product.
+  const std::size_t rows = plan.batch_count() * gemm.m();
+  Tensor y = rt.MakeOutputTensor(0, a.data_type, OutputShape(plan.output_shape()),
+                                 rows * gemm.n() * sizeof(T));
+  if constexpr (std::is_same_v<T, float>) {
+    if (TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(),
+                               GemmOutputConversion::kNone)) {
+      return y;
+    }
+  }
+  rt_ns::detail::TemporaryTypedBuffer<T> workspace(
+      ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, gemm.k(), false),
+      rt.execution_allocator(), "MatMul prepared A workspace");
+  ExecutePreparedGemmProduct(rows, gemm.n(), gemm.k(), T(1), a.As<T>(), packed,
+                             ml_cpu_compute::detail::GemmPreparedBBias<T>{},
+                             reinterpret_cast<T *>(y.mutable_bytes()), workspace.data());
+  return y;
+}
+
+Tensor ComputePreparedHalf(const Tensor &a, RuntimeContext &rt, bool bfloat16,
+                           const ml_cpu_compute::MatMulPlan<float> &plan, const Tensor &packed) {
+  const auto &gemm = plan.gemm_plan();
+  const std::size_t rows = plan.batch_count() * gemm.m();
+  const std::size_t output_elements = rows * gemm.n();
+  Tensor y = rt.MakeOutputTensor(0, a.data_type, OutputShape(plan.output_shape()),
+                                 output_elements * sizeof(std::uint16_t));
+  const auto conversion =
+      bfloat16 ? GemmOutputConversion::kBFloat16 : GemmOutputConversion::kFloat16;
+  if (TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(), conversion)) {
+    return y;
+  }
+  rt_ns::detail::TemporaryTypedBuffer<float> a_workspace(
+      ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, gemm.k(), true),
+      rt.execution_allocator(), "MatMul prepared A workspace");
+  rt_ns::detail::TemporaryTypedBuffer<float> output(output_elements, rt.execution_allocator(),
+                                                    "MatMul FP32 workspace");
+  ExecutePreparedHalfGemmProduct(bfloat16, rows, gemm.n(), gemm.k(), 1.0f,
+                                 reinterpret_cast<const std::uint16_t *>(a.bytes()), packed,
+                                 output.data(), a_workspace.data());
+  ml_cpu_compute::GemmEpilogue<float> epilogue;
+  epilogue.output_conversion = conversion;
+  epilogue.converted_output = reinterpret_cast<std::uint16_t *>(y.mutable_bytes());
+  ml_cpu_compute::ApplyGemmEpilogue(rows, gemm.n(), epilogue, output.data());
+  return y;
+}
+
 } // namespace
-
-struct MatMulKernel::PreparedWeights {
-  rt_ns::ValueStore::Slot slot;
-  std::weak_ptr<const rt_ns::ValueStore> store;
-  const std::uint8_t *source;
-  Shape shape;
-
-  bool MatchesStore(const RuntimeContext &rt) const {
-    return store.lock().get() == &rt.value_store();
-  }
-
-  bool Matches(const Tensor &b, const RuntimeContext &rt) const {
-    return MatchesStore(rt) && source == b.bytes() && shape == b.shape;
-  }
-};
 
 struct MatMulKernel::MatMulPlanCache {
   int data_type = 0;
@@ -198,57 +241,18 @@ MatMulKernel::MatMulKernel(const rt_ns::KernelContext &ctx)
 MatMulKernel::~MatMulKernel() = default;
 
 bool MatMulKernel::HasPreparations(const std::unordered_set<std::string> &immutable_inputs) const {
-  return ml_cpu_compute::EffectiveGemmSimdLevel() >= ml_cpu_compute::SimdLevel::kAVX2 &&
-         node_ != nullptr && node_->input_size() == 2 && immutable_inputs.contains(node_->input(1));
+  return node_ != nullptr && node_->input_size() == 2 && immutable_inputs.contains(node_->input(1));
 }
 
 void MatMulKernel::DeclarePreparations(const std::unordered_set<std::string> &immutable_inputs,
                                        std::vector<rt_ns::KernelPreparation> &preparations) {
-  if (!HasPreparations(immutable_inputs)) {
-    return;
+  if (HasPreparations(immutable_inputs)) {
+    preparations.push_back(MakeGemmWeightPreparation(node_->input(1), false, prepared_weights_));
   }
-  const std::string name = node_->input(1);
-  rt_ns::KernelPreparation preparation;
-  preparation.info.source_inputs = {name};
-  preparation.info.representation = "MatMul:fp32-panel16-v1";
-  // Logical output declared without payloads; concrete ValueStore keys add shape and content.
-  preparation.info.output_slots = {preparation.info.representation + ":" +
-                                   std::to_string(name.size()) + ":" + name};
-  preparation.estimate_memory = [name](const RuntimeContext &rt) {
-    const Tensor &b = rt.Get(name);
-    std::size_t prepared_bytes = 0;
-    if (CanPrepareWideWeights(b)) {
-      const auto slot = rt.value_store().Find(PreparedWeightsKey(name, b));
-      if (!slot || !rt.value_store().IsReady(*slot)) {
-        prepared_bytes = b.size_bytes();
-      }
-    }
-    return rt_ns::KernelPreparationMemory{b.size_bytes(), 0, prepared_bytes};
-  };
-  preparation.execute = [this, name](RuntimeContext &rt) {
-    const Tensor &b = rt.Get(name);
-    if (!CanPrepareWideWeights(b)) {
-      prepared_weights_.reset();
-      return;
-    }
-    auto &store = rt.value_store();
-    const auto slot = store.Bind(PreparedWeightsKey(name, b));
-    if (!store.IsReady(slot)) {
-      Tensor packed = store.AllocateTensor(b.data_type, b.shape, b.size_bytes());
-      ml_cpu_compute::detail::PackGemmWideB(static_cast<std::size_t>(b.shape[1]),
-                                            static_cast<std::size_t>(b.shape[0]),
-                                            reinterpret_cast<const float *>(b.bytes()),
-                                            reinterpret_cast<float *>(packed.mutable_bytes()));
-      store.Publish(slot, rt_ns::RuntimeValue(std::move(packed)));
-    }
-    prepared_weights_ = std::make_unique<PreparedWeights>(
-        PreparedWeights{slot, rt.value_store_owner(), b.bytes(), b.shape});
-  };
-  preparations.push_back(std::move(preparation));
 }
 
 Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *rt,
-                             MatMulPlanCache *cache, const PreparedWeights *prepared) {
+                             MatMulPlanCache *cache, const PreparedGemmWeights *prepared) {
   if (a.data_type != b.data_type) {
     throw std::invalid_argument("onnx_light_cpu::MatMulKernel: inputs must share the same dtype.");
   }
@@ -264,22 +268,8 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
     } else {
       plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape);
     }
-    if (prepared != nullptr && rt != nullptr && prepared->Matches(b, *rt) &&
-        plan->batch_count() == 1 && plan->gemm_plan().m() >= 16 && plan->gemm_plan().m() <= 512) {
-      const auto &gemm = plan->gemm_plan();
-      const Shape output_shape = OutputShape(plan->output_shape());
-      const std::size_t bytes = ElementCount(plan->output_shape()) * sizeof(float);
-      Tensor y = rt->MakeOutputTensor(0, a.data_type, output_shape, bytes);
-      const Tensor &packed = rt->value_store().Get(prepared->slot).tensor;
-      rt->RecordKernelUsage(ml_cpu_compute::EffectiveGemmSimdLevel() >=
-                                    ml_cpu_compute::SimdLevel::kAVX512
-                                ? "MatMul.prepared_b.avx512"
-                                : "MatMul.prepared_b.avx2");
-      ml_cpu_compute::detail::GemmWidePreparedB(
-          gemm.m(), gemm.n(), gemm.k(), 1.0f, reinterpret_cast<const float *>(a.bytes()),
-          reinterpret_cast<const float *>(packed.bytes()), 0.0f, nullptr,
-          reinterpret_cast<float *>(y.mutable_bytes()), gemm.blocking().mr);
-      return y;
+    if (UsesPrepared(prepared, b, rt, *plan)) {
+      return ComputePreparedFloating<float>(a, *rt, *plan, prepared->Packed(*rt));
     }
     return ComputeFloating<float>(a, b, rt, *plan);
   }
@@ -291,6 +281,9 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
       plan = &*transient;
     } else {
       plan = &cache->GetOrBuild<double>(a.data_type, a_shape, b_shape);
+    }
+    if (UsesPrepared(prepared, b, rt, *plan)) {
+      return ComputePreparedFloating<double>(a, *rt, *plan, prepared->Packed(*rt));
     }
     return ComputeFloating<double>(a, b, rt, *plan);
   }
@@ -304,7 +297,11 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
     } else {
       plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape);
     }
-    return ComputeHalf(a, b, rt, static_cast<DataType>(a.data_type) == DataType::BFLOAT16, *plan);
+    const bool bfloat16 = static_cast<DataType>(a.data_type) == DataType::BFLOAT16;
+    if (UsesPrepared(prepared, b, rt, *plan)) {
+      return ComputePreparedHalf(a, *rt, bfloat16, *plan, prepared->Packed(*rt));
+    }
+    return ComputeHalf(a, b, rt, bfloat16, *plan);
   }
   default:
     throw std::invalid_argument(

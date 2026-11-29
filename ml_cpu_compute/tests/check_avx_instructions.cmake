@@ -69,5 +69,8 @@ function(require_fma_destinations isa kernel register minimum)
 endfunction()
 
 # Both the AVX2 6-by-16 and AVX-512 12-by-32 tiles use two accumulators per row.
-require_fma_destinations(AVX2_FMA "GemmMicroTile_AVX2FMA_F32Impl<6ul>" ymm 12)
+require_fma_destinations(AVX2_FMA "GemmMicroTile_AVX2FMA_F32Impl<6ul, float>" ymm 12)
+if("F16C" IN_LIST ISAS)
+  require_fma_destinations(AVX2_FMA "GemmMicroTile_AVX2FMA_F32Impl<6ul, unsigned short>" ymm 12)
+endif()
 require_fma_destinations(AVX512F "GemmMicroTile_AVX512_F32_MR12<true>" zmm 24)

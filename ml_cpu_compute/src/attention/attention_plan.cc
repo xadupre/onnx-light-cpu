@@ -1141,9 +1141,9 @@ void ComputeAttentionDecodeRowAVX2FMA(
 // FP16, and BF16 Q/K/V/Y share one implementation while every intermediate
 // (score, softmax denominator, and P @ V accumulator) stays FP32. Consumes an
 // internal tensor `past_key`/`past_value` cache and/or `nonpad_kv_seqlen`
-// block by block: neither is materialized. Callers (the type-specific public
-// entry points) must not invoke this when `plan.has_qk_matmul_output` or
-// `plan.has_present_output` is set: those require the materialized path.
+// block by block: neither is materialized. Callers must use the materialized
+// path for a requested QK output or FP64 softmax. Present K/V tensors are
+// built independently by the adapter.
 // `past_k`/`past_v` must be non-null whenever `plan.past_length != 0` (and
 // may be null otherwise); this mirrors the same precondition already
 // documented on `ComputeAttentionFloat32Materialized`.
@@ -2278,7 +2278,7 @@ std::size_t AttentionPeakMemoryBytes(const AttentionPlan &plan) {
       shared_v <= kMaximumSharedKvElements) {
     bytes = add(bytes, add(mul(shared_k, sizeof(std::uint16_t)), mul(shared_v, sizeof(float))));
   }
-  // FLOAT with present outputs uses the serial materialized row implementation.
+  // Present outputs can still take the materialized fallback.
   return std::max(bytes, plan.has_present_output ? row_bytes : 0);
 }
 
@@ -2377,18 +2377,58 @@ void ComputeAttentionBFloat16Streaming(const AttentionPlan &plan, const std::uin
                                                   nonpad_kv_seqlen);
 }
 
+namespace {
+
+bool AttentionValuesWithin(const float *values, std::size_t count, float bound) {
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
+  static const bool avx2 = DetectSimdLevel() >= SimdLevel::kAVX2 && CpuSupportsFma();
+  if (avx2) {
+    return AttentionAllFiniteAndBoundedFloat32_AVX2_FMA(values, count, bound);
+  }
+#endif
+  for (std::size_t index = 0; index < count; ++index) {
+    if (!(std::abs(values[index]) <= bound)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool CanStreamWithPresent(const AttentionPlan &plan, const float *q, const float *k, const float *v,
+                          const float *past_k, const float *past_v) {
+  // Keep the materialized semantics for exceptional scores and values. The tiled
+  // product can multiply a masked value by zero and accumulates before normalization.
+  if (plan.mask_kind == AttentionMaskKind::kAdditive || plan.finite_causal_mask ||
+      plan.head_sink != nullptr || plan.softcap != 0.0f || !std::isfinite(plan.scale) ||
+      plan.head_dim == 0 || plan.batch == 0 || plan.q_length == 0 || plan.v_head_dim == 0 ||
+      plan.total_kv_length == 0) {
+    return false;
+  }
+  constexpr double limit = std::numeric_limits<float>::max() / 2.0;
+  const float qk_bound = static_cast<float>(std::sqrt(
+      limit / (plan.head_dim * std::max(1.0, std::abs(static_cast<double>(plan.scale))))));
+  const float value_bound = static_cast<float>(limit / plan.total_kv_length);
+  const std::size_t kv_heads = plan.batch * plan.kv_num_heads;
+  const std::size_t current_rows = kv_heads * plan.kv_length;
+  const std::size_t past_rows = kv_heads * plan.past_length;
+  return AttentionValuesWithin(q, plan.batch * plan.q_num_heads * plan.q_length * plan.head_dim,
+                               qk_bound) &&
+         AttentionValuesWithin(k, current_rows * plan.head_dim, qk_bound) &&
+         AttentionValuesWithin(v, current_rows * plan.v_head_dim, value_bound) &&
+         AttentionValuesWithin(past_k, past_rows * plan.head_dim, qk_bound) &&
+         AttentionValuesWithin(past_v, past_rows * plan.v_head_dim, value_bound);
+}
+
+} // namespace
+
 void ComputeAttentionFloat32(const AttentionPlan &plan, const float *q, const float *k,
                              const float *v, const void *mask, float *y, const float *past_k,
                              const float *past_v, const std::int64_t *nonpad_kv_seqlen,
                              float *qk_matmul_output, AttentionExecutionInfo *execution_info) {
-  // Streaming preconditions: no observable `qk_matmul_output` and no
-  // requested `present` output. Either necessarily materializes a full
-  // observable tensor, so the materialized path is selected instead. An
-  // internal tensor `past_key`/`past_value` cache and `nonpad_kv_seqlen` are
-  // consumed block by block by the streaming path itself, so neither
-  // excludes it.
-  const bool can_stream = qk_matmul_output == nullptr && !plan.has_qk_matmul_output &&
-                          !plan.has_present_output && !plan.softmax_fp64;
+  // Present K/V only concatenate input tensors; they do not depend on the scores.
+  const bool can_stream =
+      qk_matmul_output == nullptr && !plan.has_qk_matmul_output && !plan.softmax_fp64 &&
+      (!plan.has_present_output || CanStreamWithPresent(plan, q, k, v, past_k, past_v));
   if (can_stream) {
     ComputeAttentionFloat32Streaming(plan, q, k, v, mask, y, past_k, past_v, nonpad_kv_seqlen,
                                      execution_info);
