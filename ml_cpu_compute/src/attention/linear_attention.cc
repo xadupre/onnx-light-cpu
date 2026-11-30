@@ -4,13 +4,16 @@
 
 #include "ml_cpu_compute/attention/linear_attention.h"
 
+#include "ml_cpu_compute/checked_arithmetic.h"
 #include "ml_cpu_compute/execution.h"
+#include "ml_cpu_compute/math/half_conversion.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <limits>
+#include <stdexcept>
 
 namespace ml_cpu_compute {
 namespace {
@@ -46,9 +49,24 @@ void ReadOutput(const float *state, const float *query, std::size_t key_size,
   }
 }
 
+void StoreSnapshot(const LinearAttentionTrajectory &trajectory, std::size_t offset,
+                   const float *state, std::size_t count) {
+  if (trajectory.type == DataType::FLOAT) {
+    std::copy_n(state, count, static_cast<float *>(trajectory.data) + offset);
+  } else {
+    auto *destination = static_cast<std::uint16_t *>(trajectory.data) + offset;
+    if (trajectory.type == DataType::FLOAT16) {
+      detail::ConvertFloat32ToFloat16(state, destination, count);
+    } else {
+      detail::ConvertFloat32ToBFloat16(state, destination, count);
+    }
+  }
+}
+
 void ProcessHead(const LinearAttentionParameters &p, std::size_t batch, std::size_t state_head,
                  const float *query, const float *key, const float *value, const float *decay,
-                 const float *beta, float *state, float *output, float *retrieved) {
+                 const float *beta, float *state, float *output, float *retrieved,
+                 const LinearAttentionTrajectory &trajectory) {
   const std::size_t dk = p.key_head_size;
   const std::size_t dv = p.value_head_size;
   // ``key_heads == 0`` means "same physical head count as key_value_heads",
@@ -135,6 +153,11 @@ void ProcessHead(const LinearAttentionParameters &p, std::size_t batch, std::siz
       AddScaledVector(head_state + i * dv, update, dv, token_key[i]);
     }
 
+    if (trajectory.data != nullptr) {
+      StoreSnapshot(trajectory, (sequence_index * p.key_value_heads + state_head) * state_size,
+                    head_state, state_size);
+    }
+
     const float *token_query_base = query + sequence_index * q_token_stride;
     float *token_output = output + sequence_index * output_token_stride + output_begin * dv;
     for (std::size_t o = 0; o < output_count; ++o) {
@@ -150,21 +173,50 @@ void ProcessHead(const LinearAttentionParameters &p, std::size_t batch, std::siz
 void LinearAttentionFloat32(const LinearAttentionParameters &parameters, const float *query,
                             const float *key, const float *value, const float *decay,
                             const float *beta, float *state, float *output) {
-  const std::int64_t tasks =
-      static_cast<std::int64_t>(parameters.batch_size * parameters.key_value_heads);
-  const double work_per_task =
-      static_cast<double>(parameters.sequence_length) * parameters.key_head_size *
-      parameters.value_head_size *
-      (parameters.beta_layout == LinearAttentionBetaLayout::kNone ? 2.0 : 3.0);
-  ExecuteRanges(tasks, work_per_task, [&](std::int64_t begin, std::int64_t end) {
-    std::vector<float> retrieved(parameters.value_head_size);
-    for (std::int64_t task = begin; task < end; ++task) {
-      const std::size_t batch = static_cast<std::size_t>(task) / parameters.key_value_heads;
-      const std::size_t head = static_cast<std::size_t>(task) % parameters.key_value_heads;
-      ProcessHead(parameters, batch, head, query, key, value, decay, beta, state, output,
-                  retrieved.data());
-    }
-  });
+  LinearAttentionFloat32(parameters, query, key, value, decay, beta, state, output, {});
+}
+
+void LinearAttentionFloat32(const LinearAttentionParameters &parameters, const float *query,
+                            const float *key, const float *value, const float *decay,
+                            const float *beta, float *state, float *output,
+                            LinearAttentionTrajectory trajectory) {
+  if (parameters.batch_size == 0 || parameters.sequence_length == 0) {
+    return;
+  }
+  if (trajectory.data != nullptr && trajectory.type != DataType::FLOAT &&
+      trajectory.type != DataType::FLOAT16 && trajectory.type != DataType::BFLOAT16) {
+    throw std::invalid_argument("LinearAttention: invalid trajectory element type.");
+  }
+  const std::size_t task_count = CheckedMultiply(parameters.batch_size, parameters.key_value_heads,
+                                                 "LinearAttention", "head count");
+  if (task_count > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    throw std::invalid_argument("LinearAttention: head count exceeds int64_t.");
+  }
+  const auto tasks = static_cast<std::int64_t>(task_count);
+  const bool use_beta = parameters.beta_layout != LinearAttentionBetaLayout::kNone;
+  const double work_per_task = static_cast<double>(parameters.sequence_length) *
+                               parameters.key_head_size * parameters.value_head_size *
+                               (use_beta ? 3.0 : 2.0);
+  const std::int64_t blocks = ExecutionBlockCount(tasks, work_per_task);
+  const std::size_t scratch_bytes =
+      use_beta ? CheckedProduct(
+                     {static_cast<std::size_t>(blocks), parameters.value_head_size, sizeof(float)},
+                     "LinearAttention", "retrieval scratch bytes")
+               : 0;
+  ExecutionBuffer scratch(scratch_bytes);
+  ExecuteRangesWithIndex(tasks, ExecutionSchedule{1, 1, blocks},
+                         [&](std::int64_t begin, std::int64_t end, std::int64_t block) {
+                           float *retrieved = use_beta ? static_cast<float *>(scratch.data()) +
+                                                             static_cast<std::size_t>(block) *
+                                                                 parameters.value_head_size
+                                                       : nullptr;
+                           for (std::int64_t task = begin; task < end; ++task) {
+                             const auto index = static_cast<std::size_t>(task);
+                             ProcessHead(parameters, index / parameters.key_value_heads,
+                                         index % parameters.key_value_heads, query, key, value,
+                                         decay, beta, state, output, retrieved, trajectory);
+                           }
+                         });
 }
 
 } // namespace ml_cpu_compute

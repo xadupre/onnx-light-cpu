@@ -78,6 +78,8 @@ struct LinearAttentionKernelAttributes {
   float scale = 0.0f;
   std::int64_t chunk_size = 64;
   std::int64_t state_window = 0;
+  /// Opset 29 can pack more value/state heads than query/key heads.
+  std::int64_t value_heads = 0;
 };
 
 struct LinearAttentionKernelConfig {
@@ -111,7 +113,8 @@ LinearAttentionPlan PlanLinearAttention(
     const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *beta, const std::string &update_rule,
     std::int64_t q_num_heads, std::int64_t kv_num_heads, float scale,
     const LinearAttentionGroupingPolicy &policy,
-    const std::vector<ONNX_LIGHT_NAMESPACE::core::runtime::DataType> &allowed_types);
+    const std::vector<ONNX_LIGHT_NAMESPACE::core::runtime::DataType> &allowed_types,
+    std::int64_t v_num_heads = 0);
 
 /// Returns `left * right`, throwing ``std::invalid_argument`` (prefixed with
 /// `kernel_name`) if the product overflows ``size_t``.
@@ -146,7 +149,8 @@ ExecuteLinearAttentionPlan(const std::string &kernel_name, const LinearAttention
                            const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *decay,
                            const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *beta,
                            ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt,
-                           bool has_state_output);
+                           bool has_state_output,
+                           ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *states_output);
 
 LinearAttentionResult
 InvokeLinearAttentionKernel(const LinearAttentionKernelConfig &config,
@@ -158,10 +162,12 @@ InvokeLinearAttentionKernel(const LinearAttentionKernelConfig &config,
                             const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *decay = nullptr,
                             const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *beta = nullptr,
                             ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt = nullptr,
-                            bool has_state_output = true);
+                            bool has_state_output = true,
+                            ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *states_output = nullptr);
 
 void RunLinearAttentionKernelNode(const LinearAttentionKernelConfig &config,
                                   const ONNX_LIGHT_NAMESPACE::NodeProto &node,
-                                  ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt);
+                                  ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt,
+                                  bool allow_opset29_features = false);
 
 } // namespace onnx_light_cpu

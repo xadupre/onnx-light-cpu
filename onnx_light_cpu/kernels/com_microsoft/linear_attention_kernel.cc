@@ -57,13 +57,16 @@ void RegisterKernelImpl() {
 LinearAttentionResult MicrosoftLinearAttentionKernel::operator()(
     const Tensor &query, const Tensor &key, const Tensor &value, const Attributes &attributes,
     const Tensor *past_state, const Tensor *decay, const Tensor *beta, RuntimeContext *rt) const {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(rt);
+  if (attributes.value_heads != 0) {
+    throw std::invalid_argument(std::string(kName) + ": v_num_heads is not supported.");
+  }
   return InvokeLinearAttentionKernel(Config(), query, key, value, attributes, past_state, decay,
                                      beta, rt, true);
 }
 
 void MicrosoftLinearAttentionKernel::Run(RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   RunLinearAttentionKernelNode(Config(), *node_, rt);
 }
 
