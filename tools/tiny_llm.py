@@ -3,7 +3,8 @@
 
 FP32 exports can be converted to FLOAT16 or BFLOAT16 when requested. Native
 FP16 exports are used unchanged. Every run uses the prompt and all KV caches
-from the ONNX Runtime reference at the source precision.
+from the ONNX Runtime reference at the source precision. Both runtimes optimize
+their graph first: ONNX Runtime by default, onnx-light with its standard patterns.
 """
 
 from __future__ import annotations
@@ -95,11 +96,25 @@ def _session(backend, model, threads):
 
     from onnx_light.onnx import load
     from onnx_light.onnx.reference import ReferenceEvaluator
+    from onnx_light.onnx_core import optimization
     from onnx_light_cpu import register_kernels_for_session
 
+    # ONNX Runtime optimizes its graph by default; apply onnx-light's standard patterns
+    # too. Tied-embedding heads compute MatMul(x, Transpose(embedding)); the opt-in
+    # reshape lets Gemm(transB=1) read the embedding instead of transposing it per run.
+    options = optimization.ModelOptimizationOptions()
+    options.patterns = [
+        *(
+            pattern.name
+            for pattern in optimization.registered_patterns()
+            if pattern.device == optimization.Device.kUndefined
+        ),
+        optimization.TransposeMatMulPattern(allow_reshape=True),
+    ]
     session = ReferenceEvaluator(
         load(str(model), load_external_data=True),
         cpu_execution={"num_threads": threads, "affinity_policy": "none"},
+        optimize=options,
     )
     register_kernels_for_session(session)
     return session
