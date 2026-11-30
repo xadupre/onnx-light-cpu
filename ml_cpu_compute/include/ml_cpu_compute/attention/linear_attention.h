@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "ml_cpu_compute/data_type.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -61,6 +63,11 @@ struct LinearAttentionParameters {
   float scale = 1.0f;
 };
 
+struct LinearAttentionTrajectory {
+  void *data = nullptr;
+  DataType type = DataType::FLOAT;
+};
+
 /// Computes the recurrent LinearAttention update in float32.
 ///
 /// ``state`` is seeded by the caller and updated in place. Work is split over
@@ -72,5 +79,13 @@ struct LinearAttentionParameters {
 void LinearAttentionFloat32(const LinearAttentionParameters &parameters, const float *query,
                             const float *key, const float *value, const float *decay,
                             const float *beta, float *state, float *output);
+
+/// When supplied, ``trajectory`` receives the state after each token in
+/// (batch, sequence, state head, key width, value width) order, encoded as
+/// FLOAT, FLOAT16, or BFLOAT16 without rounding the live recurrence state.
+void LinearAttentionFloat32(const LinearAttentionParameters &parameters, const float *query,
+                            const float *key, const float *value, const float *decay,
+                            const float *beta, float *state, float *output,
+                            LinearAttentionTrajectory trajectory);
 
 } // namespace ml_cpu_compute

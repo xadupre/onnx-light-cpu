@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ml_cpu_compute/attention/linear_attention.h"
+#include "ml_cpu_compute/execution.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <numeric>
+#include <vector>
 
 namespace {
 
@@ -67,6 +70,45 @@ TEST(LinearAttention, InverseGroupingSharesQueryAcrossStateHeads) {
   // state_head 1: state = key[2:4] * value[1] = [8, 4]; output = 8*2+4*3=28.
   EXPECT_EQ(state, (std::array<float, 4>{5.0f, 5.0f, 8.0f, 4.0f}));
   EXPECT_EQ(output, (std::array<float, 2>{25.0f, 28.0f}));
+}
+
+TEST(LinearAttention, TrajectoryPreservesTokenOrderAcrossHeadBlocks) {
+  ml_cpu_compute::LinearAttentionParameters parameters;
+  parameters.batch_size = 2;
+  parameters.sequence_length = 64;
+  parameters.query_heads = 1;
+  parameters.key_value_heads = 4;
+  parameters.key_heads = 1;
+  parameters.key_head_size = 1;
+  parameters.value_head_size = 64;
+  parameters.rule = ml_cpu_compute::LinearAttentionRule::kDelta;
+  parameters.beta_layout = ml_cpu_compute::LinearAttentionBetaLayout::kShared;
+
+  const auto tokens = parameters.batch_size * parameters.sequence_length;
+  const auto width = parameters.key_value_heads * parameters.value_head_size;
+  const std::vector<float> ones(tokens, 1.0f);
+  std::vector<float> value(tokens * width);
+  std::iota(value.begin(), value.end(), 1.0f);
+  std::vector<float> state(parameters.batch_size * width), output(value.size()),
+      snapshots(value.size());
+  std::int64_t blocks = 0;
+  const ml_cpu_compute::ExecutionExecutorView executor{
+      &blocks, 4,
+      [](void *context, std::int64_t count, void *task, ml_cpu_compute::ExecutionBlockFn run) {
+        *static_cast<std::int64_t *>(context) = count;
+        for (auto block = count; block > 0; --block) {
+          run(task, block - 1);
+        }
+      }};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&executor);
+  ml_cpu_compute::LinearAttentionFloat32(parameters, ones.data(), ones.data(), value.data(),
+                                         nullptr, ones.data(), state.data(), output.data(),
+                                         {snapshots.data()});
+
+  // With unit keys and beta=1, each token replaces its entire head state with its value.
+  EXPECT_GT(blocks, 1);
+  EXPECT_EQ(snapshots, value);
+  EXPECT_EQ(output, value);
 }
 
 TEST(LinearAttention, KeyHeadSharingBroadcastsPhysicalKeyAcrossStateHeads) {

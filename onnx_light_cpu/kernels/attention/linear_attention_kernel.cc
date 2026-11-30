@@ -8,9 +8,11 @@
 #include "onnx_light_cpu/kernels/kernel_registration.h"
 
 #include "onnx_core/runtime/kernels/kernel_dispatch_table.h"
+#include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
 
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 namespace onnx_light_cpu {
@@ -40,14 +42,21 @@ LinearAttentionKernel::operator()(const Tensor &query, const Tensor &key, const 
                                   const Attributes &attributes, const Tensor *past_state,
                                   const Tensor *decay, const Tensor *beta, RuntimeContext *rt,
                                   bool has_state_output) const {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(rt);
+  if (ctx_.opset.version < 29 && attributes.value_heads != 0) {
+    throw std::invalid_argument(std::string(kName) + ": v_num_heads requires opset 29.");
+  }
   return InvokeLinearAttentionKernel(Config(), query, key, value, attributes, past_state, decay,
                                      beta, rt, has_state_output);
 }
 
 void LinearAttentionKernel::Run(RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
-  RunLinearAttentionKernelNode(Config(), *node_, rt);
+  const RuntimeExecutionScope execution_scope(&rt);
+  const bool version29 = ctx_.opset.version >= 29;
+  if (!version29 && rt_ns::FindAttribute(*node_, "v_num_heads") != nullptr) {
+    throw std::invalid_argument(std::string(kName) + ": v_num_heads requires opset 29.");
+  }
+  RunLinearAttentionKernelNode(Config(), *node_, rt, version29);
 }
 
 void RegisterLinearAttentionKernel() {

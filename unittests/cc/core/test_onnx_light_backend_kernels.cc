@@ -29,6 +29,7 @@
 #include "onnx_light_cpu/backend_test/backend_correctness_runner.h"
 #include "onnx_light_cpu/backend_test/cases/math/benchmark_helpers.h"
 #include "onnx_light_cpu/backend_test/collect_test_cases.h"
+#include "onnx_light_cpu/kernels/attention/linear_attention_kernel.h"
 #include "onnx_light_cpu/kernels/math/abs_kernel.h"
 #include "onnx_light_cpu/kernels/math/gemm_kernel.h"
 #include "onnx_light_cpu/kernels/register_kernels.h"
@@ -43,6 +44,7 @@
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
 #include "onnx_extensions/kernels/kernel_dispatch_table.h"
+#include "onnx_proto/onnx_helper.h"
 
 #include <gtest/gtest.h>
 
@@ -429,6 +431,72 @@ TEST(OnnxLightBackendKernels, MicrosoftLinearAttentionLowPrecisionCasesPreserveG
       std::vector<std::string> failures;
       EXPECT_THROW(RunCaseThroughRuntime(*found, true, failures), std::invalid_argument);
       EXPECT_TRUE(failures.empty()) << Describe(failures);
+    }
+  }
+}
+
+TEST(OnnxLightBackendKernels, LinearAttention29TrajectoryDoesNotRoundLiveState) {
+  NodeProto node;
+  node.set_op_type("LinearAttention");
+  for (const char *name : {"query", "key", "value"}) {
+    node.add_input(name);
+  }
+  for (const char *name : {"output", "present_state", "states"}) {
+    node.add_output(name);
+  }
+  AddAttribute(node, "update_rule", std::string("linear"));
+  AddAttribute(node, "q_num_heads", std::int64_t{1});
+  AddAttribute(node, "kv_num_heads", std::int64_t{1});
+
+  using core::runtime::DataType;
+  using onnx_light_cpu::backend_test::MakeTensor;
+  for (const auto type : {DataType::FLOAT16, DataType::BFLOAT16}) {
+    SCOPED_TRACE(onnx_light_cpu::backend_test::DataTypeSuffix(type));
+    const float step = type == DataType::FLOAT16 ? 0x1p-12f : 0x1p-9f;
+    RuntimeContext runtime{KernelContext{DefaultOpset(29)}};
+    runtime.Set("query", MakeTensor(type, {1, 4, 1}, {1, 1, 1, 1}));
+    runtime.Set("key", runtime.Get("query"));
+    runtime.Set("value", MakeTensor(type, {1, 4, 1}, {1, step, step, step}));
+    onnx_light_cpu::LinearAttentionKernel kernel{runtime.kernel_ctx()};
+    kernel.set_node(node);
+    kernel.Run(runtime);
+
+    const auto final_state = MakeTensor(type, {1, 1, 1, 1}, {1 + 4 * step});
+    const auto snapshots = MakeTensor(type, {1, 4, 1, 1, 1}, {1, 1, 1, 1 + 4 * step});
+    std::vector<std::string> failures;
+    CompareTensor("present_state", runtime.Get("present_state"), final_state, 0, 0, failures);
+    CompareTensor("states", runtime.Get("states"), snapshots, 0, 0, failures);
+    EXPECT_TRUE(failures.empty()) << Describe(failures);
+  }
+}
+
+TEST(OnnxLightBackendKernels, LinearAttentionCompactValueHeadsRequireOpset29) {
+  NodeProto node;
+  node.set_op_type("LinearAttention");
+  for (const char *name : {"query", "key", "value"}) {
+    node.add_input(name);
+  }
+  node.add_output("output");
+  AddAttribute(node, "update_rule", std::string("linear"));
+  AddAttribute(node, "q_num_heads", std::int64_t{1});
+  AddAttribute(node, "kv_num_heads", std::int64_t{1});
+  AddAttribute(node, "v_num_heads", std::int64_t{2});
+  for (const std::int64_t version : {27, 29}) {
+    SCOPED_TRACE(version);
+    RuntimeContext runtime{KernelContext{DefaultOpset(version)}};
+    runtime.Set("query", Tensor::FromFloat("", {1, 1, 1}, {1}));
+    runtime.Set("key", Tensor::FromFloat("", {1, 1, 1}, {1}));
+    runtime.Set("value", Tensor::FromFloat("", {1, 1, 2}, {2, 3}));
+    onnx_light_cpu::LinearAttentionKernel kernel{runtime.kernel_ctx()};
+    kernel.set_node(node);
+    if (version == 27) {
+      EXPECT_THROW(kernel.Run(runtime), std::invalid_argument);
+    } else {
+      ASSERT_NO_THROW(kernel.Run(runtime));
+      const auto expected = Tensor::FromFloat("", {1, 1, 2}, {2, 3});
+      const auto result =
+          CompareTensors(runtime.Get("output"), expected, 0, 0, /*equal_nan=*/false);
+      EXPECT_TRUE(result.close) << result.message;
     }
   }
 }
