@@ -643,42 +643,46 @@ TEST(MatMulKernel, DecodeCompactsConstantFp32OnlyWhenEveryWeightIsExact) {
 
 TEST(MatMulKernel, Float16WeightsKeepBinary16PanelsWhenSupported) {
   namespace gemm = ml_cpu_compute::detail;
-  constexpr std::int64_t k = 192, n = 130;
+  constexpr std::int64_t n = 130;
   ONNX_LIGHT_NAMESPACE::NodeProto node;
   node.set_op_type("MatMul");
   node.add_input("A");
   node.add_input("B");
   node.add_output("Y");
-  const bool compact = gemm::CanPackGemmPreparedBHalfCompact(false, n, k);
-  EXPECT_FALSE(gemm::CanPackGemmPreparedBHalfCompact(true, n, k));
-  const auto b = MakeQuarterTensor(rt_ns::DataType::FLOAT16, {k, n}, 2);
-  for (const rt_ns::Shape &a_shape : {rt_ns::Shape{1, 1, k}, rt_ns::Shape{2, 5, k}}) {
-    SCOPED_TRACE(::testing::Message() << "rows=" << a_shape[0] * a_shape[1]);
-    const auto a = MakeQuarterTensor(rt_ns::DataType::FLOAT16, a_shape, 1);
-    onnx_light_cpu::MatMulKernel kernel(MakeCtx());
-    kernel.set_node(node);
-    std::vector<rt_ns::KernelPreparation> preparations;
-    kernel.DeclarePreparations({"B"}, preparations);
-    ASSERT_EQ(preparations.size(), 1U);
-    rt_ns::RuntimeContext runtime(MakeCtx());
-    runtime.Set("A", a);
-    runtime.Set("B", b);
-    const std::size_t bytes =
-        compact ? gemm::GemmPreparedBElements<std::uint16_t>(n, k) * sizeof(std::uint16_t)
-                : gemm::GemmPreparedBElements<float>(n, k) * sizeof(float);
-    EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, bytes);
-    preparations[0].execute(runtime);
-    EXPECT_EQ(runtime.value_store().prepared_bytes(), bytes);
-    runtime.set_kernel_usage_enabled(true);
-    kernel.Run(runtime);
-    const auto usage = runtime.GetKernelUsage();
-    EXPECT_NE(std::find(usage.begin(), usage.end(), "MatMul.prepared_b"), usage.end());
-    const auto expected = kernel(a, b);
-    const auto &actual = runtime.Get("Y");
-    ASSERT_EQ(actual.shape, expected.shape);
-    ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
-    EXPECT_TRUE(std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
-  }
+  // 769 spans several 256-deep chunks: compact storage no longer depends on depth.
+  for (const std::int64_t k : {192, 769})
+    for (const rt_ns::Shape &a_shape : {rt_ns::Shape{1, 1, k}, rt_ns::Shape{2, 5, k}}) {
+      SCOPED_TRACE(::testing::Message() << "K=" << k << " rows=" << a_shape[0] * a_shape[1]);
+      const bool compact = gemm::CanPackGemmPreparedBHalfCompact(false, n, k);
+      EXPECT_EQ(compact, gemm::CanPackGemmPreparedBHalfCompact(false, n, 192));
+      EXPECT_FALSE(gemm::CanPackGemmPreparedBHalfCompact(true, n, k));
+      const auto b = MakeQuarterTensor(rt_ns::DataType::FLOAT16, {k, n}, 2);
+      const auto a = MakeQuarterTensor(rt_ns::DataType::FLOAT16, a_shape, 1);
+      onnx_light_cpu::MatMulKernel kernel(MakeCtx());
+      kernel.set_node(node);
+      std::vector<rt_ns::KernelPreparation> preparations;
+      kernel.DeclarePreparations({"B"}, preparations);
+      ASSERT_EQ(preparations.size(), 1U);
+      rt_ns::RuntimeContext runtime(MakeCtx());
+      runtime.Set("A", a);
+      runtime.Set("B", b);
+      const std::size_t bytes =
+          compact ? gemm::GemmPreparedBElements<std::uint16_t>(n, k) * sizeof(std::uint16_t)
+                  : gemm::GemmPreparedBElements<float>(n, k) * sizeof(float);
+      EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, bytes);
+      preparations[0].execute(runtime);
+      EXPECT_EQ(runtime.value_store().prepared_bytes(), bytes);
+      runtime.set_kernel_usage_enabled(true);
+      kernel.Run(runtime);
+      const auto usage = runtime.GetKernelUsage();
+      EXPECT_NE(std::find(usage.begin(), usage.end(), "MatMul.prepared_b"), usage.end());
+      const auto expected = kernel(a, b);
+      const auto &actual = runtime.Get("Y");
+      ASSERT_EQ(actual.shape, expected.shape);
+      ASSERT_EQ(actual.size_bytes(), expected.size_bytes());
+      EXPECT_TRUE(
+          std::equal(actual.bytes(), actual.bytes() + actual.size_bytes(), expected.bytes()));
+    }
 }
 
 TEST(MatMulKernel, WidePreparedProductPreservesBatchesForAttentionAndFfnShapes) {

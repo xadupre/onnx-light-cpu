@@ -646,10 +646,11 @@ same weight with the same orientation reuse one copy.
 
 The layout stores ``ceil(N / W)`` panels of ``K`` rows by ``W`` contiguous
 columns (16 FP32, 8 FP64, or 64 compact FP16). Columns past ``N`` are zero;
-``transB`` weights are transposed while packing. FP16 weights use compact
-panels on eligible AVX2/FMA+F16C shapes; other FP16 and BF16 weights use
-widened FP32 panels. Unsupported ranks, empty matrices, and other data types
-keep the original path.
+``transB`` weights are transposed while packing. FP16 weights with
+``N >= 64`` and ``K >= 64`` keep compact binary16 panels on AVX2/FMA+F16C
+hosts, at any depth, so single-token decode streams half the bytes of widened
+panels. Other FP16 and BF16 weights use widened FP32 panels. Unsupported ranks,
+empty matrices, and other data types keep the original path.
 
 ``GemmPreparedB`` reads row-major ``A`` directly when ``K <= 256``. Longer
 reductions are split into 256-deep chunks: ``A`` is first repacked into
@@ -659,7 +660,12 @@ FP16/BF16 ``A`` is widened into the same workspace and the FP32 product is
 narrowed with the existing epilogue. Work items are balanced row blocks by panel
 groups of up to 256 output columns, so each row tile stores contiguous output
 rows; the scheduler cost includes the streamed weight bytes so memory-bound
-small-M products still use every worker. Row and matrix biases are fused into the
+small-M products still use every worker. Workers claim items, and single-row
+panel ranges, from a shared counter instead of receiving equal static ranges,
+so a participant on a slower core does not delay the whole product. With
+compact FP16 panels and more than one row tile, each 16-column stripe of a
+256-deep chunk is widened once into a stack buffer and reused from L1 by every
+row tile of the item. Row and matrix biases are fused into the
 first chunk; scalar and column biases, which not every ISA tile fuses, are applied
 by ``ApplyGemmEpilogue``. Gemm folds contiguous ``A`` batches into one product when
 there is no bias or every batch shares the same scalar or row bias; MatMul folds
@@ -683,14 +689,18 @@ logits projection of ``arnir0/tiny-llm``. Wider single-row products with
 inexact FP16 weights still use the four-panel FP32 AVX2 path.
 
 On AVX2/FMA, eligible constant-B MatMul projections use a 3-by-32 register
-tile over pairs of prepared 16-column FP32 panels. Short reductions
-(``64 <= K <= 256``) cover wide outputs (``M >= 64``, ``N >= 512``) and
-attention projections (``M >= 128``, ``N >= 96``, ``K >= 128``).
-Deeper reductions (``256 < K <= 1024``) cover down-projections with
-``M >= 64`` and ``128 <= N <= 512``. A is packed depth-major within each
-three-row tile. Executor ranges own disjoint output tiles; when there are
+tile over pairs of prepared 16-column FP32 panels. Reductions with
+``K >= 64`` cover wide outputs (``M >= 64``, ``N >= 512``) and attention
+projections (``M >= 128``, ``N >= 96``, ``K >= 128``); ``256 < K <= 1024``
+also covers down-projections with ``M >= 64`` and ``128 <= N <= 512``.
+Reductions deeper than 2048 are split into equal chunks so one panel pair
+stays in L2; chunk products accumulate in FP32 and narrow outputs are rounded
+once at the end. A is packed depth-major within each three-row tile, chunk
+after chunk. FP16/BF16 Gemm without bias and with ``alpha == 1`` uses the same
+product, which avoids its full FP32 product buffer. Executor ranges own disjoint output tiles; when there are
 too few column groups to fill the executor, they also partition the rows.
-Compact FP16 weights are widened into one reusable panel pair per range.
+Workers claim output tiles dynamically. Compact FP16 weights, and FP32
+panel chunks, are staged into one reusable panel pair per participant.
 FP16 and BF16 outputs are rounded directly from the FP32 accumulators,
 without a full FP32 result buffer. FP16 output additionally requires F16C.
 The kernel writes every row; single-token decode and ineligible shapes

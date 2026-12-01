@@ -180,10 +180,10 @@ TEST(MatMulMemory, WidePreparedFloat16UsesPanelScratchBeforeDispatch) {
   }
   struct Case {
     std::int64_t n, k;
-    bool compact;
   };
-  constexpr Case cases[] = {{4097, 64, true}, {191, 769, false}};
-  for (const auto &[n, k, compact] : cases) {
+  // FP16 weights keep binary16 panels at any depth; ranges widen one panel pair each.
+  constexpr Case cases[] = {{4097, 64}, {191, 769}};
+  for (const auto &[n, k] : cases) {
     SCOPED_TRACE(k);
     DispatchCheckingAllocator scratch(8);
     RecordingAllocator outputs;
@@ -218,12 +218,11 @@ TEST(MatMulMemory, WidePreparedFloat16UsesPanelScratchBeforeDispatch) {
     EXPECT_LE(executor.maximum_blocks, view.effective_threads);
     EXPECT_FALSE(scratch.allocated_during_dispatch);
     EXPECT_EQ(scratch.TotalAllocatedSize(), resident);
-    if (compact) {
-      EXPECT_LT(scratch.PeakAllocatedSize() - resident, m * n * sizeof(std::uint16_t));
-    } else {
+    const std::size_t panels = static_cast<std::size_t>(executor.maximum_blocks) * k * 32;
+    EXPECT_LE(scratch.PeakAllocatedSize() - resident, (m * k + panels) * sizeof(float) + 2 * 63);
+    if (n == 191) {
       // This workload has only three 64-column groups; row tiling can use more workers.
       EXPECT_GT(executor.maximum_blocks, 3);
-      EXPECT_LE(scratch.PeakAllocatedSize() - resident, m * k * sizeof(float) + 63);
     }
     EXPECT_EQ(outputs.requests, (std::vector<std::size_t>{m * n * sizeof(std::uint16_t)}));
     const auto &y = runtime.Get("Y");

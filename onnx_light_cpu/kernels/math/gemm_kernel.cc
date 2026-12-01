@@ -438,6 +438,17 @@ void ExecutePreparedGemmHalf(bool is_bfloat16, const Tensor &a, const Tensor *c,
   const bool fold = FoldsPreparedBatches(c, has_bias, bias_layout, batches);
   const std::size_t rows = fold ? batches * m : m;
   const std::size_t groups = fold ? 1 : batches;
+  const auto conversion = is_bfloat16 ? ml_cpu_compute::GemmOutputConversion::kBFloat16
+                                      : ml_cpu_compute::GemmOutputConversion::kFloat16;
+  if (!has_bias && alpha == 1.0f && groups == 1 &&
+      ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(rows, n, k, conversion)) {
+    // Rounds the register tiles straight to the output, without an FP32 product buffer.
+    rt.RecordKernelUsage("Gemm.prepared_b.wide");
+    ml_cpu_compute::detail::GemmPreparedBWideProduct(rows, n, k, conversion, a.bytes(),
+                                                     packed.bytes(),
+                                                     packed.data_type == DataType::FLOAT16, output);
+    return;
+  }
   rt_ns::detail::TemporaryTypedBuffer<float> a_workspace(
       ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, k, true),
       rt.execution_allocator(), "Gemm prepared A workspace");

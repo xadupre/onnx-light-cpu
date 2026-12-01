@@ -173,7 +173,7 @@ in addition to onnx-light-cpu:
 
 ```bash
 python -m tools.tiny_llm tiny-llm/model.onnx \
-    --prompt-length 256 --threads 4 --warmup 10 --repeat 50
+    --prompt-length 256 --threads 1 2 4 8 --warmup 10 --repeat 50 -v
 ```
 
 Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
@@ -184,13 +184,17 @@ For a native FP16 model with the same input naming convention, use
 uses the key and value caches of every layer.
 
 Run this command from the source checkout. It reports median prefill and
-one-token decode latencies in milliseconds and the ORT/CPU speedup.
+one-token decode latencies in milliseconds and the ORT/CPU speedup for
+each thread count. Omit `--threads` to benchmark only 4 threads. `-v`
+shows progress on stderr; `-vv` also shows phase details.
 Both runtimes use identical inputs, including the reference prefill KV cache
-for decode. Logits and all cache outputs are checked against ONNX Runtime
-before timing. Use `--allow-mismatch` to report numerical tolerance violations
-and still collect timings. Preparation and each backend run in separate
+for decode, prepared once with the first thread count. Logits and all cache
+outputs are checked against ONNX Runtime before timing. Use
+`--allow-mismatch` to report numerical tolerance violations and still
+collect timings. Preparation and each backend configuration run in separate
 spawned processes; model loading, input conversion, and correctness checks
-are not timed.
+are not timed. Backend order alternates across thread counts to reduce
+order bias.
 
 ## C++ usage
 
