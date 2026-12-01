@@ -643,6 +643,29 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsRotaryPositionOutOfCacheBounds) 
                std::invalid_argument);
 }
 
+TEST(OnnxLightGroupQueryAttentionKernel, AcceptsSeqlensKColumnButNotRow) {
+  const NodeProto node = MakeGqaNode(2, 1, false, false, false);
+  onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
+  onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());
+  const Tensor query =
+      Tensor::FromFloat("", {2, 2, 4}, {1, 0, 0, 1, 0, 1, 1, 0, 2, 0, 0, 2, 0, 2, 2, 0});
+  const Tensor key = Tensor::FromFloat("", {2, 2, 2}, {1, 0, 0, 1, 0, 1, 1, 0});
+  const Tensor value = Tensor::FromFloat("", {2, 2, 2}, {1, 2, 3, 4, 5, 6, 7, 8});
+  const Tensor total_length = Tensor::FromInt32("", {}, {2});
+  const Tensor vector_lengths = Tensor::FromInt32("", {2}, {1, 1});
+  const Tensor column_lengths = Tensor::FromInt32("", {2, 1}, {1, 1});
+  const Tensor row_lengths = Tensor::FromInt32("", {1, 2}, {1, 1});
+  const Tensor expected = naive(node, query, key, value, vector_lengths, total_length);
+  ExpectFloatingTensorsNear(optimized(node, query, key, value, column_lengths, total_length),
+                            expected, 1e-5f);
+  ExpectFloatingTensorsNear(naive(node, query, key, value, column_lengths, total_length), expected,
+                            1e-5f);
+  EXPECT_THROW((void)optimized(node, query, key, value, row_lengths, total_length),
+               std::invalid_argument);
+  EXPECT_THROW((void)naive(node, query, key, value, row_lengths, total_length),
+               std::invalid_argument);
+}
+
 TEST(OnnxLightGroupQueryAttentionKernel, RejectsNonUniformSeqlensK) {
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/false, /*with_rotary=*/false,
                                      /*with_present=*/false);

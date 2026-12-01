@@ -281,7 +281,10 @@ LightOpSchema MakeGroupQueryAttentionSchema() {
         "Optional KV cache value tensor with shape "
         "(batch, kv_num_heads, past_sequence_length, value_head_size).",
         "T_CACHE"},
-       {"seqlens_k", "INT32 tensor containing one total sequence length minus one per batch.", "M"},
+       {"seqlens_k",
+        "INT32 tensor of shape (batch_size,) or (batch_size, 1), containing the total sequence "
+        "length minus one for each batch item.",
+        "M"},
        {"total_sequence_length", "INT32 scalar total sequence length.", "M"},
        {"cos_cache",
         "Optional rotary cosine cache with shape (max_sequence_length, rotary_dim / 2), where "
