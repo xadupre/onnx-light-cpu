@@ -2481,13 +2481,20 @@ void GemmPreparedBImpl(std::size_t m, std::size_t n, std::size_t k, T alpha, con
         (compact || (std::is_same_v<Source, float> && HasGemmPreparedBRowFloat32(n, k)))) {
       // A single row needs no tile packing: a_panels is A or its FP32 widening.
       const float *row = a_panels;
-      // Small compact projections fit in one core's cache and don't need a worker wakeup.
-      ExecuteRanges(
-          GemmRangeTotal(panels), static_cast<double>(width * k) / (compact ? 8.0 : 4.0),
-          compact ? 1 : kGemmPreparedBRowPanelsAVX2, [&](std::int64_t begin, std::int64_t end) {
-            GemmPreparedBRowRange_AVX2_F32(n, k, alpha, row, packed_b, bias.beta,
-                                           fused_bias ? bias.data : nullptr, y, begin, end);
-          });
+      const double panel_elements = static_cast<double>(width) * k;
+      const ExecutionWorkCost cost{panel_elements * sizeof(Weight) + k * sizeof(float),
+                                   width * sizeof(float), panel_elements / 4.0};
+      const ExecutionSchedule fallback{1, 1, ExecutionThreadCount()};
+      const auto run_range = [&](std::int64_t begin, std::int64_t end) {
+        GemmPreparedBRowRange_AVX2_F32(n, k, alpha, row, packed_b, bias.beta,
+                                       fused_bias ? bias.data : nullptr, y, begin, end);
+      };
+      if (compact && n <= 1024) {
+        ExecuteRanges(GemmRangeTotal(panels), panel_elements / 8.0, 1, run_range);
+      } else {
+        ExecuteCostedRanges(GemmRangeTotal(panels), cost, fallback,
+                            compact ? 1 : kGemmPreparedBRowPanelsAVX2, run_range);
+      }
       if (has_bias && !fused_bias) {
         ApplyGemmEpilogue(m, n, epilogue, y);
       }

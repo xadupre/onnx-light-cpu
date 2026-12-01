@@ -120,7 +120,7 @@ class TestTinyLlmBenchmark(ExtTestCase):
             self.assertEqual(mismatch["counts"], {"logits": 7, "KV cache": 0})
             self.assertEqual(mismatch["totals"]["logits"], 7)
 
-    def test_cli_uses_spawned_workers(self):
+    def test_cli_compares_multiple_thread_counts(self):
         with TemporaryDirectory() as workdir:
             model = Path(workdir) / "model.onnx"
             _make_model(model)
@@ -134,10 +134,12 @@ class TestTinyLlmBenchmark(ExtTestCase):
                     "3",
                     "--threads",
                     "1",
+                    "2",
                     "--warmup",
                     "0",
                     "--repeat",
                     "2",
+                    "-vv",
                 ],
                 check=True,
                 capture_output=True,
@@ -145,15 +147,39 @@ class TestTinyLlmBenchmark(ExtTestCase):
                 cwd=Path(__file__).resolve().parents[2],
                 timeout=60,
             )
-            self.assertIn("3 prompt tokens, 1 threads, 0 warmups, 2 runs", result.stdout)
+            self.assertIn("3 prompt tokens, 1, 2 threads, 0 warmups, 2 runs", result.stdout)
             self.assertIn("past_key_values.0.key    (1, 1, 0, 4)", result.stdout)
             self.assertIn("past_key_values.0.key    (1, 1, 3, 4)", result.stdout)
             self.assertIn("attention_mask           (1, 4)", result.stdout)
             self.assertIn("Prefill (ms)", result.stdout)
             self.assertIn("Decode (ms)", result.stdout)
-            self.assertIn("onnxruntime", result.stdout)
-            self.assertIn("onnx-light-cpu", result.stdout)
-            self.assertIn("Speedup float32 (ORT / CPU)", result.stdout)
+            self.assertEqual(result.stderr.count("Preparing ONNX Runtime reference"), 1)
+            self.assertIn("Reference: running decode", result.stderr)
+            self.assertNotIn("[tiny_llm]", result.stdout)
+            benchmark_order = [
+                line.split("Benchmarking ", 1)[1]
+                for line in result.stderr.splitlines()
+                if "Benchmarking " in line
+            ]
+            self.assertEqual(
+                benchmark_order,
+                [
+                    "onnxruntime float32 (1 threads)",
+                    "onnx-light-cpu float32 (1 threads)",
+                    "onnx-light-cpu float32 (2 threads)",
+                    "onnxruntime float32 (2 threads)",
+                ],
+            )
+            for threads in (1, 2):
+                for backend in ("onnxruntime", "onnx-light-cpu"):
+                    self.assertRegex(
+                        result.stdout, rf"(?m)^ +{threads} float32 +{backend} +\d+\.\d+"
+                    )
+                    self.assertIn(
+                        f"{backend} float32, {threads} threads, decode: 2 timed runs",
+                        result.stderr,
+                    )
+                self.assertIn(f"Speedup float32 (ORT / CPU), {threads} threads", result.stdout)
 
     def test_low_precision_conversion_runs_and_checks_against_fp32(self):
         with TemporaryDirectory() as workdir:
@@ -196,10 +222,15 @@ class TestTinyLlmBenchmark(ExtTestCase):
                 self.assertGreater(result["decode"], 0)
 
     def test_invalid_timing_options(self):
-        for option in ("--prompt-length", "--threads", "--repeat", "--warmup"):
-            with self.subTest(option=option), contextlib.redirect_stderr(io.StringIO()):
+        for options in (
+            ["--prompt-length", "-1"],
+            ["--threads", "1", "0"],
+            ["--repeat", "-1"],
+            ["--warmup", "-1"],
+        ):
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as raised:
-                    main(["unused.onnx", option, "-1"])
+                    main(["unused.onnx", *options])
                 self.assertEqual(raised.exception.code, 2)
 
 

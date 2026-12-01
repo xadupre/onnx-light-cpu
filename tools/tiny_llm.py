@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from concurrent.futures import ProcessPoolExecutor
+from itertools import product
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +26,11 @@ TOLERANCES = {"float32": (3e-5, 3e-5), "float16": (1e-2, 5e-2), "bfloat16": (5e-
 BACKENDS = ("onnxruntime", "onnx-light-cpu")
 CACHE_INPUT = re.compile(r"past_key_values\.(\d+)\.(key|value)")
 TOKEN_INPUTS = ("input_ids", "position_ids", "attention_mask")
+
+
+def _progress(verbose, message, *, level=1):
+    if verbose >= level:
+        print(f"[tiny_llm] {message}", file=sys.stderr, flush=True)
 
 
 def _numpy_dtype(dtype):
@@ -99,18 +106,30 @@ def _session(backend, model, threads):
 
     session = ReferenceEvaluator(
         load(str(model), load_external_data=True),
-        cpu_execution={"num_threads": threads, "affinity_policy": "none"},
+        cpu_execution={
+            "num_threads": threads,
+            "affinity_policy": "none",
+            "spin_policy": "park_immediately",
+        },
     )
     register_kernels_for_session(session)
     return session
 
 
 def _prepare_inputs(
-    model, directory, prompt_length, threads, dtypes=("float32",), source_dtype="float32"
+    model,
+    directory,
+    prompt_length,
+    threads,
+    dtypes=("float32",),
+    source_dtype="float32",
+    verbose=0,
 ):
     for dtype in dtypes:
         if dtype != source_dtype:
+            _progress(verbose, f"Converting model to {dtype}", level=2)
             _convert_model(model, _model_path(model, directory, dtype, source_dtype), dtype)
+    _progress(verbose, "Reference: initializing ONNX Runtime session", level=2)
     session = _session("onnxruntime", model, threads)
     inputs = {value.name: value for value in session.get_inputs()}
     output_metadata = {value.name: value for value in session.get_outputs()}
@@ -160,6 +179,7 @@ def _prepare_inputs(
         "attention_mask": np.ones((1, prompt_length), dtype=np.int64),
         **{name: np.empty(shape, dtype=cache_dtype) for name, shape in cache_shapes.items()},
     }
+    _progress(verbose, "Reference: running prefill", level=2)
     logits, *cache = expected = session.run(names, prefill)
     decode = {
         "input_ids": np.argmax(logits[:, -1:, :], axis=-1).astype(np.int64),
@@ -167,9 +187,11 @@ def _prepare_inputs(
         "attention_mask": np.ones((1, prompt_length + 1), dtype=np.int64),
         **dict(zip(cache_outputs, cache, strict=True)),
     }
+    _progress(verbose, "Reference: running decode", level=2)
+    decode_expected = session.run(names, decode)
     for phase, feeds, outputs in (
         ("prefill", prefill, expected),
-        ("decode", decode, session.run(names, decode)),
+        ("decode", decode, decode_expected),
     ):
         np.savez(directory / f"{phase}-inputs.npz", **feeds)
         np.savez(directory / f"{phase}-expected.npz", **dict(zip(names, outputs, strict=True)))
@@ -185,6 +207,7 @@ def _measure_backend(
     dtype="float32",
     source_dtype="float32",
     allow_mismatch=False,
+    verbose=0,
 ):
     try:
         session = _session(backend, _model_path(model, directory, dtype, source_dtype), threads)
@@ -197,6 +220,8 @@ def _measure_backend(
     medians = {}
     mismatches = {}
     for phase in ("prefill", "decode"):
+        phase_label = f"{backend} {dtype}, {threads} threads, {phase}"
+        _progress(verbose, f"{phase_label}: preparing inputs and validating outputs", level=2)
         with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
             feeds = {
                 name: value.astype(_numpy_dtype(dtype)) if value.dtype == np.float32 else value
@@ -222,7 +247,7 @@ def _measure_backend(
             totals = {"logits": 0, "KV cache": 0}
             for name, result in zip(names, actual, strict=True):
                 reference = expected[name]
-                label = f"{backend} {dtype} {phase}: {name}"
+                label = f"{backend} {dtype} {phase}: {name} ({threads} threads)"
                 if result.shape != reference.shape or result.dtype != _numpy_dtype(dtype):
                     raise AssertionError(
                         f"{label}: {result.shape}/{result.dtype} != {reference.shape}/{dtype}"
@@ -250,8 +275,11 @@ def _measure_backend(
                     "last_token_matches": last_token_matches,
                 }
         del actual
+        if warmup:
+            _progress(verbose, f"{phase_label}: {warmup} warmup runs", level=2)
         for _ in range(warmup):
             session.run(names, feeds)
+        _progress(verbose, f"{phase_label}: {repeat} timed runs", level=2)
         samples = []
         for _ in range(repeat):
             started = perf_counter()
@@ -269,9 +297,23 @@ def main(argv=None):
         "model", type=Path, help="FP32 or FP16 ONNX LLM with past/present KV caches"
     )
     parser.add_argument("--prompt-length", type=int, default=256)
-    parser.add_argument("--threads", type=int, default=4, help="Intra-op threads")
+    parser.add_argument(
+        "--threads",
+        type=int,
+        nargs="+",
+        default=[4],
+        metavar="N",
+        help="Intra-op thread counts to compare for both runtimes (default: 4)",
+    )
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=50)
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="count",
+        default=0,
+        help="Show benchmark progress on stderr; repeat (-vv) for phase details",
+    )
     parser.add_argument(
         "--allow-mismatch",
         action="store_true",
@@ -284,12 +326,16 @@ def main(argv=None):
         help="Precisions to benchmark (default: model precision); FP32 models can be converted",
     )
     args = parser.parse_args(argv)
-    if min(args.prompt_length, args.threads, args.repeat) <= 0:
-        parser.error("prompt length, thread count and repeat must be positive")
+    if min(args.prompt_length, args.repeat) <= 0:
+        parser.error("prompt length and repeat must be positive")
+    if min(args.threads) <= 0:
+        parser.error("--threads values must be positive")
     if args.warmup < 0:
         parser.error("--warmup must be nonnegative")
 
+    thread_counts = list(dict.fromkeys(args.threads))
     model = args.model.resolve(strict=True)
+    _progress(args.verbose, f"Reading model {model}")
     source_dtype = _source_dtype(model)
     dtypes = args.dtype or [source_dtype]
     if source_dtype == "float16" and any(dtype != source_dtype for dtype in dtypes):
@@ -297,38 +343,48 @@ def main(argv=None):
     with TemporaryDirectory(prefix="onnx-light-cpu-tiny-llm-") as workdir:
         directory = Path(workdir)
         # Preparation and each timed backend have separate processes and thread pools.
+        reference_threads = thread_counts[0]
+        _progress(args.verbose, f"Preparing ONNX Runtime reference ({reference_threads} threads)")
         with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
             pool.submit(
                 _prepare_inputs,
                 model,
                 directory,
                 args.prompt_length,
-                args.threads,
+                reference_threads,
                 dtypes,
                 source_dtype,
+                args.verbose,
             ).result()
         input_shapes = {}
         for phase in ("prefill", "decode"):
             with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
                 input_shapes[phase] = {name: archive[name].shape for name in archive.files}
         timings = {}
-        for dtype in dtypes:
-            for backend in BACKENDS:
-                with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
-                    timings[dtype, backend] = pool.submit(
-                        _measure_backend,
-                        backend,
-                        model,
-                        directory,
-                        args.threads,
-                        args.repeat,
-                        args.warmup,
-                        dtype,
-                        source_dtype,
-                        args.allow_mismatch,
-                    ).result()
+        for thread_index, threads in enumerate(thread_counts):
+            backends = BACKENDS if thread_index % 2 == 0 else tuple(reversed(BACKENDS))
+            for dtype in dtypes:
+                for backend in backends:
+                    _progress(args.verbose, f"Benchmarking {backend} {dtype} ({threads} threads)")
+                    with ProcessPoolExecutor(
+                        max_workers=1, mp_context=get_context("spawn")
+                    ) as pool:
+                        timings[threads, dtype, backend] = pool.submit(
+                            _measure_backend,
+                            backend,
+                            model,
+                            directory,
+                            threads,
+                            args.repeat,
+                            args.warmup,
+                            dtype,
+                            source_dtype,
+                            args.allow_mismatch,
+                            args.verbose,
+                        ).result()
+    thread_summary = ", ".join(map(str, thread_counts))
     print(
-        f"Batch 1, {args.prompt_length} prompt tokens, {args.threads} threads, "
+        f"Batch 1, {args.prompt_length} prompt tokens, {thread_summary} threads, "
         f"{args.warmup} warmups, {args.repeat} runs; median latency."
     )
     for phase, shapes in input_shapes.items():
@@ -339,18 +395,17 @@ def main(argv=None):
         "Max |dlogits| vs FP32" if source_dtype == "float32" else "Max |dlogits| vs ORT FP16"
     )
     print(
-        f"{'DType':<9} {'Backend':<16} {'Prefill (ms)':>12} {'Decode (ms)':>12} {reference:>22}"
+        f"{'Threads':>7} {'DType':<9} {'Backend':<16} "
+        f"{'Prefill (ms)':>12} {'Decode (ms)':>12} {reference:>22}"
     )
-    for (dtype, backend), result in timings.items():
+    for (threads, dtype, backend), result in timings.items():
+        label = f"{threads:7} {dtype:<9} {backend:<16}"
         if "unsupported" in result:
-            print(f"{dtype:<9} {backend:<16} {'n/a':>12} {'n/a':>12}  ({result['unsupported']})")
+            print(f"{label} {'n/a':>12} {'n/a':>12}  ({result['unsupported']})")
             continue
         error = max(result["prefill_error"], result["decode_error"])
-        print(
-            f"{dtype:<9} {backend:<16} {result['prefill']:12.3f} {result['decode']:12.3f} "
-            f"{error:22.3g}"
-        )
-    for (dtype, backend), result in timings.items():
+        print(f"{label} {result['prefill']:12.3f} {result['decode']:12.3f} {error:22.3g}")
+    for (threads, dtype, backend), result in timings.items():
         for phase, mismatch in result.get("mismatches", {}).items():
             groups = ", ".join(
                 f"{group}: {count}/{mismatch['totals'][group]}"
@@ -358,14 +413,15 @@ def main(argv=None):
             )
             token = "matches" if mismatch["last_token_matches"] else "differs"
             print(
-                f"Validation warning: {backend} {dtype} {phase} exceeds tolerance "
-                f"({groups}); greedy next token {token}."
+                f"Validation warning: {backend} {dtype} {phase} ({threads} threads) "
+                f"exceeds tolerance ({groups}); greedy next token {token}."
             )
-    for dtype in dtypes:
-        ort, cpu = timings[dtype, BACKENDS[0]], timings[dtype, BACKENDS[1]]
+    for threads, dtype in product(thread_counts, dtypes):
+        ort, cpu = (timings[threads, dtype, backend] for backend in BACKENDS)
         if "unsupported" not in ort:
             print(
-                f"Speedup {dtype} (ORT / CPU): prefill {ort['prefill'] / cpu['prefill']:.3f}x, "
+                f"Speedup {dtype} (ORT / CPU), {threads} threads: "
+                f"prefill {ort['prefill'] / cpu['prefill']:.3f}x, "
                 f"decode {ort['decode'] / cpu['decode']:.3f}x"
             )
 

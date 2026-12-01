@@ -325,7 +325,56 @@ struct PreparedOutputExecutor {
   }
 };
 
+struct CostedPreparedExecutor : PreparedOutputExecutor {
+  std::int64_t planned_participants = 1;
+  std::int64_t plans = 0;
+
+  using PreparedOutputExecutor::PreparedOutputExecutor;
+
+  static ml_cpu_compute::ExecutionParallelPlan Plan(void *context, int64_t total,
+                                                    const ml_cpu_compute::ExecutionWorkCost &cost,
+                                                    int64_t maximum, int64_t preferred) {
+    auto &self = *static_cast<CostedPreparedExecutor *>(context);
+    ++self.plans;
+    EXPECT_GT(total, 1);
+    EXPECT_GT(cost.bytes_read, 0);
+    EXPECT_GE(maximum, self.planned_participants);
+    EXPECT_EQ(preferred, 0);
+    return {1, self.planned_participants};
+  }
+};
+
 } // namespace
+
+TEST(GemmFloat32, PreparedDecodeUsesExecutorCostPlan) {
+  namespace gemm = ml_cpu_compute::detail;
+  constexpr std::size_t n = 4099, k = 192;
+  if (!gemm::HasGemmPreparedBRowFloat32(n, k)) {
+    GTEST_SKIP() << "Requires AVX2/FMA prepared decode";
+  }
+  const std::vector<float> a(k, 0.5f), b(k * n, 0.25f);
+  std::vector<float> packed(gemm::GemmPreparedBElements<float>(n, k));
+  gemm::PackGemmPreparedB(false, n, k, b.data(), packed.data());
+  for (const std::int64_t participants : {1, 2}) {
+    SCOPED_TRACE(participants);
+    std::vector<float> output(n, std::numeric_limits<float>::infinity());
+    CostedPreparedExecutor executor(output);
+    executor.planned_participants = participants;
+    const ml_cpu_compute::ExecutionExecutorView view{
+        &executor, 4,
+        [](void *context, int64_t blocks, void *task, ml_cpu_compute::ExecutionBlockFn fn) {
+          PreparedOutputExecutor::Run(
+              static_cast<PreparedOutputExecutor *>(static_cast<CostedPreparedExecutor *>(context)),
+              blocks, task, fn);
+        },
+        &CostedPreparedExecutor::Plan};
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    gemm::GemmPreparedB(1, n, k, 1, a.data(), packed.data(), {}, output.data(), nullptr);
+    EXPECT_EQ(executor.plans, 1);
+    EXPECT_EQ(executor.maximum_blocks, participants > 1 ? participants : 0);
+    EXPECT_EQ(output, std::vector<float>(n, k * 0.125f));
+  }
+}
 
 TEST(GemmFloat32, PreparedWideSchedulingReusesOnlyPackedWeightsAcrossRows) {
   constexpr std::size_t k = 512;
