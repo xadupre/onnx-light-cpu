@@ -29,10 +29,10 @@ dev = [
     "onnxruntime",
     "openpyxl",
     "pandas",
-    "pyrefly==1.4.1",
+    "pyrefly==1.5.0",
     "pytest>=7",
     "pytest-cov",
-    "ruff==0.17.4",
+    "ruff==0.17.6",
     "tqdm",
 ]
 docs = [
