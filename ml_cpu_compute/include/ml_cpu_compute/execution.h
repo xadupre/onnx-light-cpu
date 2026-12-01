@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -317,6 +318,45 @@ void ExecuteCostedRanges(int64_t total, const ExecutionWorkCost &cost,
     return;
   }
   ExecuteRanges(total, ExecutionSchedule{1, 1, blocks, blocks}, block_multiple, std::move(fn));
+}
+
+// Runs ``fn(begin, end, participant)`` over [0, total) with ``participants``
+// dispatched blocks that claim ``chunk``-sized ranges from a shared counter.
+// Unlike the static split of ExecuteRanges, slower participants (efficiency
+// cores, busy SMT siblings) claim fewer ranges, so one straggler does not delay
+// the whole operation. ``participant`` is below the admitted participant count
+// and identifies per-participant scratch.
+template <typename Fn>
+void ExecuteDynamicRangesWithIndex(int64_t total, int64_t participants, int64_t chunk, Fn fn) {
+  if (total <= 0) {
+    return;
+  }
+  chunk = std::max<int64_t>(chunk, 1);
+  const ExecutionExecutorView *executor = CurrentExecutionExecutor();
+  participants = std::min({participants, ExecutionThreadCount(), (total + chunk - 1) / chunk});
+  if (executor == nullptr || participants <= 1 || ExecutionInParallelRegion()) {
+    detail::ExecutionRegionScope region;
+    fn(int64_t{0}, total, int64_t{0});
+    return;
+  }
+  std::atomic<int64_t> next{0};
+  auto run_block = [&fn, &next, chunk, total](int64_t participant) {
+    detail::ExecutionRegionScope region;
+    for (int64_t begin = next.fetch_add(chunk, std::memory_order_relaxed); begin < total;
+         begin = next.fetch_add(chunk, std::memory_order_relaxed)) {
+      fn(begin, std::min(begin + chunk, total), participant);
+    }
+  };
+  using Callable = decltype(run_block);
+  executor->run_blocks(
+      executor->context, participants, static_cast<void *>(&run_block),
+      [](void *context, int64_t block_index) { (*static_cast<Callable *>(context))(block_index); });
+}
+
+template <typename Fn>
+void ExecuteDynamicRanges(int64_t total, int64_t participants, int64_t chunk, Fn fn) {
+  ExecuteDynamicRangesWithIndex(total, participants, chunk,
+                                [&fn](int64_t begin, int64_t end, int64_t) { fn(begin, end); });
 }
 
 template <typename Fn>

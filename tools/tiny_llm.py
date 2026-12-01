@@ -110,13 +110,7 @@ def _session(backend, model, threads):
     # ONNX Runtime optimizes its graph by default; apply onnx-light's standard patterns
     # too. Tied-embedding heads compute MatMul(x, Transpose(embedding)); the opt-in
     # reshape lets Gemm(transB=1) read the embedding instead of transposing it per run.
-    session_options = {
-        "cpu_execution": {
-            "num_threads": threads,
-            "affinity_policy": "none",
-            "spin_policy": "park_immediately",
-        }
-    }
+    session_options = {"cpu_execution": {"num_threads": threads, "affinity_policy": "none"}}
     if hasattr(optimization, "ModelOptimizationOptions"):
         patterns = [
             pattern.name

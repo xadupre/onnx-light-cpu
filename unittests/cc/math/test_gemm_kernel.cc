@@ -298,6 +298,8 @@ struct PreparedOutputExecutor {
   std::vector<unsigned char> writes;
   std::int64_t dispatches = 0;
   std::int64_t maximum_blocks = 0;
+  // Dynamically scheduled ranges let one participant claim every range.
+  bool allow_idle_blocks = false;
 
   explicit PreparedOutputExecutor(std::vector<float> &values)
       : output(values), previous(values), writes(values.size(), 0) {}
@@ -319,7 +321,7 @@ struct PreparedOutputExecutor {
           ++changed;
         }
       }
-      EXPECT_GT(changed, 0u) << "unproductive block " << block;
+      EXPECT_TRUE(self.allow_idle_blocks || changed > 0) << "unproductive block " << block;
       self.previous = self.output;
     }
   }
@@ -360,6 +362,7 @@ TEST(GemmFloat32, PreparedDecodeUsesExecutorCostPlan) {
     std::vector<float> output(n, std::numeric_limits<float>::infinity());
     CostedPreparedExecutor executor(output);
     executor.planned_participants = participants;
+    executor.allow_idle_blocks = true;
     const ml_cpu_compute::ExecutionExecutorView view{
         &executor, 4,
         [](void *context, int64_t blocks, void *task, ml_cpu_compute::ExecutionBlockFn fn) {

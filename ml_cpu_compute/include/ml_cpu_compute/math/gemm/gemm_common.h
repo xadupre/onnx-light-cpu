@@ -136,7 +136,7 @@ bool HasGemmPreparedBRowFloat32(std::size_t n, std::size_t k);
 bool CanPackGemmPreparedBFloat16(std::size_t n, std::size_t k, const float *b);
 /// Requires the unchanged non-transposed B to have passed CanPackGemmPreparedBFloat16.
 void PackGemmPreparedBFloat16(std::size_t n, std::size_t k, const float *b, std::uint16_t *packed);
-/// Whether native FP16 weights can keep binary16 panels (AVX2/FMA+F16C, 64 <= K <= 256).
+/// Whether native FP16 weights can keep binary16 panels (AVX2/FMA+F16C, N >= 64, K >= 64).
 bool CanPackGemmPreparedBHalfCompact(bool is_bfloat16, std::size_t n, std::size_t k);
 /// Copies FP16 B into 64-column binary16 panels; requires CanPackGemmPreparedBHalfCompact.
 void PackGemmPreparedBHalfCompact(bool trans_b, std::size_t n, std::size_t k,

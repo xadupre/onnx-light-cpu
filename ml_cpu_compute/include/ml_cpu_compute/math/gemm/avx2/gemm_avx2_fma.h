@@ -38,6 +38,10 @@ void GemmPreparedBRowRange_AVX2_F32(std::size_t n, std::size_t k, float alpha, c
 inline constexpr std::size_t kGemmPreparedBWideRowsAVX2 = 3;
 void GemmPreparedBProductPanel_AVX2(std::size_t m, std::size_t columns, std::size_t k,
                                     const float *a, const float *b, std::size_t y_stride, float *y);
+// As GemmPreparedBProductPanel_AVX2, adding the product to the FP32 values in ``y``.
+void GemmPreparedBProductPanelAccumulate_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                              const float *a, const float *b, std::size_t y_stride,
+                                              float *y);
 void GemmPreparedBProductPanelBF16_AVX2(std::size_t m, std::size_t columns, std::size_t k,
                                         const float *a, const float *b, std::size_t y_stride,
                                         std::uint16_t *y);

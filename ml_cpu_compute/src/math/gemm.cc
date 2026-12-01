@@ -2489,11 +2489,19 @@ void GemmPreparedBImpl(std::size_t m, std::size_t n, std::size_t k, T alpha, con
         GemmPreparedBRowRange_AVX2_F32(n, k, alpha, row, packed_b, bias.beta,
                                        fused_bias ? bias.data : nullptr, y, begin, end);
       };
+      const std::int64_t total = GemmRangeTotal(panels);
       if (compact && n <= 1024) {
-        ExecuteRanges(GemmRangeTotal(panels), panel_elements / 8.0, 1, run_range);
+        ExecuteRanges(total, panel_elements / 8.0, 1, run_range);
       } else {
-        ExecuteCostedRanges(GemmRangeTotal(panels), cost, fallback,
-                            compact ? 1 : kGemmPreparedBRowPanelsAVX2, run_range);
+        const std::int64_t multiple = compact ? 1 : kGemmPreparedBRowPanelsAVX2;
+        const std::int64_t participants =
+            ExecutionCostedBlockCount(total, cost, fallback, multiple);
+        // About four claims per participant balance heterogeneous cores without
+        // splitting B rows into cache-unfriendly fragments.
+        const std::int64_t claims = 4 * std::max<std::int64_t>(participants, 1);
+        const std::int64_t chunk =
+            ((total + claims - 1) / claims + multiple - 1) / multiple * multiple;
+        ExecuteDynamicRanges(total, participants, chunk, run_range);
       }
       if (has_bias && !fused_bias) {
         ApplyGemmEpilogue(m, n, epilogue, y);
@@ -2507,7 +2515,7 @@ void GemmPreparedBImpl(std::size_t m, std::size_t n, std::size_t k, T alpha, con
   // each row tile stores contiguous rows instead of 64-byte strips spread across pages.
   const std::size_t threads =
       static_cast<std::size_t>(std::max<std::int64_t>(ExecutionThreadCount(), 1));
-  const std::size_t target_items = threads > 1 ? 4 * threads : 1;
+  const std::size_t target_items = threads > 1 ? 8 * threads : 1;
   // Equal row blocks keep the static per-worker ranges balanced.
   const auto balanced_rows = [&](std::size_t limit) {
     const std::size_t blocks = CeilDivide(m, std::max(limit, mr));
@@ -2534,9 +2542,9 @@ void GemmPreparedBImpl(std::size_t m, std::size_t n, std::size_t k, T alpha, con
   const bool paired =
       std::is_same_v<T, float> && kind == GemmImplementation::kAVX512 && mr == 12 && chunks == 1;
 #endif
-  ExecuteRanges(
-      static_cast<std::int64_t>(CeilDivide(m, row_block) * groups), item_cost,
-      [&](std::int64_t begin, std::int64_t end) {
+  const auto items = static_cast<std::int64_t>(CeilDivide(m, row_block) * groups);
+  ExecuteDynamicRanges(
+      items, ExecutionBlockCount(items, item_cost), 1, [&](std::int64_t begin, std::int64_t end) {
         for (std::size_t item = static_cast<std::size_t>(begin);
              item < static_cast<std::size_t>(end); ++item) {
           const std::size_t row_begin = item / groups * row_block;
@@ -2547,6 +2555,34 @@ void GemmPreparedBImpl(std::size_t m, std::size_t n, std::size_t k, T alpha, con
             const std::size_t depth = chunk * kPreparedBDepthBlock;
             const std::size_t length = std::min(kPreparedBDepthBlock, k - depth);
             const GemmAccumMode mode = chunk == 0 ? first_mode : GemmAccumMode::kAccumulate;
+#if defined(ML_CPU_COMPUTE_HAVE_AVX2_FMA) && defined(ML_CPU_COMPUTE_HAVE_F16C)
+            if constexpr (std::is_same_v<Weight, std::uint16_t>) {
+              if (row_end - row_begin > mr) {
+                // Widening binary16 weights inside every row tile costs FMA-port uops. Widen
+                // each 16-column stripe once and reuse it from L1 across the row block.
+                constexpr std::size_t stripe = GemmPreparedBPanelWidth<float>();
+                alignas(64) float widened[kPreparedBDepthBlock * stripe];
+                for (std::size_t panel = panel_begin; panel < panel_end; ++panel) {
+                  const std::size_t col = panel * width;
+                  for (std::size_t offset = 0; offset < width && col + offset < n;
+                       offset += stripe) {
+                    const std::size_t column = col + offset;
+                    GemmWidenPreparedBStripe_F16C(
+                        length, packed_b + col * k + depth * width + offset, widened);
+                    for (std::size_t row = row_begin; row < row_end; row += mr) {
+                      const std::size_t rows = std::min(mr, row_end - row);
+                      const auto [c, c_stride] = bias_view(row, column);
+                      PreparedTile(kind, rows, std::min(stripe, n - column), length, alpha,
+                                   bias.beta, static_cast<const float *>(widened), stripe, c,
+                                   c_stride, y + row * n + column, n, mode,
+                                   a_panels + row * k + rows * depth);
+                    }
+                  }
+                }
+                continue;
+              }
+            }
+#endif
             for (std::size_t row = row_begin; row < row_end; row += mr) {
               const std::size_t rows = std::min(mr, row_end - row);
               const T *a_tile = a_panels + row * k + rows * depth;
@@ -2641,8 +2677,7 @@ void PackGemmPreparedBFloat16(std::size_t n, std::size_t k, const float *b, std:
 
 bool CanPackGemmPreparedBHalfCompact(bool is_bfloat16, std::size_t n, std::size_t k) {
 #if defined(ML_CPU_COMPUTE_HAVE_AVX2_FMA) && defined(ML_CPU_COMPUTE_HAVE_F16C)
-  return !is_bfloat16 && HasCompactGemmPreparedB() && n >= 64 && k >= 64 &&
-         k <= kPreparedBDepthBlock;
+  return !is_bfloat16 && HasCompactGemmPreparedB() && n >= 64 && k >= 64;
 #else
   (void)is_bfloat16;
   (void)n;
@@ -2766,7 +2801,8 @@ bool CanUseGemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k,
                                     GemmOutputConversion conversion) {
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
   const bool enough_columns = n >= 512 || (n >= 96 && m >= 128 && k >= 128);
-  const bool wide = enough_columns && k >= 64 && k <= kPreparedBDepthBlock;
+  // Reductions deeper than kGemmPreparedBWideDepth are accumulated chunk by chunk.
+  const bool wide = enough_columns && k >= 64;
   const bool deep = n >= 128 && n <= 512 && k > kPreparedBDepthBlock && k <= 1024;
   if (m >= 64 && (wide || deep) && EffectiveGemmSimdLevel() == SimdLevel::kAVX2) {
     switch (conversion) {
@@ -2793,15 +2829,27 @@ bool CanUseGemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k,
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
 namespace {
 
+// Deeper reductions are split so one widened panel pair (32 columns) stays in L2.
+constexpr std::size_t kGemmPreparedBWideDepth = 2048;
+
 template <typename Source, typename Weight, typename Output, typename PanelRoutine>
 void RunGemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k, const Source *a,
-                                 const Weight *packed_b, Output *y, PanelRoutine product) {
+                                 const Weight *packed_b, Output *y, PanelRoutine product,
+                                 GemmOutputConversion conversion) {
   ValidatePreparedB<float>(m, n, k, a, packed_b, {}, y, sizeof(Source));
+  const std::size_t chunks = CeilDivide(k, kGemmPreparedBWideDepth);
+  const std::size_t chunk_depth = CeilDivide(k, chunks);
+  // A is packed depth-major within three-row tiles, chunk after chunk: the tiles of
+  // chunk [d0, d0 + kc) start at d0 * m and each spans kc * 3 values.
   AlignedBuffer<float> a_workspace(m * k);
   float *rows = a_workspace.data();
-  for (std::size_t row = 0; row < m; row += kGemmPreparedBWideRowsAVX2) {
-    const auto count = std::min(kGemmPreparedBWideRowsAVX2, m - row);
-    PackAPanel(true, a + row * k, k, count, 0, k, 0, count, rows + row * k);
+  for (std::size_t depth = 0; depth < k; depth += chunk_depth) {
+    const std::size_t length = std::min(chunk_depth, k - depth);
+    for (std::size_t row = 0; row < m; row += kGemmPreparedBWideRowsAVX2) {
+      const auto count = std::min(kGemmPreparedBWideRowsAVX2, m - row);
+      PackAPanel(true, a + row * k, k, count, depth, length, 0, count,
+                 rows + depth * m + row * length);
+    }
   }
 
   constexpr std::size_t group_width = GemmPreparedBPanelWidth<std::uint16_t>();
@@ -2820,46 +2868,82 @@ void RunGemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k, co
   const GemmRangeSchedule ranges(tasks, static_cast<double>(row_block) * group_width * k /
                                             kGemmFmasPerParallelWorkUnit);
   constexpr bool compact_b = std::is_same_v<Weight, std::uint16_t>;
-  const std::size_t panel_elements = compact_b ? k * 2 * width : 0;
-  auto schedule = ranges.schedule();
-  std::size_t slots = 0;
-  if constexpr (compact_b) {
-    // Keep widened panels below the full FP32 product used by the fallback.
-    slots = std::min<std::size_t>(ranges.block_count, m * n / panel_elements);
-    schedule.max_participants = schedule.preferred_participants = static_cast<std::int64_t>(slots);
-  }
+  // Compact panels are widened, and chunks of FP32 panels copied, into one panel
+  // pair per participant: the tile reads the second panel ``depth * 16`` values on.
+  const bool staged = compact_b || chunks > 1;
+  const std::size_t panel_elements = staged ? chunk_depth * 2 * width : 0;
+  const std::size_t slots = staged ? static_cast<std::size_t>(ranges.block_count) : 0;
   AlignedBuffer<float> b_workspace(
       CheckedMultiply(slots, panel_elements, "GemmPreparedB", "widened panels"));
-  ExecuteRangesWithIndex(
-      tasks, schedule, [&](std::int64_t begin, std::int64_t end, std::int64_t block) {
-        (void)block;
+  // Chunk products accumulate in FP32; narrow outputs are rounded once at the end.
+  constexpr bool float_output = std::is_same_v<Output, float>;
+  AlignedBuffer<float> sums(chunks > 1 && !float_output ? m * n : 0);
+  float *accumulator = nullptr;
+  if constexpr (float_output) {
+    accumulator = y;
+  } else {
+    accumulator = sums.data();
+  }
+  ExecuteDynamicRangesWithIndex(
+      tasks, ranges.block_count, 1, [&](std::int64_t begin, std::int64_t end, std::int64_t block) {
+        float *panel = staged ? b_workspace.data() + block * panel_elements : nullptr;
         for (auto item = static_cast<std::size_t>(begin); item < static_cast<std::size_t>(end);
              ++item) {
           const auto row = item / groups * row_block;
           const auto row_count = std::min(row_block, m - row);
           const auto first = item % groups * group_width;
           const auto limit = first + std::min(group_width, n - first);
-          for (std::size_t col = first; col < limit; col += 2 * width) {
-            const auto columns = std::min(2 * width, n - col);
-            const float *b = nullptr;
-            if constexpr (compact_b) {
+          for (std::size_t depth = 0; depth < k; depth += chunk_depth) {
+            const std::size_t length = std::min(chunk_depth, k - depth);
+            const float *a_chunk = rows + depth * m + row * length;
+            for (std::size_t col = first; col < limit; col += 2 * width) {
+              const auto columns = std::min(2 * width, n - col);
+              const float *b = nullptr;
+              if constexpr (compact_b) {
 #ifdef ML_CPU_COMPUTE_HAVE_F16C
-              // Widen each pair once, not once per register tile of A.
-              float *panel = b_workspace.data() + block * panel_elements;
-              GemmWidenPreparedBStripe_F16C(k, packed_b + first * k + (col - first), panel);
-              if (columns > width) {
-                GemmWidenPreparedBStripe_F16C(k, packed_b + first * k + (col - first) + width,
-                                              panel + width * k);
-              }
-              b = panel;
+                // Widen each pair once, not once per register tile of A.
+                const std::uint16_t *source =
+                    packed_b + first * k + depth * group_width + (col - first);
+                GemmWidenPreparedBStripe_F16C(length, source, panel);
+                if (columns > width) {
+                  GemmWidenPreparedBStripe_F16C(length, source + width, panel + width * length);
+                }
+                b = panel;
 #endif
-            } else {
-              b = packed_b + col * k;
+              } else if (chunks > 1) {
+                std::memcpy(panel, packed_b + col * k + depth * width,
+                            length * width * sizeof(float));
+                if (columns > width) {
+                  std::memcpy(panel + width * length, packed_b + (col + width) * k + depth * width,
+                              length * width * sizeof(float));
+                }
+                b = panel;
+              } else {
+                b = packed_b + col * k;
+              }
+              if (chunks == 1) {
+                product(row_count, columns, k, a_chunk, b, n, y + row * n + col);
+              } else if (depth == 0) {
+                GemmPreparedBProductPanel_AVX2(row_count, columns, length, a_chunk, b, n,
+                                               accumulator + row * n + col);
+              } else {
+                GemmPreparedBProductPanelAccumulate_AVX2(row_count, columns, length, a_chunk, b, n,
+                                                         accumulator + row * n + col);
+              }
             }
-            product(row_count, columns, k, rows + row * k, b, n, y + row * n + col);
           }
         }
       });
+  if constexpr (!float_output) {
+    if (chunks > 1) {
+      GemmEpilogue<float> epilogue;
+      epilogue.output_conversion = conversion;
+      epilogue.converted_output = y;
+      ApplyGemmEpilogue(m, n, epilogue, accumulator);
+    }
+  } else {
+    (void)conversion;
+  }
 }
 
 } // namespace
@@ -2871,20 +2955,19 @@ void GemmPreparedBWideProduct(std::size_t m, std::size_t n, std::size_t k,
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
   bool compatible = !compact_b;
 #ifdef ML_CPU_COMPUTE_HAVE_F16C
-  compatible |= HasCompactGemmPreparedB() && k <= kPreparedBDepthBlock &&
-                conversion != GemmOutputConversion::kBFloat16;
+  compatible |= HasCompactGemmPreparedB() && conversion != GemmOutputConversion::kBFloat16;
 #endif
   if (compatible && CanUseGemmPreparedBWideProduct(m, n, k, conversion)) {
     const auto run = [&](const auto *lhs, auto *output, auto product) {
 #ifdef ML_CPU_COMPUTE_HAVE_F16C
       if (compact_b) {
         RunGemmPreparedBWideProduct(m, n, k, lhs, static_cast<const std::uint16_t *>(packed_b),
-                                    output, product);
+                                    output, product, conversion);
         return;
       }
 #endif
       RunGemmPreparedBWideProduct(m, n, k, lhs, static_cast<const float *>(packed_b), output,
-                                  product);
+                                  product, conversion);
     };
     switch (conversion) {
     case GemmOutputConversion::kNone:

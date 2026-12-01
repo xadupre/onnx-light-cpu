@@ -925,9 +925,10 @@ void GemmMicroTile_AVX2FMA_F32(std::size_t mr, std::size_t nb, std::size_t K, fl
                    mode, Apack);
 }
 
-template <GemmOutputConversion Conversion, std::size_t Rows, bool Full>
+template <GemmOutputConversion Conversion, std::size_t Rows, bool Full, bool Accumulate = false>
 void GemmPreparedBProductTile(std::size_t columns, std::size_t k, const float *a, const float *b,
                               std::size_t y_stride, ProductOutput<Conversion> *y) {
+  static_assert(!Accumulate || Conversion == GemmOutputConversion::kNone);
   __m256 c00 = _mm256_setzero_ps(), c01 = c00, c02 = c00, c03 = c00;
   __m256 c10 = c00, c11 = c00, c12 = c00, c13 = c00;
   __m256 c20 = c00, c21 = c00, c22 = c00, c23 = c00;
@@ -964,10 +965,16 @@ void GemmPreparedBProductTile(std::size_t columns, std::size_t k, const float *a
       const auto count = Full ? 8 : std::min<std::size_t>(8, columns - col);
       if constexpr (Conversion == GemmOutputConversion::kNone) {
         if (count == 8) {
+          if constexpr (Accumulate) {
+            values = _mm256_add_ps(values, _mm256_loadu_ps(row + col));
+          }
           _mm256_storeu_ps(row + col, values);
         } else {
           const auto mask = _mm256_cmpgt_epi32(_mm256_set1_epi32(static_cast<int>(count)),
                                                _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
+          if constexpr (Accumulate) {
+            values = _mm256_add_ps(values, _mm256_maskload_ps(row + col, mask));
+          }
           _mm256_maskstore_ps(row + col, mask, values);
         }
       } else {
@@ -988,26 +995,26 @@ void GemmPreparedBProductTile(std::size_t columns, std::size_t k, const float *a
   }
 }
 
-template <GemmOutputConversion Conversion>
+template <GemmOutputConversion Conversion, bool Accumulate = false>
 void GemmPreparedBProductPanel(std::size_t m, std::size_t columns, std::size_t k, const float *a,
                                const float *b, std::size_t y_stride, ProductOutput<Conversion> *y) {
   const bool full = columns == 2 * detail::GemmPreparedBPanelWidth<float>();
   std::size_t row = 0;
   for (; row + kGemmPreparedBWideRowsAVX2 <= m; row += kGemmPreparedBWideRowsAVX2) {
     if (full) {
-      GemmPreparedBProductTile<Conversion, 3, true>(columns, k, a + row * k, b, y_stride,
-                                                    y + row * y_stride);
+      GemmPreparedBProductTile<Conversion, 3, true, Accumulate>(columns, k, a + row * k, b,
+                                                                y_stride, y + row * y_stride);
     } else {
-      GemmPreparedBProductTile<Conversion, 3, false>(columns, k, a + row * k, b, y_stride,
-                                                     y + row * y_stride);
+      GemmPreparedBProductTile<Conversion, 3, false, Accumulate>(columns, k, a + row * k, b,
+                                                                 y_stride, y + row * y_stride);
     }
   }
   if (m - row == 1) {
-    GemmPreparedBProductTile<Conversion, 1, false>(columns, k, a + row * k, b, y_stride,
-                                                   y + row * y_stride);
+    GemmPreparedBProductTile<Conversion, 1, false, Accumulate>(columns, k, a + row * k, b, y_stride,
+                                                               y + row * y_stride);
   } else if (m - row == 2) {
-    GemmPreparedBProductTile<Conversion, 2, false>(columns, k, a + row * k, b, y_stride,
-                                                   y + row * y_stride);
+    GemmPreparedBProductTile<Conversion, 2, false, Accumulate>(columns, k, a + row * k, b, y_stride,
+                                                               y + row * y_stride);
   }
 }
 
@@ -1015,6 +1022,12 @@ void GemmPreparedBProductPanel_AVX2(std::size_t m, std::size_t columns, std::siz
                                     const float *a, const float *b, std::size_t y_stride,
                                     float *y) {
   GemmPreparedBProductPanel<GemmOutputConversion::kNone>(m, columns, k, a, b, y_stride, y);
+}
+
+void GemmPreparedBProductPanelAccumulate_AVX2(std::size_t m, std::size_t columns, std::size_t k,
+                                              const float *a, const float *b, std::size_t y_stride,
+                                              float *y) {
+  GemmPreparedBProductPanel<GemmOutputConversion::kNone, true>(m, columns, k, a, b, y_stride, y);
 }
 
 void GemmPreparedBProductPanelBF16_AVX2(std::size_t m, std::size_t columns, std::size_t k,

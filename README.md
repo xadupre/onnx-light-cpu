@@ -193,9 +193,8 @@ outputs are checked against ONNX Runtime before timing. Use
 `--allow-mismatch` to report numerical tolerance violations and still
 collect timings. Preparation and each backend configuration run in separate
 spawned processes; model loading, input conversion, and correctness checks
-are not timed. The onnx-light-cpu benchmark parks idle workers between
-operations instead of spinning, and alternates backend order across thread
-counts to reduce order bias.
+are not timed. Backend order alternates across thread counts to reduce
+order bias.
 
 ## C++ usage
 

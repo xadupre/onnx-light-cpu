@@ -863,6 +863,47 @@ TEST(OnnxLightGemmKernel, PreparedConstantWeightsMatchBuiltinForAllTypes) {
   }
 }
 
+TEST(OnnxLightGemmKernel, PreparedHalfWeightsUseWideProductWithoutBias) {
+  using ml_cpu_compute::GemmOutputConversion;
+  constexpr std::int64_t m = 65, k = 769, n = 513;
+  for (const auto type : {rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
+    for (const bool trans_b : {false, true}) {
+      SCOPED_TRACE(::testing::Message()
+                   << "type=" << static_cast<int>(type) << " trans_b=" << trans_b);
+      const auto a = MakeGemmInput(type, {m, k}, 1);
+      const auto b = MakeGemmInput(type, trans_b ? rt_ns::Shape{n, k} : rt_ns::Shape{k, n}, 2);
+      const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Gemm builtin(MakeCtx());
+      const auto expected = builtin(a, b, nullptr, 1.0f, 0.0f, false, trans_b);
+      ONNX_LIGHT_NAMESPACE::NodeProto node;
+      node.set_op_type("Gemm");
+      node.add_input("A");
+      node.add_input("B");
+      node.add_output("Y");
+      auto *trans = node.add_attribute();
+      trans->set_name("transB");
+      trans->set_type(ONNX_LIGHT_NAMESPACE::AttributeProto::INT);
+      trans->set_i(trans_b);
+      onnx_light_cpu::GemmKernel kernel(MakeCtx());
+      kernel.set_node(node);
+      std::vector<rt_ns::KernelPreparation> preparations;
+      kernel.DeclarePreparations({"B"}, preparations);
+      ASSERT_EQ(preparations.size(), 1U);
+      rt_ns::RuntimeContext runtime(MakeCtx());
+      runtime.Set("A", a);
+      runtime.Set("B", b);
+      preparations[0].execute(runtime);
+      runtime.set_kernel_usage_enabled(true);
+      kernel.Run(runtime);
+      const auto usage = runtime.GetKernelUsage();
+      const auto conversion = type == rt_ns::DataType::FLOAT16 ? GemmOutputConversion::kFloat16
+                                                               : GemmOutputConversion::kBFloat16;
+      EXPECT_EQ(std::find(usage.begin(), usage.end(), "Gemm.prepared_b.wide") != usage.end(),
+                ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(m, n, k, conversion));
+      ExpectGemmMatches(runtime.Get("Y"), expected);
+    }
+  }
+}
+
 TEST(OnnxLightGemmKernel, PreparedWeightsAreIgnoredForTransposedA) {
   const auto a = MakeGemmInput(rt_ns::DataType::FLOAT, {6, 4}, 1);
   const auto b = MakeGemmInput(rt_ns::DataType::FLOAT, {6, 5}, 2);
