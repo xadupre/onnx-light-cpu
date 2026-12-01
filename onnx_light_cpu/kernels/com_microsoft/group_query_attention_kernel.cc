@@ -387,10 +387,13 @@ template <typename Lookup> GqaArgs ResolveAndValidate(const NodeProto &node, Loo
   args.total_length = ml_cpu_compute::CheckedIndexAdd(
       args.past_length, args.sequence_length, "GroupQueryAttention", "total sequence length");
 
-  if (static_cast<DataType>(args.seqlens_k->data_type) != DataType::INT32 ||
-      args.seqlens_k->shape.size() != 1 || args.seqlens_k->shape[0] != args.batch) {
+  const Shape &seqlens_shape = args.seqlens_k->shape;
+  const bool valid_seqlens_shape =
+      (seqlens_shape.size() == 1 || (seqlens_shape.size() == 2 && seqlens_shape[1] == 1)) &&
+      seqlens_shape[0] == args.batch;
+  if (static_cast<DataType>(args.seqlens_k->data_type) != DataType::INT32 || !valid_seqlens_shape) {
     throw std::invalid_argument("onnx_light_cpu::GroupQueryAttention: seqlens_k must be an INT32 "
-                                "tensor with one value per batch.");
+                                "tensor of shape (batch_size,) or (batch_size, 1).");
   }
   if (static_cast<DataType>(args.total_sequence_length->data_type) != DataType::INT32 ||
       args.total_sequence_length->element_count() != 1) {
