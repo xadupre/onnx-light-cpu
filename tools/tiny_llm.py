@@ -103,21 +103,20 @@ def _session(backend, model, threads):
     # ONNX Runtime optimizes its graph by default; apply onnx-light's standard patterns
     # too. Tied-embedding heads compute MatMul(x, Transpose(embedding)); the opt-in
     # reshape lets Gemm(transB=1) read the embedding instead of transposing it per run.
-    patterns = [
-        pattern.name
-        for pattern in optimization.registered_patterns()
-        if pattern.device == optimization.Device.kUndefined
-    ]
-    # onnx-light releases without allow_reshape keep the standard patterns only.
-    with contextlib.suppress(TypeError):
-        patterns.append(optimization.TransposeMatMulPattern(allow_reshape=True))
-    options = optimization.ModelOptimizationOptions()
-    options.patterns = patterns
-    session = ReferenceEvaluator(
-        load(str(model), load_external_data=True),
-        cpu_execution={"num_threads": threads, "affinity_policy": "none"},
-        optimize=options,
-    )
+    session_options = {"cpu_execution": {"num_threads": threads, "affinity_policy": "none"}}
+    if hasattr(optimization, "ModelOptimizationOptions"):
+        patterns = [
+            pattern.name
+            for pattern in optimization.registered_patterns()
+            if pattern.device == optimization.Device.kUndefined
+        ]
+        # Older onnx-light builds lack the opt-in reshape constructor argument.
+        with contextlib.suppress(TypeError):
+            patterns.append(optimization.TransposeMatMulPattern(allow_reshape=True))
+        options = optimization.ModelOptimizationOptions()
+        options.patterns = patterns
+        session_options["optimize"] = options
+    session = ReferenceEvaluator(load(str(model), load_external_data=True), **session_options)
     register_kernels_for_session(session)
     return session
 
