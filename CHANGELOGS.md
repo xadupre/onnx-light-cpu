@@ -7,16 +7,31 @@ All notable changes to this project are documented in this file. The format is b
 ### Improvements
 
 - Bumped the project version to 0.2.9 ([#1158](https://github.com/xadupre/onnx-light-cpu/issues/1158)).
-- `MatMulNBits` implements FLOAT16 accumulation for `accuracy_level=2` and BFLOAT16 operands with FLOAT32 accumulation for `accuracy_level=3`.
-- `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16, any shape and `transB`, into shared session panels; small-M and transposed-weight products avoid per-call packing.
-- AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators.
-- Added `tools/tiny_llm.py` to compare ONNX Runtime and onnx-light-cpu on tiny-llm prefill and decode.
+- `MatMulNBits` implements FLOAT16 accumulation for `accuracy_level=2` and BFLOAT16 operands with FLOAT32 accumulation for `accuracy_level=3` ([#1164](https://github.com/xadupre/onnx-light-cpu/pull/1164)).
+- `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16 into shared session panels; small-M and transposed-weight products avoid per-call packing. AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172)).
+- Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
+- Added CPU support for ONNX opset-29 `LinearAttention`, including compact query/key heads and an optional per-token state output. Earlier opsets and the `com.microsoft` operator are unchanged ([#1174](https://github.com/xadupre/onnx-light-cpu/pull/1174)).
+- Added `tools/tiny_llm.py` to compare ONNX Runtime and onnx-light-cpu on prefill and decode, including native FLOAT16 models and graph optimization when supported by onnx-light ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172), [#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1175](https://github.com/xadupre/onnx-light-cpu/pull/1175)).
 
-## [0.2.8] – Unreleased
+### Fixes
+
+- Accepted tensor weights with `weight_prepacked=1` and separate scales in `MatMulNBits` shape inference. CPU execution still rejects this format ([#1166](https://github.com/xadupre/onnx-light-cpu/pull/1166)).
+- Fixed `LpNormalization` overflow when normalizing subnormal inputs ([#1168](https://github.com/xadupre/onnx-light-cpu/pull/1168)).
+- Accepted INT32 `seqlens_k` with shape `[batch, 1]` in addition to `[batch]` in `com.microsoft::GroupQueryAttention`, supporting Qwen3 exports ([#1179](https://github.com/xadupre/onnx-light-cpu/pull/1179)).
+
+### Documentation & CI
+
+- Fixed section headings that broke strict documentation builds ([#1161](https://github.com/xadupre/onnx-light-cpu/pull/1161)).
+- Grouped Dependabot updates and moved checks to a monthly schedule ([#1162](https://github.com/xadupre/onnx-light-cpu/pull/1162)).
+- Bounded Arm SVE emulator runs and exposed per-test timing diagnostics ([#1168](https://github.com/xadupre/onnx-light-cpu/pull/1168)).
+- Added Linux x86 disassembly checks for SIMD instructions and register spills in selected AVX2 and AVX-512 GEMM tiles ([#1169](https://github.com/xadupre/onnx-light-cpu/pull/1169), [#1171](https://github.com/xadupre/onnx-light-cpu/pull/1171), [#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173)).
+
+## [0.2.8] – 2026-11-16
 
 ### Improvements
 
 - Bumped the project version to 0.2.8 ([#1139](https://github.com/xadupre/onnx-light-cpu/issues/1139)).
+- Added opt-in C++ weight and bias quantization preparation for CPU graphs before QDQ fusion ([#1147](https://github.com/xadupre/onnx-light-cpu/pull/1147)).
 
 ### Fixes
 
@@ -25,6 +40,9 @@ All notable changes to this project are documented in this file. The format is b
 ### Documentation & CI
 
 - Updated the minimum onnx-light dependency to 0.2.8 ([#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)).
+- Benchmarked prepared wide-projection scheduling across prefill and decode ([#1146](https://github.com/xadupre/onnx-light-cpu/pull/1146)).
+- Displayed the documentation generation date alongside the package version ([#1151](https://github.com/xadupre/onnx-light-cpu/pull/1151)).
+- Moved Python coverage reporting from pull-request CI to a weekly workflow ([#1153](https://github.com/xadupre/onnx-light-cpu/pull/1153)).
 
 ## [0.2.7] – Unreleased
 
