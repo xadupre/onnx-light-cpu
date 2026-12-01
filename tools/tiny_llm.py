@@ -10,6 +10,7 @@ their graph first: ONNX Runtime by default, onnx-light with its standard pattern
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -102,15 +103,16 @@ def _session(backend, model, threads):
     # ONNX Runtime optimizes its graph by default; apply onnx-light's standard patterns
     # too. Tied-embedding heads compute MatMul(x, Transpose(embedding)); the opt-in
     # reshape lets Gemm(transB=1) read the embedding instead of transposing it per run.
-    options = optimization.ModelOptimizationOptions()
-    options.patterns = [
-        *(
-            pattern.name
-            for pattern in optimization.registered_patterns()
-            if pattern.device == optimization.Device.kUndefined
-        ),
-        optimization.TransposeMatMulPattern(allow_reshape=True),
+    patterns = [
+        pattern.name
+        for pattern in optimization.registered_patterns()
+        if pattern.device == optimization.Device.kUndefined
     ]
+    # onnx-light releases without allow_reshape keep the standard patterns only.
+    with contextlib.suppress(TypeError):
+        patterns.append(optimization.TransposeMatMulPattern(allow_reshape=True))
+    options = optimization.ModelOptimizationOptions()
+    options.patterns = patterns
     session = ReferenceEvaluator(
         load(str(model), load_external_data=True),
         cpu_execution={"num_threads": threads, "affinity_policy": "none"},
