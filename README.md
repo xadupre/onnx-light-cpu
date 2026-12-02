@@ -218,6 +218,9 @@ this requires an onnx-light build with `GenerationState.prepare()`.
 The `onnx-light-pipeline` row saves the optimized model as a `PipelineProto`,
 loads it once with `runtime.LoadedRuntimePipeline` and creates a fresh
 generation state for each run, reusing the pipeline's prepared weights.
+These APIs are available in onnx-light main
+([xadupre/onnx-light#6035](https://github.com/xadupre/onnx-light/pull/6035)),
+but not in onnx-light 0.2.8.
 A warning is printed if both runtimes generate different tokens.
 
 ## C++ usage

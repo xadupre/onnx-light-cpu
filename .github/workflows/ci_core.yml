@@ -535,4 +535,17 @@ jobs:
           python setup.py build_ext --inplace --cpp-tests --onnx-light-source
 
       - name: Run onnx-light integration tests
-        run: python -m pytest unittests
+        shell: bash
+        run: |
+          GENERATION_PYTEST_ARGS=$(python - <<'PY'
+          from onnx_light.onnx_py._onnxpykernels import runtime
+
+          state = getattr(runtime, "GenerationState", None)
+          if not (hasattr(state, "prepare") and hasattr(runtime, "LoadedRuntimePipeline")):
+              print("--ignore=unittests/python/test_tiny_llm_generate_benchmark.py")
+          PY
+          )
+          if [ -n "$GENERATION_PYTEST_ARGS" ]; then
+            echo "Skipping generation benchmark tests: the onnx-light release lacks the required APIs."
+          fi
+          python -m pytest unittests $GENERATION_PYTEST_ARGS

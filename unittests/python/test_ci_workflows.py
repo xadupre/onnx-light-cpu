@@ -574,12 +574,58 @@ def test_pull_requests_validate_the_latest_onnx_light_release():
     build = release_job.index(
         "python setup.py build_ext --inplace --cpp-tests --onnx-light-source"
     )
-    test = release_job.index("run: python -m pytest unittests")
+    test = release_job.index("python -m pytest unittests $GENERATION_PYTEST_ARGS")
     assert latest < clone < install < build < test
     assert "--branch main" not in release_job
     assert "ONNX_LIGHT_PYTEST_ARGS" not in release_job
     assert "-DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=${ONNX_LIGHT_RELEASE_STABLE_ABI}" in release_job
     assert "info['python_stable_abi']" in release_job
+
+
+def test_release_generation_tests_follow_runtime_features(tmp_path):
+    release_job = _CORE_WORKFLOW.split("  onnx_light_release:\n", 1)[1]
+    integration = release_job.split("      - name: Run onnx-light integration tests\n", 1)[1]
+    script = textwrap.dedent(
+        integration.split("python - <<'PY'", 1)[1].split("\n", 1)[1].split("\n          PY", 1)[0]
+    )
+    exclusion = "--ignore=unittests/python/test_tiny_llm_generate_benchmark.py"
+
+    def run_selection(name, source):
+        root = tmp_path / name
+        package = root / "onnx_light" / "onnx_py"
+        package.mkdir(parents=True)
+        (package.parent / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        (package / "_onnxpykernels.py").write_text(source, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+
+    for state, prepare, pipeline in (
+        (False, False, False),
+        (True, False, False),
+        (True, True, False),
+        (True, False, True),
+        (True, True, True),
+    ):
+        source = "from types import SimpleNamespace\nruntime = SimpleNamespace()\n"
+        if state:
+            source += "class GenerationState:\n"
+            source += "    def prepare(self):\n        pass\n" if prepare else "    pass\n"
+            source += "runtime.GenerationState = GenerationState\n"
+        if pipeline:
+            source += "runtime.LoadedRuntimePipeline = object\n"
+        result = run_selection(f"{state}-{prepare}-{pipeline}", source)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == ("" if state and prepare and pipeline else exclusion)
+
+    broken = run_selection("broken", 'raise ImportError("broken native runtime")\n')
+    assert broken.returncode != 0
+    assert "broken native runtime" in broken.stderr
+    assert "python -m pytest unittests $GENERATION_PYTEST_ARGS" in integration
 
 
 def test_standalone_unix_install_retries_transient_wheel_download_failure():
