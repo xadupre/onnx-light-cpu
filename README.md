@@ -212,8 +212,10 @@ python -m tools.tiny_llm_generate tiny-llm/model.onnx \
 Each run greedily generates `--new-tokens` consecutive tokens from one random
 prompt. Prefill is the median latency of the prompt plus the first token;
 decode is the median latency of each following token. Session and generator
-creation are not timed. A warning is printed if both runtimes generate
-different tokens.
+creation and native weight preparation are not timed. The onnx-light state
+reuses prepared sessions between runs while resetting the prompt and KV caches;
+this requires an onnx-light build with `GenerationState.prepare()`.
+A warning is printed if both runtimes generate different tokens.
 
 ## C++ usage
 

@@ -205,6 +205,11 @@ class _OnnxLightRunner:
         from onnx_light.onnx_py._onnxpykernels import runtime
         from onnx_light_cpu import register_kernels_for_session
 
+        if not hasattr(runtime.GenerationState, "prepare"):
+            raise RuntimeError(
+                "Generation benchmarking requires onnx-light with GenerationState.prepare(); "
+                "update and rebuild onnx-light."
+            )
         model = load(str(model_path), load_external_data=True)
         bindings = _cache_bindings(model)
         declared = {value.name: value.type for value in model.graph.output}
@@ -230,8 +235,11 @@ class _OnnxLightRunner:
         self._evaluator = ReferenceEvaluator(
             model, cpu_execution={"num_threads": threads, "affinity_policy": "none"}
         )
+        self._evaluator._ctx.release_intermediates = True
         register_kernels_for_session(self._evaluator)
         self._runtime = runtime
+        self._state = None
+        self._prompt = None
         self._caches = {
             name: np.empty((1, info["kv_heads"], 0, info["head_size"]), dtype=cache_dtype)
             for name in bindings
@@ -239,20 +247,25 @@ class _OnnxLightRunner:
 
     def run(self, prompt, new_tokens):
         evaluator = self._evaluator
-        options = self._runtime.GenerationOptions()
-        options.max_new_tokens = new_tokens
-        # Generation runs on the evaluator's optimized model, kernels and executor.
-        state = self._runtime.GenerationState(
-            evaluator._model,
-            evaluator._ctx,
-            {"input_ids": prompt, **self._caches},
-            options,
-            evaluator._session_options,
-        )
+        if self._state is None or not np.array_equal(prompt, self._prompt):
+            options = self._runtime.GenerationOptions()
+            options.max_new_tokens = new_tokens
+            self._state = self._runtime.GenerationState(
+                evaluator._model,
+                evaluator._ctx,
+                {"input_ids": prompt, **self._caches},
+                options,
+                evaluator._session_options,
+            )
+            self._prompt = prompt.copy()
+        else:
+            self._state.reset()
+        # Native preparation is untimed, like constructing the GenAI model/generator.
+        self._state.prepare()
         timings = []
         for _ in range(new_tokens):
             started = perf_counter()
-            tokens = state.generate(1)
+            tokens = self._state.generate(1)
             timings.append(perf_counter() - started)
         return timings, np.from_dlpack(tokens).reshape(-1).astype(np.int64)
 
