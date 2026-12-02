@@ -37,24 +37,29 @@ class TestTinyLlmGenerateBenchmark(ExtTestCase):
         with TemporaryDirectory() as workdir:
             model = Path(workdir) / "model.onnx"
             _make_model(model, external_data=True, layers=2)
-            runner = _OnnxLightRunner(model, _model_info(model), 1, np.float32)
-            set_kernel_usage_recording(runner._evaluator, True)
-            prompt = np.array([[1, 5, 2]], dtype=np.int64)
-            expected = None
-            for _ in range(3):
-                clear_used_kernel_names(runner._evaluator)
-                _, tokens = runner.run(prompt, 4)
-                if expected is None:
-                    expected = tokens.copy()
-                self.assertEqualArray(tokens, expected)
-                self.assertEqualArray(tokens[: prompt.shape[1]], prompt[0])
-                self.assertIn("MatMul.prepared_b", used_kernel_names(runner._evaluator))
+            for pipeline_path in (None, Path(workdir) / "model.pipeline"):
+                runner = _OnnxLightRunner(model, _model_info(model), 1, np.float32, pipeline_path)
+                set_kernel_usage_recording(runner._evaluator, True)
+                prompt = np.array([[1, 5, 2]], dtype=np.int64)
+                expected = None
+                for _ in range(3):
+                    clear_used_kernel_names(runner._evaluator)
+                    _, tokens = runner.run(prompt, 4)
+                    if expected is None:
+                        expected = tokens.copy()
+                    self.assertEqualArray(tokens, expected)
+                    self.assertEqualArray(tokens[: prompt.shape[1]], prompt[0])
+                    self.assertIn("MatMul.prepared_b", used_kernel_names(runner._evaluator))
 
-            changed_prompt = np.array([[2, 1]], dtype=np.int64)
-            for _ in range(2):
-                _, tokens = runner.run(changed_prompt, 3)
-                self.assertEqual(tokens.shape, (5,))
-                self.assertEqualArray(tokens[:2], changed_prompt[0])
+                changed_prompt = np.array([[2, 1]], dtype=np.int64)
+                for _ in range(2):
+                    _, tokens = runner.run(changed_prompt, 3)
+                    self.assertEqual(tokens.shape, (5,))
+                    self.assertEqualArray(tokens[:2], changed_prompt[0])
+
+    def test_pipeline_generates_same_tokens(self):
+        expected = self._measure("onnx-light-cpu")["tokens"]
+        self.assertEqual(self._measure("onnx-light-pipeline")["tokens"], expected)
 
     @unittest.skipIf(
         importlib.util.find_spec("onnxruntime_genai") is None, "onnxruntime-genai is missing"

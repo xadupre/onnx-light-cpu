@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format is b
 - Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
 - Added CPU support for ONNX opset-29 `LinearAttention`, including compact query/key heads and an optional per-token state output. Earlier opsets and the `com.microsoft` operator are unchanged ([#1174](https://github.com/xadupre/onnx-light-cpu/pull/1174)).
 - Added `tools/tiny_llm.py` to compare ONNX Runtime and onnx-light-cpu on prefill and decode, including native FLOAT16 models and graph optimization when supported by onnx-light ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172), [#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1175](https://github.com/xadupre/onnx-light-cpu/pull/1175)).
-- Added `tools/tiny_llm_generate.py` to compare onnxruntime-genai and the onnx-light `Generate` path with onnx-light-cpu kernels on prefill and per-token decode, reusing native prepared sessions between requests.
+- Added `tools/tiny_llm_generate.py` to compare onnxruntime-genai and the onnx-light `Generate` path with onnx-light-cpu kernels on prefill and per-token decode, reusing native prepared sessions between requests, and with a loaded `PipelineProto`.
 
 ### Fixes
 

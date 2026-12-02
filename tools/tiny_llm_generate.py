@@ -6,7 +6,10 @@ their native generation loop: ``og.Generator`` for onnxruntime-genai and the
 ``Generate`` path of onnx-light (``GenerationState``) with onnx-light-cpu
 kernels. Prefill covers the prompt and the first generated token; decode is
 the latency of each following token. onnx-light optimizes the graph with its
-standard patterns and keeps the KV caches in persistent bindings. FP32 exports
+standard patterns and keeps the KV caches in persistent bindings.
+``onnx-light-cpu`` reuses one generation state and resets it between runs;
+``onnx-light-pipeline`` saves the optimized model in a ``PipelineProto``, loads
+it once with ``LoadedRuntimePipeline`` and starts a fresh state for every run. FP32 exports
 can be converted to FLOAT16 or BFLOAT16 when requested.
 """
 
@@ -44,7 +47,7 @@ except ImportError:
         _source_dtype,
     )
 
-BACKENDS = ("onnxruntime-genai", "onnx-light-cpu")
+BACKENDS = ("onnxruntime-genai", "onnx-light-cpu", "onnx-light-pipeline")
 
 
 def _progress(verbose, message, *, level=1):
@@ -198,7 +201,7 @@ class _GenaiRunner:
 
 
 class _OnnxLightRunner:
-    def __init__(self, model_path, info, threads, cache_dtype):
+    def __init__(self, model_path, info, threads, cache_dtype, pipeline_path=None):
         from onnx_light.onnx import load
         from onnx_light.onnx.reference import ReferenceEvaluator
         from onnx_light.onnx_core import optimization
@@ -208,6 +211,11 @@ class _OnnxLightRunner:
         if not hasattr(runtime.GenerationState, "prepare"):
             raise RuntimeError(
                 "Generation benchmarking requires onnx-light with GenerationState.prepare(); "
+                "update and rebuild onnx-light."
+            )
+        if pipeline_path is not None and not hasattr(runtime, "LoadedRuntimePipeline"):
+            raise RuntimeError(
+                "Pipeline benchmarking requires onnx-light with runtime.LoadedRuntimePipeline; "
                 "update and rebuild onnx-light."
             )
         model = load(str(model_path), load_external_data=True)
@@ -238,6 +246,16 @@ class _OnnxLightRunner:
         self._evaluator._ctx.release_intermediates = True
         register_kernels_for_session(self._evaluator)
         self._runtime = runtime
+        self._pipeline = None
+        if pipeline_path is not None:
+            from onnx_light.onnx import PipelineProto, save
+
+            save(PipelineProto(prefill=model), str(pipeline_path))
+            del model
+            # Stages are prepared once here; requests share this preparation store.
+            self._pipeline = runtime.LoadedRuntimePipeline(
+                str(pipeline_path), self._evaluator._ctx, self._evaluator._session_options
+            )
         self._state = None
         self._prompt = None
         self._caches = {
@@ -247,15 +265,17 @@ class _OnnxLightRunner:
 
     def run(self, prompt, new_tokens):
         evaluator = self._evaluator
-        if self._state is None or not np.array_equal(prompt, self._prompt):
-            options = self._runtime.GenerationOptions()
-            options.max_new_tokens = new_tokens
+        feeds = {"input_ids": prompt, **self._caches}
+        options = self._runtime.GenerationOptions()
+        options.max_new_tokens = new_tokens
+        if self._pipeline is not None:
+            self._state = None
             self._state = self._runtime.GenerationState(
-                evaluator._model,
-                evaluator._ctx,
-                {"input_ids": prompt, **self._caches},
-                options,
-                evaluator._session_options,
+                self._pipeline, evaluator._ctx, feeds, options
+            )
+        elif self._state is None or not np.array_equal(prompt, self._prompt):
+            self._state = self._runtime.GenerationState(
+                evaluator._model, evaluator._ctx, feeds, options, evaluator._session_options
             )
             self._prompt = prompt.copy()
         else:
@@ -282,7 +302,12 @@ def _measure_backend(
         if backend == "onnxruntime-genai":
             runner = _GenaiRunner(model_path, directory, info, threads, total_length)
         else:
-            runner = _OnnxLightRunner(model_path, info, threads, _numpy_dtype(dtype))
+            pipeline_path = None
+            if backend == "onnx-light-pipeline":
+                pipeline_path = directory / f"{model_path.stem}-{threads}.pipeline"
+            runner = _OnnxLightRunner(
+                model_path, info, threads, _numpy_dtype(dtype), pipeline_path
+            )
     except Exception as error:
         if backend != "onnxruntime-genai":
             raise
@@ -397,27 +422,29 @@ def main(argv=None):
         f"{thread_summary} threads, {args.warmup} warmups, {args.repeat} runs; median latency "
         "(prefill includes the first token, decode is per following token)."
     )
-    print(f"{'Threads':>7} {'DType':<9} {'Backend':<18} {'Prefill (ms)':>12} {'Decode (ms)':>12}")
+    print(f"{'Threads':>7} {'DType':<9} {'Backend':<19} {'Prefill (ms)':>12} {'Decode (ms)':>12}")
     for (threads, dtype, backend), result in timings.items():
-        label = f"{threads:7} {dtype:<9} {backend:<18}"
+        label = f"{threads:7} {dtype:<9} {backend:<19}"
         if "unsupported" in result:
             print(f"{label} {'n/a':>12} {'n/a':>12}  ({result['unsupported']})")
             continue
         print(f"{label} {result['prefill']:12.3f} {result['decode']:12.3f}")
     for threads, dtype in product(thread_counts, dtypes):
-        genai, cpu = (timings[threads, dtype, backend] for backend in BACKENDS)
+        genai = timings[threads, dtype, BACKENDS[0]]
         if "unsupported" in genai:
             continue
-        if genai["tokens"] != cpu["tokens"]:
+        for backend in BACKENDS[1:]:
+            light = timings[threads, dtype, backend]
+            if genai["tokens"] != light["tokens"]:
+                print(
+                    f"Validation warning: {dtype} ({threads} threads) generated tokens differ: "
+                    f"onnxruntime-genai {genai['tokens']}, {backend} {light['tokens']}"
+                )
             print(
-                f"Validation warning: {dtype} ({threads} threads) generated tokens differ: "
-                f"onnxruntime-genai {genai['tokens']}, onnx-light-cpu {cpu['tokens']}"
+                f"Speedup {dtype} (GenAI / {backend}), {threads} threads: "
+                f"prefill {genai['prefill'] / light['prefill']:.3f}x, "
+                f"decode {genai['decode'] / light['decode']:.3f}x"
             )
-        print(
-            f"Speedup {dtype} (GenAI / CPU), {threads} threads: "
-            f"prefill {genai['prefill'] / cpu['prefill']:.3f}x, "
-            f"decode {genai['decode'] / cpu['decode']:.3f}x"
-        )
 
 
 if __name__ == "__main__":

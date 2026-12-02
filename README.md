@@ -215,6 +215,9 @@ decode is the median latency of each following token. Session and generator
 creation and native weight preparation are not timed. The onnx-light state
 reuses prepared sessions between runs while resetting the prompt and KV caches;
 this requires an onnx-light build with `GenerationState.prepare()`.
+The `onnx-light-pipeline` row saves the optimized model as a `PipelineProto`,
+loads it once with `runtime.LoadedRuntimePipeline` and creates a fresh
+generation state for each run, reusing the pipeline's prepared weights.
 A warning is printed if both runtimes generate different tokens.
 
 ## C++ usage
