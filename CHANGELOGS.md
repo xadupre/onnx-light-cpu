@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 - `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16, any shape and `transB`, into shared session panels; small-M and transposed-weight products avoid per-call packing.
 - AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators.
 - Added `tools/tiny_llm.py` to compare ONNX Runtime and onnx-light-cpu on tiny-llm prefill and decode.
+- Added `tools/tiny_llm_generate.py` to compare onnxruntime-genai and the onnx-light `Generate` path with onnx-light-cpu kernels on prefill and per-token decode.
 
 ## [0.2.8] – Unreleased
 

@@ -196,6 +196,25 @@ spawned processes; model loading, input conversion, and correctness checks
 are not timed. Backend order alternates across thread counts to reduce
 order bias.
 
+### Generation benchmark
+
+`tools/tiny_llm_generate.py` compares onnxruntime-genai with onnx-light's
+native `Generate` loop and onnx-light-cpu kernels on the same models and
+options. Install `onnxruntime-genai`; the script writes the `genai_config.json`
+next to links to the model files, and onnx-light keeps the KV caches in
+persistent bindings after its standard graph optimization:
+
+```bash
+python -m tools.tiny_llm_generate tiny-llm/model.onnx \
+    --prompt-length 256 --new-tokens 10 --threads 1 4 8 --warmup 2 --repeat 10 -v
+```
+
+Each run greedily generates `--new-tokens` consecutive tokens from one random
+prompt. Prefill is the median latency of the prompt plus the first token;
+decode is the median latency of each following token. Session and generator
+creation are not timed. A warning is printed if both runtimes generate
+different tokens.
+
 ## C++ usage
 
 The numerical code lives in `ml_cpu_compute/`, next to the ONNX/Python

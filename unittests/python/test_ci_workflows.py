@@ -543,6 +543,7 @@ def test_native_kernel_tests_require_compatible_runtime_and_extension_in_standal
         "test_qmoe.py",
         "test_tanh.py",
         "test_tiny_llm_benchmark.py",
+        "test_tiny_llm_generate_benchmark.py",
         "test_tree_ensemble_parity_benchmark.py",
     ):
         exclusion = f"--ignore=unittests/python/{filename}"
