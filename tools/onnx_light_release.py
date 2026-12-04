@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-RELEASES_API = "https://api.github.com/repos/xadupre/onnx-light/releases/latest"
+RELEASES_API = "https://api.github.com/repos/xadupre/onnx-light/releases?per_page=100"
 
 
 def minimum_version():
@@ -31,7 +31,7 @@ def _version_key(version):
 
 
 def latest_version(fetch=None):
-    """Return the latest published release, rejecting one below the declared minimum."""
+    """Return the latest published release with a compatible wheel."""
     if fetch is None:
         request = urllib.request.Request(
             RELEASES_API, headers={"Accept": "application/vnd.github+json"}
@@ -43,14 +43,26 @@ def latest_version(fetch=None):
             payload = response.read().decode("utf-8")
     else:
         payload = fetch(RELEASES_API)
-    version = json.loads(payload)["tag_name"]
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
-        raise ValueError(f"Unexpected onnx-light release tag: {version!r}")
-    if _version_key(version) < _version_key(ONNX_LIGHT_VERSION):
+    system, machine = platform.system(), platform.machine()
+    python_version = sys.version_info[:2]
+    releases = []
+    for release in json.loads(payload):
+        version = release.get("tag_name", "")
+        if (
+            release.get("draft", False)
+            or release.get("prerelease", False)
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)
+            or _version_key(version) < _version_key(ONNX_LIGHT_VERSION)
+        ):
+            continue
+        assets = {asset["name"] for asset in release.get("assets", [])}
+        if wheel_name(system, machine, python_version, version) in assets:
+            releases.append(version)
+    if not releases:
         raise ValueError(
-            f"Latest onnx-light release {version} is older than the minimum {ONNX_LIGHT_VERSION}"
+            f"No onnx-light release at or above {ONNX_LIGHT_VERSION} has a compatible wheel"
         )
-    return version
+    return max(releases, key=_version_key)
 
 
 def wheel_name(system, machine, python_version, version=ONNX_LIGHT_VERSION):

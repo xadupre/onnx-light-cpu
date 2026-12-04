@@ -1,4 +1,6 @@
+import json
 import os
+import platform
 import subprocess
 import sys
 import tomllib
@@ -65,17 +67,49 @@ def test_release_version_follows_dependency_metadata(tmp_path):
     ]
 
 
-def test_latest_version_reads_release_tag_and_rejects_older_than_minimum():
+def test_latest_version_uses_latest_release_with_compatible_wheel():
     major, minor, *_ = (int(part) for part in ONNX_LIGHT_VERSION.split("."))
     newer = f"{major}.{minor + 1}.0"
-    assert latest_version(lambda _: f'{{"tag_name": "{newer}"}}') == newer
-    assert latest_version(lambda _: f'{{"tag_name": "{ONNX_LIGHT_VERSION}"}}') == (
-        ONNX_LIGHT_VERSION
+    expected_wheel = wheel_name(
+        platform.system(), platform.machine(), sys.version_info[:2], newer
     )
-    with pytest.raises(ValueError, match="older than the minimum"):
-        latest_version(lambda _: '{"tag_name": "0.0.1"}')
-    with pytest.raises(ValueError, match="Unexpected onnx-light release tag"):
-        latest_version(lambda _: '{"tag_name": "v1.0; rm"}')
+
+    def fetch_releases(releases):
+        return lambda _: json.dumps(releases)
+
+    assert (
+        latest_version(
+            fetch_releases([{"tag_name": newer, "assets": [{"name": expected_wheel}]}])
+        )
+        == newer
+    )
+    assert (
+        latest_version(
+            fetch_releases(
+                [
+                    {"tag_name": newer, "assets": []},
+                    {
+                        "tag_name": ONNX_LIGHT_VERSION,
+                        "assets": [
+                            {
+                                "name": wheel_name(
+                                    platform.system(),
+                                    platform.machine(),
+                                    sys.version_info[:2],
+                                    ONNX_LIGHT_VERSION,
+                                )
+                            }
+                        ],
+                    },
+                ]
+            )
+        )
+        == ONNX_LIGHT_VERSION
+    )
+    with pytest.raises(ValueError, match="No onnx-light release"):
+        latest_version(fetch_releases([{"tag_name": "0.0.1", "assets": []}]))
+    with pytest.raises(ValueError, match="No onnx-light release"):
+        latest_version(fetch_releases([{"tag_name": "v1.0; rm", "assets": []}]))
     assert wheel_url("Linux", "x86_64", (3, 13), newer).endswith(
         f"/{newer}/onnx_light-{newer}-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
     )
