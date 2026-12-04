@@ -472,9 +472,9 @@ jobs:
     name: onnx-light release (ubuntu-24.04)
     # Match the source integration toolchain for upstream header compatibility.
     runs-on: ubuntu-24.04
-    # Validates the latest published onnx-light release (setup_onnx_light_source
-    # only covers onnx-light main). The helper rejects a latest release older
-    # than the minimum declared in pyproject.toml.
+    # Validates the latest published onnx-light release with a compatible wheel
+    # (setup_onnx_light_source only covers onnx-light main). The helper requires
+    # a release at or above the minimum declared in pyproject.toml.
     timeout-minutes: 45
     permissions:
       contents: read
