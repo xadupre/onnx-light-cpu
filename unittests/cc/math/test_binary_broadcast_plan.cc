@@ -433,8 +433,8 @@ void CheckArithmeticFastPathMatchesScalarReference(std::string_view op_type, std
     for (std::size_t i = 0; i < output_count; ++i) {
       T actual_value;
       T expected_value;
-      std::memcpy(&actual_value, actual.data() + i * sizeof(T), sizeof(T));
-      std::memcpy(&expected_value, expected.data() + i * sizeof(T), sizeof(T));
+      std::memcpy(&actual_value, &actual[i * sizeof(T)], sizeof(T));
+      std::memcpy(&expected_value, &expected[i * sizeof(T)], sizeof(T));
       if (std::isnan(expected_value)) {
         EXPECT_TRUE(std::isnan(actual_value))
             << "op=" << op_type << " count=" << count << " index=" << i;
