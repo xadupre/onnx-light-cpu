@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 def test_project_version_consistency():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = metadata["project"]["version"]
-    assert version == "0.2.11"
+    assert version == "0.2.12"
 
     for path, pattern in (
         ("setup.py", r'version="([^"]+)"'),
@@ -57,8 +57,9 @@ def test_changelog_release_sections():
     sections = dict(
         re.findall(r"^## \[(\d+\.\d+\.\d+(?:\.\d+)?)\](.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
     )
-    assert "Unreleased" in sections["0.2.11"]
-    assert list(sections)[:8] == [
+    assert "Unreleased" in sections["0.2.12"]
+    assert list(sections)[:9] == [
+        "0.2.12",
         "0.2.11",
         "0.2.9",
         "0.2.8",
@@ -68,6 +69,7 @@ def test_changelog_release_sections():
         "0.2.4",
         "0.2.3",
     ]
+    assert "[#1192](https://github.com/xadupre/onnx-light-cpu/issues/1192)" in sections["0.2.12"]
     assert "`onnx-light==0.2.11`" in sections["0.2.11"]
     assert "[#1190](https://github.com/xadupre/onnx-light-cpu/issues/1190)" in sections["0.2.11"]
     assert "0.2.9" in sections["0.2.9"]
