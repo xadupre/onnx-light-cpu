@@ -19,7 +19,7 @@ Implements ONNX operators with SIMD-accelerated kernels that dispatch at runtime
 to the best available instruction set (AVX-512, AVX2, AVX, SSE2, or scalar
 fallback).
 
-Current development version: **0.2.9**. See the [changelog](CHANGELOGS.md)
+Current development version: **0.2.11**. See the [changelog](CHANGELOGS.md)
 for changes. CI validates the runtime integration against **onnx-light main**.
 
 ## Installation
@@ -32,10 +32,9 @@ pip install onnx-light-cpu
 
 To build the current development version, use the source instructions below.
 
-The minimum onnx-light version is declared once in the project dependencies in
-`pyproject.toml`. Development source builds use onnx-light **main**; GitHub release
-wheel downloads derive their version from that requirement. The current development
-version requires onnx-light **0.2.8**.
+The Python package pins `onnx-light==0.2.11` in `pyproject.toml`. GitHub release
+wheel downloads use the same pin. Development source builds can still use
+onnx-light **main**.
 
 ### Recover missing macOS release wheels
 

@@ -213,7 +213,7 @@ def test_standalone_installs_metadata_dependencies_without_onnx_light(tmp_path):
         .split("\n          PY", 1)[0]
     )
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\ndependencies = ["numpy>=2", "onnx-light>=9.8.7", "other-runtime>=1"]\n'
+        '[project]\ndependencies = ["numpy>=2", "onnx-light==9.8.7", "other-runtime>=1"]\n'
         '[project.optional-dependencies]\ndev = ["pytest>=8", "another-tool>=3"]\n',
         encoding="utf-8",
     )
@@ -570,9 +570,11 @@ def test_native_kernel_tests_require_compatible_runtime_and_extension_in_standal
     )
 
 
-def test_pull_requests_validate_the_latest_onnx_light_release():
+def test_pull_requests_validate_the_pinned_onnx_light_release():
     release_job = _CORE_WORKFLOW.split("  onnx_light_release:\n", 1)[1]
-    latest = release_job.index("ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py latest)")
+    version = release_job.index(
+        "ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py version)"
+    )
     clone = release_job.index(
         'python tools/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" '
         '"${GITHUB_WORKSPACE}/../onnx-light"'
@@ -584,7 +586,7 @@ def test_pull_requests_validate_the_latest_onnx_light_release():
         "python setup.py build_ext --inplace --cpp-tests --onnx-light-source"
     )
     test = release_job.index("python -m pytest unittests $GENERATION_PYTEST_ARGS")
-    assert latest < clone < install < build < test
+    assert version < clone < install < build < test
     assert "--branch main" not in release_job
     assert "ONNX_LIGHT_PYTEST_ARGS" not in release_job
     assert "-DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=${ONNX_LIGHT_RELEASE_STABLE_ABI}" in release_job

@@ -4,8 +4,7 @@ Getting Started
 Installation
 ------------
 
-The current development version requires onnx-light 0.2.8 or newer; older releases
-are not supported. Build onnx-light main before installing from source:
+The Python package requires ``onnx-light==0.2.11``:
 
 .. code-block:: bash
 
@@ -74,7 +73,7 @@ the resolved runtime-library paths.
 
 Python builds that exchange nanobind-bound C++ objects must also use the same
 effective ABI mode. Release builds target the
-minimum onnx-light version declared in ``pyproject.toml``; its wheels must be
+pinned onnx-light version declared in ``pyproject.toml``; its wheels must be
 published before the matching onnx-light-cpu release can be built. The release
 configuration uses nanobind's
 native ABI even though ``ONNX_LIGHT_PYTHON_STABLE_ABI`` defaults to ``ON``:

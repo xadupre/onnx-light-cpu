@@ -12,18 +12,18 @@ from pathlib import Path
 RELEASES_API = "https://api.github.com/repos/xadupre/onnx-light/releases?per_page=100"
 
 
-def minimum_version():
+def pinned_version():
     """Read the requirement even in cibuildwheel's Python 3.9 before-all hook."""
     metadata = Path(__file__).resolve().parents[1] / "pyproject.toml"
     match = re.search(
-        r'"onnx-light>=([0-9]+(?:\.[0-9]+)*)"', metadata.read_text(encoding="utf-8")
+        r'"onnx-light==([0-9]+(?:\.[0-9]+)*)"', metadata.read_text(encoding="utf-8")
     )
     if match:
         return match.group(1)
-    raise ValueError("Missing onnx-light minimum version in pyproject.toml")
+    raise ValueError("Missing onnx-light version pin in pyproject.toml")
 
 
-ONNX_LIGHT_VERSION = minimum_version()
+ONNX_LIGHT_VERSION = pinned_version()
 
 
 def _version_key(version):
@@ -206,6 +206,7 @@ def main():
     clone.add_argument("--version", default=ONNX_LIGHT_VERSION)
     install = subparsers.add_parser("install")
     install.add_argument("--version", default=ONNX_LIGHT_VERSION)
+    subparsers.add_parser("version", help="Print the pinned onnx-light version")
     subparsers.add_parser("latest")
     import_libraries = subparsers.add_parser("generate-import-libraries")
     import_libraries.add_argument("destination", type=Path)
@@ -215,6 +216,8 @@ def main():
         clone_source(args.destination, args.version)
     elif args.command == "install":
         install_wheel(args.version)
+    elif args.command == "version":
+        print(ONNX_LIGHT_VERSION)
     elif args.command == "latest":
         print(latest_version())
     else:

@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "onnx-light-cpu"
-version = "0.2.9"
+version = "0.2.11"
 description = "Highly optimized CPU kernels (Abs) for onnx-light with AVX/AVX2/AVX-512 dispatch"
 readme = "README.md"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.1",
     "openpyxl>=3.1.5",
-    "onnx-light>=0.2.8",
+    "onnx-light==0.2.11",
 ]
 
 [project.scripts]
