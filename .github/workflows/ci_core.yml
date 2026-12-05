@@ -66,7 +66,7 @@ jobs:
                   *project["dependencies"],
                   *project["optional-dependencies"]["dev"],
               ]
-              if not requirement.startswith("onnx-light>=")
+              if not requirement.startswith("onnx-light==")
           ]
           print("\n".join(requirements))
           PY
@@ -471,9 +471,7 @@ jobs:
     name: onnx-light release (ubuntu-24.04)
     # Match the source integration toolchain for upstream header compatibility.
     runs-on: ubuntu-24.04
-    # Validates the latest published onnx-light release with a compatible wheel
-    # (setup_onnx_light_source only covers onnx-light main). The helper requires
-    # a release at or above the minimum declared in pyproject.toml.
+    # Validates the onnx-light release pinned in pyproject.toml.
     timeout-minutes: 45
     permissions:
       contents: read
@@ -499,11 +497,9 @@ jobs:
       # cloned as the sibling ../onnx-light, provides the C++ headers.
       - name: Install onnx-light release
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           pip install "cmake>=4" nanobind scikit-build-core setuptools numpy pytest matplotlib ml_dtypes onnxruntime openpyxl pandas tqdm
-          ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py latest)
+          ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py version)
           echo "onnx-light release: ${ONNX_LIGHT_RELEASE}"
           python tools/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" "${GITHUB_WORKSPACE}/../onnx-light"
           python tools/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"

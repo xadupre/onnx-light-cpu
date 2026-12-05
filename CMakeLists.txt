@@ -9,16 +9,16 @@ if(NOT _is_multi_config AND NOT CMAKE_BUILD_TYPE)
       "Debug" "Release" "RelWithDebInfo" "MinSizeRel")
 endif()
 
-project(onnx_light_cpu VERSION 0.2.9 LANGUAGES CXX)
+project(onnx_light_cpu VERSION 0.2.11 LANGUAGES CXX)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/pyproject.toml")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/pyproject.toml" _onnx_light_requirement
-    REGEX "^[ \t]*\"onnx-light>=[0-9.]+\"")
+    REGEX "^[ \t]*\"onnx-light==[0-9.]+\"")
 string(REGEX MATCH "[0-9]+(\\.[0-9]+)*"
     ONNX_LIGHT_CPU_ONNX_LIGHT_MIN_VERSION "${_onnx_light_requirement}")
 if(NOT ONNX_LIGHT_CPU_ONNX_LIGHT_MIN_VERSION)
-  message(FATAL_ERROR "Missing onnx-light minimum version in pyproject.toml")
+  message(FATAL_ERROR "Missing onnx-light version pin in pyproject.toml")
 endif()
 
 # CMake 4.1 introduced CMP0178, which stops silently discarding empty test

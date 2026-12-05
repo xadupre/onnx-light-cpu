@@ -29,7 +29,7 @@ def test_onnx_light_release_version():
     assert len(requirements) == 1
     assert requirements[0].url is None
     assert requirements[0].marker is None
-    assert str(requirements[0].specifier) == f">={ONNX_LIGHT_VERSION}"
+    assert str(requirements[0].specifier) == f"=={ONNX_LIGHT_VERSION}"
 
 
 def test_release_version_follows_dependency_metadata(tmp_path):
@@ -41,7 +41,13 @@ def test_release_version_follows_dependency_metadata(tmp_path):
         encoding="utf-8",
     )
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\ndependencies = ["numpy>=2.1", "onnx-light>=1.2.3"]\n', encoding="utf-8"
+        '[project]\ndependencies = ["numpy>=2.1", "onnx-light==1.2.3"]\n', encoding="utf-8"
+    )
+    assert (
+        subprocess.check_output(
+            [sys.executable, str(tools / "onnx_light_release.py"), "version"], text=True
+        ).strip()
+        == "1.2.3"
     )
     result = subprocess.run(
         [
@@ -127,9 +133,7 @@ def test_latest_version_uses_latest_release_with_compatible_wheel():
         ("Darwin", "arm64", "darwin"),
     ],
 )
-def test_project_requires_minimum_runtime_on_all_platforms(
-    system, machine, sys_platform, python_version
-):
+def test_project_pins_runtime_on_all_platforms(system, machine, sys_platform, python_version):
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     environment = {
         "python_version": ".".join(map(str, python_version)),
@@ -145,7 +149,7 @@ def test_project_requires_minimum_runtime_on_all_platforms(
     ]
     assert len(selected) == 1, (environment, selected)
     assert selected[0].url is None
-    assert str(selected[0].specifier) == f">={ONNX_LIGHT_VERSION}"
+    assert str(selected[0].specifier) == f"=={ONNX_LIGHT_VERSION}"
 
 
 def test_avx2_parity_uses_onnx_light_main():
@@ -218,7 +222,7 @@ def test_source_workflows_use_onnx_light_main():
 
 def test_getting_started_uses_release_version():
     guide = (_ROOT / "docs" / "getting_started.rst").read_text(encoding="utf-8")
-    assert "minimum onnx-light version declared in ``pyproject.toml``" in guide
+    assert "pinned onnx-light version declared in ``pyproject.toml``" in guide
 
 
 def test_current_documentation_uses_release_version():
