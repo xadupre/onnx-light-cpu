@@ -69,6 +69,11 @@ def test_changelog_release_sections():
     ]
     assert "0.2.9" in sections["0.2.9"]
     assert "[#1158](https://github.com/xadupre/onnx-light-cpu/issues/1158)" in sections["0.2.9"]
+    for number in (1182, 1183):
+        assert (
+            f"[#{number}](https://github.com/xadupre/onnx-light-cpu/pull/{number})"
+            in sections["0.2.9"]
+        ), number
     assert "0.2.8" in sections["0.2.8"]
     assert "[#1139](https://github.com/xadupre/onnx-light-cpu/issues/1139)" in sections["0.2.8"]
     assert "0.2.7" in sections["0.2.7"]

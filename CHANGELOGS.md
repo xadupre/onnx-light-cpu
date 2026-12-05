@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format is b
 - Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
 - Added CPU support for ONNX opset-29 `LinearAttention`, including compact query/key heads and an optional per-token state output. Earlier opsets and the `com.microsoft` operator are unchanged ([#1174](https://github.com/xadupre/onnx-light-cpu/pull/1174)).
 - Added `tools/tiny_llm.py` to compare ONNX Runtime and onnx-light-cpu on prefill and decode, including native FLOAT16 models and graph optimization when supported by onnx-light ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172), [#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1175](https://github.com/xadupre/onnx-light-cpu/pull/1175)).
-- Added `tools/tiny_llm_generate.py` to compare onnxruntime-genai and the onnx-light `Generate` path with onnx-light-cpu kernels on prefill and per-token decode, reusing native prepared sessions between requests, and with a loaded `PipelineProto`.
+- Added `tools/tiny_llm_generate.py` to compare prefill and per-token decode latency between onnxruntime-genai and native onnx-light `Generate` with onnx-light-cpu kernels, using either a reused prepared session or a loaded `PipelineProto` ([#1182](https://github.com/xadupre/onnx-light-cpu/pull/1182)).
 
 ### Fixes
 
@@ -26,6 +26,8 @@ All notable changes to this project are documented in this file. The format is b
 - Grouped Dependabot updates and moved checks to a monthly schedule ([#1162](https://github.com/xadupre/onnx-light-cpu/pull/1162)).
 - Bounded Arm SVE emulator runs and exposed per-test timing diagnostics ([#1168](https://github.com/xadupre/onnx-light-cpu/pull/1168)).
 - Added Linux x86 disassembly checks for SIMD instructions and register spills in selected AVX2 and AVX-512 GEMM tiles ([#1169](https://github.com/xadupre/onnx-light-cpu/pull/1169), [#1171](https://github.com/xadupre/onnx-light-cpu/pull/1171), [#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173)).
+- Updated release integration CI to select the newest published onnx-light release at or above the declared minimum that provides a compatible wheel ([#1183](https://github.com/xadupre/onnx-light-cpu/pull/1183)).
+- Avoided false-positive code scanning alerts for byte offsets in the binary broadcast tests ([#1183](https://github.com/xadupre/onnx-light-cpu/pull/1183)).
 
 ## [0.2.8] – 2026-11-16
 
