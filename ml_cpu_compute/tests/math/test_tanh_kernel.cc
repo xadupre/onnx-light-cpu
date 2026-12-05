@@ -370,13 +370,22 @@ TEST(TanhKernel, ExecutorSmallLargeAndNestedRanges) {
         ExpectHalf(half_input[i], half_output[i], bfloat16);
       }
       const auto nested_before = executor.dispatches;
+      std::fill(output.begin(), output.end(), 42.0f);
+      std::fill(half_output.begin(), half_output.end(), 42);
       ml_cpu_compute::ExecuteRanges(
-          2, ml_cpu_compute::ExecutionSchedule{1, 1, 2}, 1, [&](std::int64_t, std::int64_t) {
+          2, ml_cpu_compute::ExecutionSchedule{1, 1, 2}, 1,
+          [&](std::int64_t begin, std::int64_t end) {
             EXPECT_TRUE(ml_cpu_compute::ExecutionInParallelRegion());
-            ml_cpu_compute::TanhFloat32(input.data(), output.data(), count);
-            kernel(half_input.data(), half_output.data(), count);
+            const auto first = count * static_cast<std::size_t>(begin) / 2;
+            const auto last = count * static_cast<std::size_t>(end) / 2;
+            ml_cpu_compute::TanhFloat32(input.data() + first, output.data() + first, last - first);
+            kernel(half_input.data() + first, half_output.data() + first, last - first);
           });
       EXPECT_EQ(executor.dispatches, nested_before + 1);
+      for (std::size_t i = 0; i < count; ++i) {
+        ExpectTanh(input[i], output[i]);
+        ExpectHalf(half_input[i], half_output[i], bfloat16);
+      }
     }
   }
 }

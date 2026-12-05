@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include "ml_cpu_compute/tests/traditionalml/tree_ensemble_corpus.h"
 #include "onnx_light_cpu/backend_test/cases/traditionalml/include_traditionalml_cases.h"
-#include "onnx_light_cpu/backend_test/cases/traditionalml/tree_ensemble_corpus.h"
 
 #include "ml_cpu_compute/traditionalml/tree_ensemble.h"
 

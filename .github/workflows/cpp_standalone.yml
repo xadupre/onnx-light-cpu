@@ -69,13 +69,11 @@ jobs:
 
       - name: Build baseline-safe kernels and focused tests
         run: |
-          cmake -S . -B build-fallback \
+          cmake -S ml_cpu_compute -B build-fallback \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS=-march=x86-64 \
-            -DONNX_LIGHT_CPU_MAX_SIMD_LEVEL=${{ matrix.simd }} \
-            -DONNX_LIGHT_CPU_BUILD_TESTS=ON \
-            -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
-            -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=OFF
+            -DML_CPU_COMPUTE_MAX_SIMD_LEVEL=${{ matrix.simd }} \
+            -DML_CPU_COMPUTE_BUILD_TESTS=ON
           cmake --build build-fallback -j2 --target \
             test_simd_level test_abs_kernel test_not_kernel \
             test_exp_log_kernel test_binary_arithmetic_kernel \
@@ -94,7 +92,7 @@ jobs:
             for test in simd_level abs_kernel not_kernel exp_log_kernel \
                         binary_arithmetic_kernel binary_integer_kernel \
                         gemm_kernel compute_arithmetic_profile; do
-              qemu-x86_64 -cpu "$cpu" "./build-fallback/test_${test}"
+              qemu-x86_64 -cpu "$cpu" "./build-fallback/tests/test_${test}"
             done
           done
 
