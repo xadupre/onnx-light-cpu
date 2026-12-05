@@ -26,7 +26,9 @@ jobs:
 
       - name: Copy the independent project outside the runtime checkout
         shell: bash
-        run: cp -R ml_cpu_compute "${RUNNER_TEMP}/compute"
+        run: |
+          cp -R ml_cpu_compute "${RUNNER_TEMP}/compute"
+          cp -R examples/cpp/standalone_compute "${RUNNER_TEMP}/compute-example"
 
       - name: Build and install without ONNX or Python
         shell: bash
@@ -47,6 +49,15 @@ jobs:
             -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/install-compute"
           cmake --build "${RUNNER_TEMP}/consumer" --config Release --parallel 2
           ctest --test-dir "${RUNNER_TEMP}/consumer" -C Release --output-on-failure --timeout 60
+
+      - name: Build and run the standalone compute example
+        shell: bash
+        run: |
+          cmake -S "${RUNNER_TEMP}/compute-example" -B "${RUNNER_TEMP}/build-compute-example" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/install-compute"
+          cmake --build "${RUNNER_TEMP}/build-compute-example" --config Release --parallel 2
+          ctest --test-dir "${RUNNER_TEMP}/build-compute-example" -C Release --output-on-failure --no-tests=error --timeout 60
 
   fallback_isa:
     name: fallback ISA (${{ matrix.simd }})

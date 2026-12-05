@@ -237,18 +237,19 @@ cmake --build build-compute --parallel 6
 cmake --install build-compute
 ```
 
-```cpp
-#include <ml_cpu_compute/math/math.h>
+The [standalone compute example](examples/cpp/standalone_compute) multiplies
+two matrices directly with `ml_cpu_compute`. It links only to the installed
+compute package; it does not load an ONNX model or use the onnx-light runtime.
 
-int main() {
-    float input[] = {-1.0f, 2.0f, -3.0f, 4.0f};
-    float output[4];
-    ml_cpu_compute::AbsFloat32(input, output, 4);
-    // output = {1.0f, 2.0f, 3.0f, 4.0f}
-}
+```bash
+cmake -S examples/cpp/standalone_compute -B build-compute-example \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/install
+cmake --build build-compute-example --config Release --parallel 6
+ctest --test-dir build-compute-example -C Release --output-on-failure -V
 ```
 
-Link against the installed computation package:
+The example prints `58 64` and `139 154` on separate lines and fails if the
+product is incorrect. To link your own project against the same package:
 
 ```cmake
 find_package(ml_cpu_compute CONFIG REQUIRED)
