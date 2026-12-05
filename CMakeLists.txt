@@ -180,8 +180,8 @@ endif()
 # of matching files changes.
 file(GLOB_RECURSE CPU_BACKEND_TEST_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/onnx_light_cpu/backend_test/*.cc")
-set(CPU_BACKEND_CORPUS_SOURCES ${CPU_BACKEND_TEST_SOURCES})
-list(FILTER CPU_BACKEND_CORPUS_SOURCES INCLUDE REGEX "_corpus[.]cc$")
+list(APPEND CPU_BACKEND_TEST_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/ml_cpu_compute/tests/traditionalml/tree_ensemble_corpus.cc")
 
 file(GLOB PY_KERNELS_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/onnx_light_cpu/onnx_py/*.cc"
@@ -202,6 +202,9 @@ else()
   set(_cpu_lib_type STATIC)
 endif()
 
+if(ONNX_LIGHT_CPU_BUILD_TESTS OR ML_CPU_COMPUTE_BUILD_TESTS)
+  enable_testing()
+endif()
 if(ONNX_LIGHT_CPU_BUILD_TESTS)
   set(ML_CPU_COMPUTE_BUILD_TESTS ON)
 endif()
@@ -800,24 +803,6 @@ endif()
 # C++ unit tests (GTest)
 # ---------------------------------------------------------------------------
 if(ONNX_LIGHT_CPU_BUILD_TESTS)
-  enable_testing()
-
-  include(FetchContent)
-  FetchContent_Declare(
-    googletest
-    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP ON
-  )
-  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-  # Do not add GoogleTest's own install rules to this project. Otherwise a
-  # `cmake --install` into the inplace prefix (e.g. `setup.py build_ext
-  # --inplace --cpp-tests`) would drop libgtest.a/libgmock.a, the gtest/gmock
-  # headers, their pkg-config files and CMake package config into the source
-  # tree next to the onnx_light_cpu Python package, instead of installing only
-  # this project's artifacts.
-  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-  FetchContent_MakeAvailable(googletest)
-
   include(GoogleTest)
 
   # Declare a GTest executable from a single source file, linking it against the
@@ -826,107 +811,14 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
   function(onnx_light_cpu_add_test _src _link_lib)
     get_filename_component(_name "${_src}" NAME_WE)
     add_executable(${_name} "${_src}")
-    target_compile_definitions(${_name} PRIVATE
-        ML_CPU_COMPUTE_MAX_SIMD_LEVEL=${_ml_cpu_compute_max_simd_level_value})
-    foreach(_corpus_source IN LISTS CPU_BACKEND_CORPUS_SOURCES)
-      get_filename_component(_corpus_name "${_corpus_source}" NAME_WE)
-      string(REGEX REPLACE "_corpus$" "" _corpus_subject "${_corpus_name}")
-      if(_name STREQUAL "test_${_corpus_subject}")
-        target_sources(${_name} PRIVATE "${_corpus_source}")
-      endif()
-    endforeach()
     target_link_libraries(${_name} PRIVATE ${_link_lib} GTest::gtest_main)
     target_include_directories(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    if((_name STREQUAL "test_binary_kernel_descriptor" OR
-        _name STREQUAL "test_binary_broadcast_plan") AND ML_CPU_COMPUTE_HAVE_AVX2_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2=1)
-    endif()
-    if(_name STREQUAL "test_cast_kernel")
-      if(ML_CPU_COMPUTE_HAVE_F16C_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX_F16C=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AVX2_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AVX2_FLAG AND ML_CPU_COMPUTE_HAVE_F16C_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_F16C=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AVX512DQ_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512DQ=1)
-      endif()
-    endif()
-    if(_name STREQUAL "test_matmul_nbits")
-      foreach(_isa IN ITEMS AVX2 AVXVNNI AVX512VNNI AVX512BW)
-        if(ML_CPU_COMPUTE_HAVE_${_isa}_FLAG)
-          target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_${_isa}=1)
-        endif()
-      endforeach()
-    endif()
-    if(_name STREQUAL "test_integer_gemm_vnni")
-      if(ML_CPU_COMPUTE_HAVE_AVXVNNI_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVXVNNI=1)
-      endif()
-      # This differential binary names and calls the optional native integer
-      # kernels directly. The library keeps availability definitions private,
-      # so mirror only the definitions whose translation units were built.
-      if(ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_INTEGER=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AVX512VNNI_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512VNNI=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AVX512BW_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512BW=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_AMX_INT8_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AMX_INT8=1)
-      endif()
-      if(ML_CPU_COMPUTE_HAVE_NEON_DOTPROD_INTRINSICS)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_NEON_DOTPROD=1)
-      endif()
-    endif()
-    if(_name STREQUAL "test_gemm_kernel" AND ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
-      # This differential test calls optional AVX2 conversion helpers directly.
-      # Mirror the private library definitions only when those helpers were built.
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_FMA=1)
-      if(ML_CPU_COMPUTE_HAVE_F16C_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_F16C=1)
-      endif()
-    endif()
-    if(_name STREQUAL "test_attention_plan" AND ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_FMA=1)
-    endif()
-    if((_name STREQUAL "test_exp_log_kernel" OR
-        _name STREQUAL "test_tanh_kernel" OR
-        _name STREQUAL "test_onnx_light_sigmoid_softmax_kernel") AND
+    if(_name STREQUAL "test_onnx_light_sigmoid_softmax_kernel" AND
        ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
       target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_FMA=1)
-      if(_name STREQUAL "test_onnx_light_sigmoid_softmax_kernel" AND
-         ML_CPU_COMPUTE_HAVE_F16C_FLAG)
+      if(ML_CPU_COMPUTE_HAVE_F16C_FLAG)
         target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_F16C=1)
       endif()
-    endif()
-    if((_name STREQUAL "test_exp_log_kernel" OR
-        _name STREQUAL "test_tanh_kernel" OR
-        _name STREQUAL "test_gemm_kernel") AND
-       ML_CPU_COMPUTE_HAVE_AVX512F_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512=1)
-    endif()
-    if((_name STREQUAL "test_abs_kernel" OR _name STREQUAL "test_abs_avx512_kernel") AND
-       ML_CPU_COMPUTE_HAVE_AVX512F_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512=1)
-    endif()
-    if(_name STREQUAL "test_abs_kernel" AND ML_CPU_COMPUTE_HAVE_SSSE3_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_SSSE3=1)
-    endif()
-    if(_name STREQUAL "test_abs_avx512_kernel" AND ML_CPU_COMPUTE_HAVE_AVX512BW_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX512BW=1)
-    endif()
-    if(_name STREQUAL "test_rms_normalization_kernel" AND ML_CPU_COMPUTE_HAVE_F16C_FLAG)
-      # This differential test calls the optional F16C RMSNormalization
-      # kernel directly. Mirror the private library definition only when that
-      # translation unit was built.
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_RMS_F16C=1)
     endif()
     if("lib_onnx_light_cpu_kernels" IN_LIST _link_lib AND
        ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR)
@@ -945,60 +837,54 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
     ml_cpu_compute_apply_hardening(${_name})
   endfunction()
 
-  file(GLOB _test_sources CONFIGURE_DEPENDS
-      "${CMAKE_CURRENT_SOURCE_DIR}/unittests/cc/*/test_*.cc")
-  foreach(_test_src IN LISTS _test_sources)
-    get_filename_component(_test_name "${_test_src}" NAME_WE)
-    if(_test_name MATCHES "^test_onnx_light_")
-      # onnx-light kernel-class tests link the registration library against
-      # onnx-light and are only built when the integration is enabled.
-      if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
-        if(_test_name STREQUAL "test_onnx_light_backend_kernels")
-          # Registers the onnx-light-cpu backend test cases (via the dedicated
-          # registration library lib_onnx_light_cpu_backend_test, which depends
-          # on the kernels) and the kernels, then drives the collected
-          # ``test_cpu_*`` cases through onnx-light's regular runtime API. Built
-          # only when that library is available (it requires onnx-light's
-          # lib_onnx_backend_test registry).
-          if(TARGET lib_onnx_light_cpu_backend_test)
-            onnx_light_cpu_add_test("${_test_src}"
-                "lib_onnx_light_cpu_kernels;lib_onnx_light_cpu_backend_test")
-          endif()
-        elseif(_test_name STREQUAL "test_onnx_light_normalization_cast" OR
-               _test_name STREQUAL "test_onnx_light_moe_pattern" OR
-               _test_name STREQUAL "test_onnx_light_weight_bias_quantization")
-          if(TARGET onnx_light::lib_onnx_op AND TARGET onnx_light::lib_onnx_shape)
-            onnx_light_cpu_add_test("${_test_src}"
-                "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op;onnx_light::lib_onnx_shape")
-          endif()
-        elseif(_test_name STREQUAL "test_onnx_light_binary_manifest")
-          if(TARGET onnx_light::lib_onnx_op)
-            onnx_light_cpu_add_test("${_test_src}"
-                "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op")
-          endif()
-        elseif(_test_name STREQUAL "test_onnx_light_custom_operator_support" OR
-               _test_name STREQUAL "test_onnx_light_normalization_kernel" OR
-               _test_name STREQUAL "test_onnx_light_cast_kernel" OR
-               _test_name STREQUAL "test_onnx_light_gather_kernel" OR
-               _test_name STREQUAL "test_onnx_light_reduce_sum_kernel" OR
-               _test_name STREQUAL "test_onnx_light_scatter_nd_kernel" OR
-               _test_name STREQUAL "test_onnx_light_slice_kernel" OR
-               _test_name STREQUAL "test_onnx_light_concat_kernel" OR
-               _test_name STREQUAL "test_onnx_light_split_kernel" OR
-               _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_kernel" OR
-               _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_support")
-          if(TARGET onnx_light::lib_onnx_kernels)
-            onnx_light_cpu_add_test("${_test_src}"
-                "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_kernels")
-          endif()
-        else()
-          onnx_light_cpu_add_test("${_test_src}" lib_onnx_light_cpu_kernels)
+  if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
+    file(GLOB _test_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/unittests/cc/*/test_*.cc")
+    foreach(_test_src IN LISTS _test_sources)
+      get_filename_component(_test_name "${_test_src}" NAME_WE)
+      if(_test_name STREQUAL "test_onnx_light_backend_kernels")
+        # Registers the onnx-light-cpu backend test cases (via the dedicated
+        # registration library lib_onnx_light_cpu_backend_test, which depends
+        # on the kernels) and the kernels, then drives the collected
+        # ``test_cpu_*`` cases through onnx-light's regular runtime API. Built
+        # only when that library is available (it requires onnx-light's
+        # lib_onnx_backend_test registry).
+        if(TARGET lib_onnx_light_cpu_backend_test)
+          onnx_light_cpu_add_test("${_test_src}"
+              "lib_onnx_light_cpu_kernels;lib_onnx_light_cpu_backend_test")
         endif()
+      elseif(_test_name STREQUAL "test_onnx_light_normalization_cast" OR
+             _test_name STREQUAL "test_onnx_light_moe_pattern" OR
+             _test_name STREQUAL "test_onnx_light_weight_bias_quantization")
+        if(TARGET onnx_light::lib_onnx_op AND TARGET onnx_light::lib_onnx_shape)
+          onnx_light_cpu_add_test("${_test_src}"
+              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op;onnx_light::lib_onnx_shape")
+        endif()
+      elseif(_test_name STREQUAL "test_onnx_light_binary_manifest")
+        if(TARGET onnx_light::lib_onnx_op)
+          onnx_light_cpu_add_test("${_test_src}"
+              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op")
+        endif()
+      elseif(_test_name STREQUAL "test_onnx_light_custom_operator_support" OR
+             _test_name STREQUAL "test_onnx_light_normalization_kernel" OR
+             _test_name STREQUAL "test_onnx_light_cast_kernel" OR
+             _test_name STREQUAL "test_onnx_light_gather_kernel" OR
+             _test_name STREQUAL "test_onnx_light_reduce_sum_kernel" OR
+             _test_name STREQUAL "test_onnx_light_scatter_nd_kernel" OR
+             _test_name STREQUAL "test_onnx_light_slice_kernel" OR
+             _test_name STREQUAL "test_onnx_light_concat_kernel" OR
+             _test_name STREQUAL "test_onnx_light_split_kernel" OR
+             _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_kernel" OR
+             _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_support")
+        if(TARGET onnx_light::lib_onnx_kernels)
+          onnx_light_cpu_add_test("${_test_src}"
+              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_kernels")
+        endif()
+      else()
+        onnx_light_cpu_add_test("${_test_src}" lib_onnx_light_cpu_kernels)
       endif()
-    else()
-      onnx_light_cpu_add_test("${_test_src}" ml_cpu_compute)
-    endif()
-  endforeach()
+    endforeach()
+  endif()
 
   if(TARGET matmul_nbits_throughput)
     foreach(_bits IN ITEMS 4 8)

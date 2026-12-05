@@ -2,8 +2,8 @@
 #include "onnx_light_cpu/kernels/register_kernels.h"
 
 #include "ml_cpu_compute/math/gemm/gemm_plan.h"
-#include "unittests/cc/heap_allocation_tracker.h"
-#include "unittests/cc/scoped_x86_gradual_underflow.h"
+#include "ml_cpu_compute/tests/heap_allocation_tracker.h"
+#include "ml_cpu_compute/tests/scoped_x86_gradual_underflow.h"
 
 #include "onnx_core/runtime/kernels/cast_helper.h"
 #include "onnx_core/runtime/kernels/kernel_context.h"

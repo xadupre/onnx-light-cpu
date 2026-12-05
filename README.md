@@ -263,9 +263,9 @@ is in `cmake/ComputeLibrary.cmake`; standalone build options use the
 `ML_CPU_COMPUTE_` prefix, including `ML_CPU_COMPUTE_MAX_SIMD_LEVEL`,
 `ML_CPU_COMPUTE_HARDENING`, and `ML_CPU_COMPUTE_BUILD_TESTS`.
 
-The independent directory includes its own C++ unit tests for the borrowed-executor
-contract, including thread isolation, nesting, error propagation, and actual numerical
-dispatch. Enable them without building the runtime:
+Compute-only C++ tests live in `ml_cpu_compute/tests/`. They cover kernel
+correctness, SIMD dispatch, and the borrowed-executor contract. Run them
+without building the ONNX runtime or Python extensions:
 
 ```bash
 cmake -S ml_cpu_compute -B build-compute -DML_CPU_COMPUTE_BUILD_TESTS=ON
@@ -274,7 +274,9 @@ ctest --test-dir build-compute --output-on-failure
 ```
 
 Only the tests require GoogleTest (downloaded by CMake). The root project's
-`ONNX_LIGHT_CPU_BUILD_TESTS=ON` also enables these tests.
+`ONNX_LIGHT_CPU_BUILD_TESTS=ON` also enables these tests. The C++ integration
+tests in `unittests/cc/` additionally require `ONNX_LIGHT_CPU_WITH_ONNX_LIGHT=ON`
+and an available onnx-light C++ runtime.
 
 Direct numerical calls run serially unless the caller borrows its own synchronous
 executor through `ExecutionExecutorView` and `ExecutionExecutorScope` from

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include "heap_allocation_tracker.h"
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/gemm/amx/gemm_amx_tile.h"
 #include "ml_cpu_compute/math/gemm/float8/float8_conversion.h"
@@ -12,8 +13,7 @@
 #include "ml_cpu_compute/math/half_conversion.h"
 #include "ml_cpu_compute/math/math.h"
 #include "ml_cpu_compute/simd_level.h"
-#include "unittests/cc/heap_allocation_tracker.h"
-#include "unittests/cc/scoped_x86_gradual_underflow.h"
+#include "scoped_x86_gradual_underflow.h"
 
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
 #include "ml_cpu_compute/math/gemm/avx2/gemm_avx2_fma.h"
