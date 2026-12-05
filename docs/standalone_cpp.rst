@@ -1,6 +1,9 @@
 Standalone C++ inference
 ========================
 
+To call the numerical kernels directly without the ONNX runtime, see
+:doc:`standalone_compute` instead.
+
 The repository includes a complete, independent CMake consumer in
 ``examples/cpp/standalone_inference``. It registers the
 ``onnx-light-cpu`` kernels, runs an ONNX ``Abs`` model through
