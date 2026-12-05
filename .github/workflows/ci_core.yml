@@ -415,7 +415,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DONNX_LIGHT_CPU_BUILD_TESTS=ON -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF -DONNX_LIGHT_CPU_INSTALL=OFF
+        run: cmake -S ml_cpu_compute -B build -DCMAKE_BUILD_TYPE=Release -DML_CPU_COMPUTE_BUILD_TESTS=ON -DML_CPU_COMPUTE_INSTALL=OFF
 
       - name: Build GEMM tests
         run: cmake --build build --parallel --target test_gemm_kernel test_gemm_plan test_integer_gemm_vnni
@@ -437,15 +437,14 @@ jobs:
 
       - name: Configure
         run: |
-          cmake -S . -B build-sve \
+          cmake -S ml_cpu_compute -B build-sve \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=Linux \
             -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
             -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
             -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
-            -DONNX_LIGHT_CPU_BUILD_TESTS=ON \
-            -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
-            -DONNX_LIGHT_CPU_INSTALL=OFF
+            -DML_CPU_COMPUTE_BUILD_TESTS=ON \
+            -DML_CPU_COMPUTE_INSTALL=OFF
 
       - name: Build GEMM tests
         run: cmake --build build-sve --parallel --target test_gemm_kernel test_gemm_plan test_integer_gemm_vnni
@@ -454,19 +453,19 @@ jobs:
         # Keep case names/timings visible: brief output hid a 67-minute plan
         # run. Bound each binary and report CPU time/RSS to diagnose stalls.
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/test_gemm_plan --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/test_integer_gemm_vnni --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_integer_gemm_vnni --gtest_print_time=1
 
       - name: Run 128-bit SVE fallback
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/test_gemm_plan --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
 
       - name: Run non-power-of-two 384-bit SVE
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/test_gemm_plan --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
 
   onnx_light_release:
     name: onnx-light release (ubuntu-24.04)

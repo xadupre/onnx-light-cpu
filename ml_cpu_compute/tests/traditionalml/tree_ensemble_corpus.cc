@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "onnx_light_cpu/backend_test/cases/traditionalml/tree_ensemble_corpus.h"
+#include "tree_ensemble_corpus.h"
 
 #include <cmath>
 #include <cstddef>

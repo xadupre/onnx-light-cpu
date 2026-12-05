@@ -131,7 +131,7 @@ def test_arm_sve_emulation_bounds_and_reports_each_binary():
         assert command[8:10] == ["-L", "/usr/aarch64-linux-gnu"]
         assert command[11:] == ["--gtest_print_time=1"]
     assert {
-        (int(command[7].rsplit("=", 1)[1]), command[10].removeprefix("build-sve/"))
+        (int(command[7].rsplit("=", 1)[1]), command[10].removeprefix("build-sve/tests/"))
         for command in commands
     } == expected
 
@@ -164,6 +164,15 @@ def test_linux_integration_and_legacy_isa_use_supported_runtime():
     )[0]
     assert "    runs-on: ubuntu-24.04\n" in fallback_job
     assert "for cpu in Opteron_G1 SandyBridge; do" in fallback_job
+
+
+def test_legacy_isa_exercises_the_standalone_compute_suite():
+    fallback_job = _STANDALONE_WORKFLOW.split("  fallback_isa:\n", 1)[1].split(
+        "  standalone_inference:\n", 1
+    )[0]
+    assert "cmake -S ml_cpu_compute -B build-fallback" in fallback_job
+    assert "-DML_CPU_COMPUTE_BUILD_TESTS=ON" in fallback_job
+    assert '"./build-fallback/tests/test_${test}"' in fallback_job
 
 
 def test_onnx_light_build_workflows_install_cmake_four_or_newer():

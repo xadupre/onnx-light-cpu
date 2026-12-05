@@ -108,7 +108,7 @@ case measured improves by 36% to 54%.
 Validation
 ----------
 
-* New ``unittests/cc/math/test_rms_normalization_kernel.cc`` differentially
+* New ``ml_cpu_compute/tests/math/test_rms_normalization_kernel.cc`` differentially
   checks ``RmsNormalizationFloat32``, ``RmsNormalizationFloat16``,
   ``RmsNormalizationBFloat16``, and the direct
   ``RmsNormalizationFloat16_F16C`` entry point against a reference
