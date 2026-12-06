@@ -55,38 +55,39 @@ jobs:
           echo "count=${count}" >> "$GITHUB_OUTPUT"
           echo "CPU count: ${count}"
 
-      - name: Configure CMake (Linux / macOS)
-        if: runner.os != 'Windows'
+      - name: Download the pinned onnx-light C++ SDK
+        shell: bash
+        env:
+          SDK_ARCHIVE: onnx-light-cpp-${{ matrix.artifact_suffix }}.${{ matrix.archive_ext }}
+        run: |
+          version=$(python tools/onnx_light_release.py version)
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output "$SDK_ARCHIVE" \
+            "https://github.com/xadupre/onnx-light/releases/download/${version}/${SDK_ARCHIVE}"
+          cmake -E tar xf "$SDK_ARCHIVE"
+
+      - name: Configure CMake
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macosx_deployment_target || '' }}
           MACOSX_ARCHITECTURES: ${{ matrix.macosx_architectures || '' }}
         run: |
-          extra_args=""
+          extra_args=()
           if [ -n "${MACOSX_DEPLOYMENT_TARGET}" ]; then
-            extra_args="-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET}"
+            extra_args+=("-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET}")
           fi
           if [ -n "${MACOSX_ARCHITECTURES}" ]; then
-            extra_args="${extra_args} -DCMAKE_OSX_ARCHITECTURES=${MACOSX_ARCHITECTURES}"
+            extra_args+=("-DCMAKE_OSX_ARCHITECTURES=${MACOSX_ARCHITECTURES}")
           fi
           cmake -S . -B build/cpp \
             -DCMAKE_BUILD_TYPE=Release \
             -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
             -DONNX_LIGHT_CPU_BUILD_TESTS=OFF \
+            -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=ON \
             -DONNX_HARDENING=ON \
-            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/dist/onnx-light-cpu-cpp" \
-            ${extra_args}
-
-      - name: Configure CMake (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cmake -S . -B build/cpp `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF `
-            -DONNX_LIGHT_CPU_BUILD_TESTS=OFF `
-            -DONNX_HARDENING=ON `
-            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/dist/onnx-light-cpu-cpp"
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/onnx-light-cpp" \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/dist/onnx-light-cpu-cpp" \
+            "${extra_args[@]}"
 
       - name: Build
         shell: bash
@@ -113,6 +114,29 @@ jobs:
           $src = "${{ github.workspace }}\dist\onnx-light-cpu-cpp"
           $dest = "${{ github.workspace }}\dist\onnx-light-cpu-cpp-${{ matrix.artifact_suffix }}.zip"
           Compress-Archive -Path $src -DestinationPath $dest
+
+      - name: Test the packaged SDK from an independent C++ project
+        shell: bash
+        env:
+          CPU_ARCHIVE: onnx-light-cpu-cpp-${{ matrix.artifact_suffix }}.${{ matrix.archive_ext }}
+        run: |
+          smoke_dir="$RUNNER_TEMP/cpp-package-smoke"
+          mkdir -p "$smoke_dir"
+          cp -R examples/cpp/standalone_inference "$smoke_dir"
+          cd "$smoke_dir"
+          cmake -E tar xf "$GITHUB_WORKSPACE/dist/$CPU_ARCHIVE"
+          if [ "$RUNNER_OS" = macOS ]; then
+            # Link the smoke executable natively (like the runner's OpenSSL),
+            # but check both architecture slices in the packaged libraries.
+            for library in onnx-light-cpu-cpp/lib/*.a; do
+              lipo -verify_arch arm64 x86_64 "$library"
+            done
+          fi
+          cmake -S standalone_inference -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$smoke_dir/onnx-light-cpu-cpp;$RUNNER_TEMP/onnx-light-cpp"
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
