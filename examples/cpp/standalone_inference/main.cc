@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "onnx_light_cpu/kernels/register_kernels.h"
+#include "onnx_light_cpu/patterns/com_microsoft/patterns.h"
+#include "onnx_light_cpu/shapes/com_microsoft/shape_inference.h"
 
 #include "onnx_core/runtime/kernels/run_nodes.h"
 #include "onnx_core/runtime/memory/simple_tensor.h"
@@ -72,6 +74,8 @@ int main(int argc, char **argv) {
     const std::string input_name = FirstInputName(model);
 
     onnx_light_cpu::RegisterAllKernelsGlobal();
+    onnx_light_cpu::RegisterMicrosoftShapeAndMemoryFunctions();
+    onnx_light_cpu::RegisterCustomOperatorPatterns();
     int64_t opset_version = 0;
     for (const auto &opset : model.opset_import()) {
       if (opset.domain().empty()) {
