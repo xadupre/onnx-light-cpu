@@ -64,7 +64,9 @@ jobs:
             python -m pip install "cmake>=4" scikit-build-core nanobind==3.1.0 &&
             python {project}/tools/onnx_light_release.py install
           CIBW_BEFORE_TEST: python {project}/tools/onnx_light_release.py install
-          CIBW_TEST_COMMAND: python {project}/unittests/python/wheel_registration_smoke.py
+          CIBW_TEST_COMMAND: >-
+            python -m pip check &&
+            python {project}/unittests/python/wheel_registration_smoke.py
           CIBW_REPAIR_WHEEL_COMMAND_LINUX: >-
             auditwheel repair
             --exclude liblib_onnx_core.so --exclude liblib_onnx_proto.so
@@ -139,7 +141,9 @@ jobs:
             python {project}/tools/onnx_light_release.py install &&
             python {project}/tools/onnx_light_release.py generate-import-libraries {project}/../onnx-light/build
           CIBW_BEFORE_TEST: python {project}/tools/onnx_light_release.py install
-          CIBW_TEST_COMMAND: python {project}/unittests/python/wheel_registration_smoke.py
+          CIBW_TEST_COMMAND: >-
+            python -m pip check &&
+            python {project}/unittests/python/wheel_registration_smoke.py
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: >-
             delvewheel repair
             --exclude "lib_onnx_core.dll;lib_onnx_proto.dll;lib_onnx_kernels.dll;lib_onnx_backend_test.dll;lib_onnx_op.dll;lib_onnx_shape.dll;lib_onnx_threads.dll"
@@ -204,6 +208,7 @@ jobs:
             python {project}/tools/onnx_light_release.py install
           CIBW_BEFORE_TEST: python {project}/tools/onnx_light_release.py install
           CIBW_TEST_COMMAND: >-
+            python -m pip check &&
             python {project}/unittests/python/wheel_registration_smoke.py &&
             python -c "from onnx_light_cpu import register_kernels; register_kernels()"
           CIBW_REPAIR_WHEEL_COMMAND_MACOS: >-

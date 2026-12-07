@@ -32,9 +32,43 @@ pip install onnx-light-cpu
 
 To build the current development version, use the source instructions below.
 
-The Python package pins `onnx-light==0.2.11` in `pyproject.toml`. GitHub release
+The Python package pins `onnx-light==0.2.12` in `pyproject.toml`. GitHub release
 wheel downloads use the same pin. Development source builds can still use
 onnx-light **main**.
+
+### Repair the GitHub 0.2.12 release
+
+Dispatch **Build Release Wheels** and **Build C++ Release** from the branch
+containing the 0.2.12 dependency pin and the macOS `lipo` fix. Leave `tag` blank
+in both workflows and `macos_only` unchecked in the wheel workflow. This builds
+the corrected source instead of the original tag and stages the results as run
+artifacts without changing the release.
+
+After both runs succeed, set `WHEEL_RUN_ID` and `CPP_RUN_ID` to their IDs and run
+the following in an empty directory. Replace the wheels on all platforms, but
+add only the missing macOS C++ archive. The SDK workflow verifies both
+architecture slices and builds and runs a standalone consumer against the
+extracted SDKs before uploading the artifact.
+
+```bash
+set -e
+repo=xadupre/onnx-light-cpu
+archive=onnx-light-cpu-cpp-macos-universal2.tar.gz
+gh run download "$WHEEL_RUN_ID" -R "$repo" --pattern 'wheels-*'
+gh run download "$CPP_RUN_ID" -R "$repo" --name cpp-macos-universal2 --dir sdk
+wheels=(wheels-*/onnx_light_cpu-0.2.12-*.whl)
+test "${#wheels[@]}" -eq 15  # Three Python versions across five platform builds.
+test -f "sdk/$archive"
+gh release upload 0.2.12 -R "$repo" "${wheels[@]}" --clobber
+gh release upload 0.2.12 -R "$repo" "sdk/$archive"
+digest=$(gh release view 0.2.12 -R "$repo" --json assets \
+  --jq ".assets[] | select(.name == \"$archive\") | .digest")
+test "$digest" = "sha256:$(shasum -a 256 "sdk/$archive" | cut -d ' ' -f 1)"
+```
+
+After publishing, verify a normal install of both 0.2.12 wheels with `pip check`
+and `unittests/python/wheel_registration_smoke.py` in a clean environment on
+Linux, Windows, and macOS.
 
 ### Recover missing macOS release wheels
 
