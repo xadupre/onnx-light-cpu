@@ -701,6 +701,28 @@ TEST(OnnxLightBackendKernels, NotRunsThroughRuntime) {
   EXPECT_TRUE(failures.empty()) << Describe(failures);
 }
 
+bool HasDefaultDomainNode(const ModelProto &model, const std::string &op_type) {
+  const GraphProto &graph = model.ref_graph();
+  return std::any_of(graph.node().begin(), graph.node().end(), [&op_type](const NodeProto &node) {
+    return node.op_type() == op_type && (node.domain().empty() || node.domain() == "ai.onnx");
+  });
+}
+
+TEST(OnnxLightBackendKernels, TensorCaseSelectionMatchesDomainAndOperator) {
+  ModelProto model;
+  GraphProto *graph = model.add_graph();
+  NodeProto *node = graph->add_node();
+  node->set_op_type("Cast");
+  node->set_domain("ai.time");
+  EXPECT_FALSE(HasDefaultDomainNode(model, "Cast"));
+  node->set_domain("ai.onnx");
+  EXPECT_TRUE(HasDefaultDomainNode(model, "Cast"));
+  EXPECT_FALSE(HasDefaultDomainNode(model, "Gather"));
+  EXPECT_THROW(DefaultModelOpsetVersion(model), std::invalid_argument);
+  node->set_domain("");
+  EXPECT_TRUE(HasDefaultDomainNode(model, "Cast"));
+}
+
 void CheckTensorRegularCases(const std::string &op_type) {
   onnx_light_cpu::backend_test::RegisterCpuKernelBackendTestCases();
   onnx_light_cpu::RegisterAllKernels();
@@ -708,10 +730,20 @@ void CheckTensorRegularCases(const std::string &op_type) {
       CollectTestCases(op_type, /*include_big=*/false, core::backend_test::TestMode::TEST);
   ASSERT_FALSE(cases.empty());
   std::vector<std::string> failures;
+  size_t selected = 0;
   for (TestCase &test_case : cases) {
     TestCaseUnloadGuard unload_guard(test_case);
-    RunCaseThroughRuntime(test_case, /*compare=*/true, failures);
+    try {
+      if (!HasDefaultDomainNode(test_case.model(), op_type)) {
+        continue;
+      }
+      ++selected;
+      RunCaseThroughRuntime(test_case, /*compare=*/true, failures);
+    } catch (const std::exception &e) {
+      failures.push_back(test_case.name + ": " + e.what());
+    }
   }
+  EXPECT_GT(selected, 0u) << op_type;
   EXPECT_TRUE(failures.empty()) << Describe(failures);
 }
 

@@ -129,7 +129,7 @@ jobs:
             # Link the smoke executable natively (like the runner's OpenSSL),
             # but check both architecture slices in the packaged libraries.
             for library in onnx-light-cpu-cpp/lib/*.a; do
-              lipo -verify_arch arm64 x86_64 "$library"
+              lipo "$library" -verify_arch arm64 x86_64
             done
           fi
           cmake -S standalone_inference -B build \
