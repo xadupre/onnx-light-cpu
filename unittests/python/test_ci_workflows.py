@@ -22,6 +22,9 @@ _PIXI_WORKFLOW = (_ROOT / ".github" / "workflows" / "cq_pixi.yml").read_text(enc
 _RELEASE_WORKFLOW = (_ROOT / ".github" / "workflows" / "build_release_wheel.yml").read_text(
     encoding="utf-8"
 )
+_CPP_RELEASE_WORKFLOW = (_ROOT / ".github" / "workflows" / "build_release_cpp.yml").read_text(
+    encoding="utf-8"
+)
 _CODECOV_CONFIG = (_ROOT / ".codecov.yml").read_text(encoding="utf-8")
 _CPP_COVERAGE_WORKFLOW = (_ROOT / ".github" / "workflows" / "cpp_coverage_weekly.yml").read_text(
     encoding="utf-8"
@@ -94,6 +97,10 @@ def test_standalone_source_build_allows_time_for_both_projects():
     assert "timeout-minutes: 60" in standalone_job
     assert "- name: Build and install onnx-light\n" in standalone_job
     assert "- name: Build and install onnx-light-cpu\n" in standalone_job
+
+
+def test_macos_cpp_release_verifies_both_slices_with_apple_lipo():
+    assert 'lipo "$library" -verify_arch arm64 x86_64\n' in _CPP_RELEASE_WORKFLOW
 
 
 def test_arm_sve_emulation_allows_time_for_all_vector_lengths():
