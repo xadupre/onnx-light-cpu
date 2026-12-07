@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Improvements
 
 - Bumped the project version to 0.2.12 ([#1192](https://github.com/xadupre/onnx-light-cpu/issues/1192)).
+- Pin the 0.2.12 wheels to `onnx-light==0.2.12` and document recovery of the missing macOS universal2 C++ SDK ([#1200](https://github.com/xadupre/onnx-light-cpu/issues/1200)).
 
 ## [0.2.11] – 2026-12-05
 

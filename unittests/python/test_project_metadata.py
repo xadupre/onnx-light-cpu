@@ -36,7 +36,7 @@ def test_project_version_consistency():
 
 def test_onnx_light_version_pin():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "onnx-light==0.2.11" in metadata["project"]["dependencies"]
+    assert "onnx-light==0.2.12" in metadata["project"]["dependencies"]
 
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
     assert "minimum onnx-light dependency to 0.2.8" in changelog

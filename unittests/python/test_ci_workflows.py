@@ -299,9 +299,12 @@ def test_release_wheels_build_and_test_session_registration_before_upload():
         assert "-DONNX_LIGHT_CPU_RELEASE_WHEEL=ON" in body
         assert "-DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=OFF" in body
         smoke_test = "python {project}/unittests/python/wheel_registration_smoke.py"
+        test_command = (
+            f"CIBW_TEST_COMMAND: >-\n            python -m pip check &&\n            {smoke_test}"
+        )
         if job == "build_wheels_macos":
             assert (
-                f"CIBW_TEST_COMMAND: >-\n            {smoke_test} &&\n"
+                f"{test_command} &&\n"
                 '            python -c "from onnx_light_cpu import register_kernels; '
                 'register_kernels()"'
             ) in body
@@ -314,7 +317,7 @@ def test_release_wheels_build_and_test_session_registration_before_upload():
                 "            --require-archs x86_64,arm64 -w {dest_dir} {wheel}"
             ) in body
         else:
-            assert f"CIBW_TEST_COMMAND: {smoke_test}" in body
+            assert f"{test_command}\n" in body
             assert "CIBW_REPAIR_WHEEL_COMMAND_MACOS" not in body
         assert body.index("CIBW_TEST_COMMAND:") < body.index("Attach wheels to GitHub Release")
 
