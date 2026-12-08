@@ -90,9 +90,10 @@ void Reduce(uint8_t *output, const uint8_t *updates, std::size_t count) {
     }
   } else {
     for (std::size_t i = 0; i < count; ++i) {
+      const auto byte_offset = i * sizeof(T);
       const T value =
-          ApplyReduction<Op>(Load<T>(output + i * sizeof(T)), Load<T>(updates + i * sizeof(T)));
-      std::memcpy(output + i * sizeof(T), &value, sizeof(T));
+          ApplyReduction<Op>(Load<T>(output + byte_offset), Load<T>(updates + byte_offset));
+      std::memcpy(output + byte_offset, &value, sizeof(T));
     }
   }
 }
@@ -110,9 +111,10 @@ void ReduceHalf(uint8_t *output, const uint8_t *updates, std::size_t count) {
     }
   } else {
     for (std::size_t i = 0; i < count; ++i) {
-      const uint16_t value = reduce(Load<uint16_t>(output + i * sizeof(uint16_t)),
-                                    Load<uint16_t>(updates + i * sizeof(uint16_t)));
-      std::memcpy(output + i * sizeof(uint16_t), &value, sizeof(uint16_t));
+      const auto byte_offset = i * sizeof(uint16_t);
+      const uint16_t value =
+          reduce(Load<uint16_t>(output + byte_offset), Load<uint16_t>(updates + byte_offset));
+      std::memcpy(output + byte_offset, &value, sizeof(uint16_t));
     }
   }
 }
