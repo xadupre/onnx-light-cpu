@@ -328,15 +328,16 @@ TEST(ScatterND, ParallelUpdatesAndSlicesPreserveDuplicateOrderWithoutRaces) {
         std::vector<float> sensitive_updates(updates.size()), serial(data.size());
         for (int64_t t = 0; t < tuples; ++t) {
           const int64_t pass = t / rows;
-          const float value = reduction == R::Add
-                                  ? (pass == 0 ? -1e20f : pass == 1 ? 1.0f : 3.0f)
-                                  : (pass == 0 ? 1e20f : 1e-20f);
+          const float value = reduction == R::Add ? (pass == 0   ? -1e20f
+                                                     : pass == 1 ? 1.0f
+                                                                 : 3.0f)
+                                                  : (pass == 0 ? 1e20f : 1e-20f);
           std::fill_n(sensitive_updates.data() + t * width, width, value);
         }
         {
           const ml_cpu_compute::ExecutionExecutorScope serial_scope(nullptr);
-          ScatterND(sensitive_data.data(), indices.data(), sensitive_updates.data(),
-                    serial.data(), DataType::FLOAT, shape, 1, tuples, reduction);
+          ScatterND(sensitive_data.data(), indices.data(), sensitive_updates.data(), serial.data(),
+                    DataType::FLOAT, shape, 1, tuples, reduction);
         }
         executor.dispatches = 0;
         ScatterND(sensitive_data.data(), indices.data(), sensitive_updates.data(), output.data(),
