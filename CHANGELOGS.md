@@ -6,26 +6,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.13 ([#1198](https://github.com/xadupre/onnx-light-cpu/issues/1198)).
+- Updated the Python dependency pin to `onnx-light==0.2.13`.
 
 ## [0.2.12] – 2026-12-07
 
-### Improvements
-
-- Bumped the project version to 0.2.12 ([#1192](https://github.com/xadupre/onnx-light-cpu/issues/1192)).
-- Pin the 0.2.12 wheels to `onnx-light==0.2.12` and document recovery of the missing macOS universal2 C++ SDK ([#1200](https://github.com/xadupre/onnx-light-cpu/issues/1200)).
-
 ## [0.2.11] – 2026-12-05
-
-### Improvements
-
-- Bumped the project version to 0.2.11 and pinned the Python dependency to `onnx-light==0.2.11` ([#1190](https://github.com/xadupre/onnx-light-cpu/issues/1190)).
 
 ## [0.2.9] – Unreleased
 
 ### Improvements
 
-- Bumped the project version to 0.2.9 ([#1158](https://github.com/xadupre/onnx-light-cpu/issues/1158)).
 - `MatMulNBits` implements FLOAT16 accumulation for `accuracy_level=2` and BFLOAT16 operands with FLOAT32 accumulation for `accuracy_level=3` ([#1164](https://github.com/xadupre/onnx-light-cpu/pull/1164)).
 - `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16 into shared session panels; small-M and transposed-weight products avoid per-call packing. AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172)).
 - Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
@@ -52,7 +42,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.8 ([#1139](https://github.com/xadupre/onnx-light-cpu/issues/1139)).
 - Added opt-in C++ weight and bias quantization preparation for CPU graphs before QDQ fusion ([#1147](https://github.com/xadupre/onnx-light-cpu/pull/1147)).
 
 ### Fixes
@@ -70,7 +59,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.7 ([#1106](https://github.com/xadupre/onnx-light-cpu/issues/1106)).
 - Implemented `com.microsoft::Attention` with schema, shape inference and scratch-memory support, enabling native Whisper encoder and decoder generation ([#1125](https://github.com/xadupre/onnx-light-cpu/pull/1125)).
 - Registered `com.microsoft::Gelu` (exact erf form) for FLOAT, DOUBLE, FLOAT16 and BFLOAT16, unblocking Qwen3.5 vision graphs ([#1115](https://github.com/xadupre/onnx-light-cpu/pull/1115)).
 - Aligned CPU `Gemm` with the opset-29 contract: vector and batched A inputs, transposition of the final two axes, broadcast bias validated even when `beta=0`, zero-depth products, and empty batches handled without matrix-size overflow; earlier opsets keep the rank-2 restriction ([#1136](https://github.com/xadupre/onnx-light-cpu/pull/1136), [#1131](https://github.com/xadupre/onnx-light-cpu/pull/1131)).
@@ -97,7 +85,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.6 ([#1090](https://github.com/xadupre/onnx-light-cpu/issues/1090)).
 - Fused AVX2/FMA online `Attention` max subtraction, masked exponential, and reduction into one pass, preserving mask and nonfinite-input behavior without additional scratch memory; scalar and AVX-512 dispatch remain unchanged ([#1096](https://github.com/xadupre/onnx-light-cpu/pull/1096)).
 - Kept wide AVX-512 FP32 GEMM accumulators in registers by splitting MR12 products into tiles of at most 32 columns, reducing register spills and improving measured Intel AVX-512 `Attention` latency ([#1097](https://github.com/xadupre/onnx-light-cpu/pull/1097)).
 
@@ -115,7 +102,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.5 ([#1083](https://github.com/xadupre/onnx-light-cpu/issues/1083)).
 - Migrated all 14 peak-memory callbacks to onnx-light 0.2.5's node-aware `PeakMemoryEstimate` interface, preserving concrete scratch bounds and distinguishing exact zero workspace from unresolved symbolic estimates ([#1087](https://github.com/xadupre/onnx-light-cpu/pull/1087)).
 - Added mandatory onnx-light 0.2.5 GitHub wheel dependencies selected by Python 3.12–3.14, operating system, and architecture. These direct URLs prevent PyPI publication and require the matching upstream wheel to be available, with no older-version fallback ([#1087](https://github.com/xadupre/onnx-light-cpu/pull/1087)).
 - Connected immutable FLOAT `MatMul` LM-head weights to runtime-owned, shared panel preparation on AVX2 and AVX-512, avoiding repeated packing for eligible prefill projections. Preparation adds persistent memory and startup cost; decode and unsupported inputs retain generic execution, and FLOAT16/BFLOAT16 paths are unchanged ([#1078](https://github.com/xadupre/onnx-light-cpu/pull/1078)).
