@@ -323,6 +323,29 @@ TEST(ScatterND, ParallelUpdatesAndSlicesPreserveDuplicateOrderWithoutRaces) {
       for (auto value : output) {
         ASSERT_EQ(value, expected);
       }
+      if (width > 1 && (reduction == R::Add || reduction == R::Mul)) {
+        std::vector<float> sensitive_data(data.size(), 1e20f);
+        std::vector<float> sensitive_updates(updates.size()), serial(data.size());
+        for (int64_t t = 0; t < tuples; ++t) {
+          const int64_t pass = t / rows;
+          const float value = reduction == R::Add
+                                  ? (pass == 0 ? -1e20f : pass == 1 ? 1.0f : 3.0f)
+                                  : (pass == 0 ? 1e20f : 1e-20f);
+          std::fill_n(sensitive_updates.data() + t * width, width, value);
+        }
+        {
+          const ml_cpu_compute::ExecutionExecutorScope serial_scope(nullptr);
+          ScatterND(sensitive_data.data(), indices.data(), sensitive_updates.data(),
+                    serial.data(), DataType::FLOAT, shape, 1, tuples, reduction);
+        }
+        executor.dispatches = 0;
+        ScatterND(sensitive_data.data(), indices.data(), sensitive_updates.data(), output.data(),
+                  DataType::FLOAT, shape, 1, tuples, reduction);
+        EXPECT_EQ(executor.dispatches, expected_dispatches);
+        EXPECT_GT(executor.blocks, 1);
+        EXPECT_EQ(std::memcmp(output.data(), serial.data(), output.size() * sizeof(float)), 0);
+        EXPECT_EQ(allocator.allocations, allocator.releases);
+      }
       {
         // Nested computation can allocate on its calling thread, but must not
         // submit work or borrow a worker allocator binding.
