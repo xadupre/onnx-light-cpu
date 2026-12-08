@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Improvements
 
 - Bumped the project version to 0.2.13 ([#1198](https://github.com/xadupre/onnx-light-cpu/issues/1198)).
+- Moved ScatterND to `ml_cpu_compute` with exact, parallel `add`, `mul`, `min` and `max` reductions ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
 
 ## [0.2.12] – 2026-12-07
 
