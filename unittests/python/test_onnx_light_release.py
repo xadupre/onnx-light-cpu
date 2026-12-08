@@ -223,11 +223,13 @@ def test_source_workflows_use_onnx_light_main():
 def test_getting_started_uses_release_version():
     guide = (_ROOT / "docs" / "getting_started.rst").read_text(encoding="utf-8")
     assert "pinned onnx-light version declared in ``pyproject.toml``" in guide
+    assert f"``onnx-light=={ONNX_LIGHT_VERSION}``" in guide
 
 
 def test_current_documentation_uses_release_version():
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     assert "integration against **onnx-light main**" in readme
+    assert f"`onnx-light=={ONNX_LIGHT_VERSION}`" in readme
     cli_guide = (_ROOT / "docs" / "command_line.rst").read_text(encoding="utf-8")
     assert "``onnx-light main`` job" in cli_guide
 
