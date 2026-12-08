@@ -11,11 +11,9 @@
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_lib/common/safe_math.h"
 
-#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 namespace onnx_light_cpu {
 
@@ -45,38 +43,9 @@ void ValidateBuffer(const Tensor &tensor, std::size_t bytes) {
 
 struct ScatterPlan {
   std::size_t output_bytes;
-  std::size_t slice_bytes;
-  std::vector<std::size_t> offsets;
+  int64_t tuples;
+  int64_t indexed_rank;
 };
-
-template <typename Index>
-void PrepareOffsets(const Tensor &data, const Tensor &indices, int64_t tuples, int64_t k,
-                    ScatterPlan &plan) {
-  const Index *values = indices.As<Index>();
-  if (plan.slice_bytes != 0) {
-    plan.offsets.reserve(ONNX_LIGHT_NAMESPACE::safe_cast_to_size(tuples, Invalid));
-  }
-  for (int64_t t = 0; t < tuples; ++t) {
-    std::size_t offset = 0;
-    for (int64_t j = 0; j < k; ++j) {
-      int64_t index = values[t * k + j];
-      const int64_t dim = data.shape[j];
-      if (index < -dim || index >= dim) {
-        Invalid("index out of range.");
-      }
-      if (index < 0) {
-        index += dim;
-      }
-      // With nonempty slices, the checked data size bounds every prefix.
-      if (plan.slice_bytes != 0) {
-        offset = offset * static_cast<std::size_t>(dim) + static_cast<std::size_t>(index);
-      }
-    }
-    if (plan.slice_bytes != 0) {
-      plan.offsets.push_back(offset * plan.slice_bytes);
-    }
-  }
-}
 
 ScatterPlan PrepareScatterND(const Tensor &data, const Tensor &indices, const Tensor &updates) {
   if (data.shape.empty() || indices.shape.empty()) {
@@ -103,54 +72,29 @@ ScatterPlan PrepareScatterND(const Tensor &data, const Tensor &indices, const Te
   const int64_t index_count = indices.shape.product(0, indices.shape.size(), "ScatterND indices");
   const int64_t update_count = updates.shape.product(0, updates.shape.size(), "ScatterND updates");
   ScatterPlan plan{Bytes(data_count, width),
-                   Bytes(data.shape.product(k, data.shape.size(), "ScatterND slice"), width),
-                   {}};
+                   indices.shape.product(0, indices.shape.size() - 1, "ScatterND tuples"), k};
   ValidateBuffer(data, plan.output_bytes);
   ValidateBuffer(indices, Bytes(index_count, indices.element_size()));
   ValidateBuffer(updates, Bytes(update_count, width));
-  const int64_t tuples = indices.shape.product(0, indices.shape.size() - 1, "ScatterND tuples");
-  if (indices.data_type == DataType::INT32) {
-    PrepareOffsets<int32_t>(data, indices, tuples, k, plan);
-  } else {
-    PrepareOffsets<int64_t>(data, indices, tuples, k, plan);
-  }
   return plan;
 }
 
-bool Overlaps(const Tensor &input, const Tensor &output) {
-  if (input.size_bytes() == 0 || output.size_bytes() == 0) {
-    return false;
-  }
-  const auto source = reinterpret_cast<std::uintptr_t>(input.bytes());
-  const auto destination = reinterpret_cast<std::uintptr_t>(output.bytes());
-  return source <= destination ? destination - source < input.size_bytes()
-                               : source - destination < output.size_bytes();
-}
-
-void Copy(const Tensor &data, const Tensor &indices, const Tensor &updates, Tensor &output,
-          const ScatterPlan &plan) {
+void Compute(const Tensor &data, const Tensor &indices, const Tensor &updates, Tensor &output,
+             const ScatterPlan &plan, ml_cpu_compute::ScatterNDReduction reduction) {
   if (output.data_type != data.data_type || output.shape != data.shape) {
     Invalid("output dtype or shape mismatch.");
   }
   ValidateBuffer(output, plan.output_bytes);
-  if (Overlaps(data, output) || Overlaps(indices, output) || Overlaps(updates, output)) {
-    Invalid("output must not overlap data, indices or updates.");
-  }
-  if (plan.output_bytes == 0) {
-    return;
-  }
-  const auto *source = data.bytes();
-  auto *destination = output.mutable_bytes();
-  ml_cpu_compute::ExecuteRanges(
-      static_cast<int64_t>(plan.output_bytes),
-      ml_cpu_compute::ExecutionSchedule{262144, 65536, ml_cpu_compute::ExecutionThreadCount()},
-      int64_t{64}, [source, destination](int64_t begin, int64_t end) {
-        std::memcpy(destination + begin, source + begin, static_cast<std::size_t>(end - begin));
-      });
-  // Serial tuple order makes duplicate writes deterministic and race-free.
-  for (std::size_t t = 0; t < plan.offsets.size(); ++t) {
-    std::memcpy(destination + plan.offsets[t], updates.bytes() + t * plan.slice_bytes,
-                plan.slice_bytes);
+  const auto type = static_cast<ml_cpu_compute::DataType>(data.data_type);
+  const std::span<const int64_t> shape(data.shape.data(), data.shape.size());
+  if (indices.data_type == DataType::INT32) {
+    ml_cpu_compute::ScatterND(data.bytes(), indices.As<int32_t>(), updates.bytes(),
+                              output.mutable_bytes(), type, shape, plan.indexed_rank, plan.tuples,
+                              reduction);
+  } else {
+    ml_cpu_compute::ScatterND(data.bytes(), indices.As<int64_t>(), updates.bytes(),
+                              output.mutable_bytes(), type, shape, plan.indexed_rank, plan.tuples,
+                              reduction);
   }
 }
 
@@ -158,8 +102,18 @@ void Copy(const Tensor &data, const Tensor &indices, const Tensor &updates, Tens
 
 ScatterNDKernel::ScatterNDKernel(const rt_ns::KernelContext &ctx, const std::string &reduction)
     : KernelBase(ctx) {
-  if (reduction != "none") {
-    Invalid("only reduction='none' is supported.");
+  if (reduction == "none") {
+    reduction_ = ml_cpu_compute::ScatterNDReduction::None;
+  } else if (reduction == "add") {
+    reduction_ = ml_cpu_compute::ScatterNDReduction::Add;
+  } else if (reduction == "mul") {
+    reduction_ = ml_cpu_compute::ScatterNDReduction::Mul;
+  } else if (reduction == "min") {
+    reduction_ = ml_cpu_compute::ScatterNDReduction::Min;
+  } else if (reduction == "max") {
+    reduction_ = ml_cpu_compute::ScatterNDReduction::Max;
+  } else {
+    Invalid("unsupported reduction (expected none/add/mul/min/max).");
   }
 }
 
@@ -171,12 +125,12 @@ ScatterNDKernel::ScatterNDKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
 
 Tensor ScatterNDKernel::operator()(const Tensor &data, const Tensor &indices, const Tensor &updates,
                                    rt_ns::RuntimeContext *rt) const {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(rt);
   const ScatterPlan plan = PrepareScatterND(data, indices, updates);
   Tensor output =
       rt ? rt->MakeOutputTensor(0, data.data_type, data.shape, plan.output_bytes)
          : rt_ns::MakeOutputTensor(data.data_type, data.shape, plan.output_bytes, ctx_.allocator);
-  Copy(data, indices, updates, output, plan);
+  Compute(data, indices, updates, output, plan, reduction_);
   return output;
 }
 
@@ -184,11 +138,11 @@ void ScatterNDKernel::operator()(const Tensor &data, const Tensor &indices, cons
                                  Tensor &output) const {
   const RuntimeExecutionScope execution_scope;
   const ScatterPlan plan = PrepareScatterND(data, indices, updates);
-  Copy(data, indices, updates, output, plan);
+  Compute(data, indices, updates, output, plan, reduction_);
 }
 
 void ScatterNDKernel::Run(rt_ns::RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   rt.RecordKernelUsage(kName);
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 3);

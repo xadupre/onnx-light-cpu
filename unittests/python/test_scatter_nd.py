@@ -155,7 +155,7 @@ class TestScatterND(ExtTestCase):
 
     def test_backend_fixtures_and_onnx_runtime(self):
         cases = collect_test_cases_by_name("^test_cpu_scatternd_", mode=BackendTestMode.TEST)
-        self.assertEqual(len(cases), 63)
+        self.assertEqual(len(cases), 87)
         for case in cases:
             with self.subTest(case=case.name):
                 model = case.model
@@ -319,27 +319,27 @@ class TestScatterND(ExtTestCase):
                     )
                     self.assertIn(_KERNEL, used_kernel_names(session))
 
-    def test_explicit_none_and_unsupported_reductions(self):
+    def test_reductions_and_unknown_reduction(self):
         feeds = {
             "data": np.zeros((3, 2), dtype=np.float32),
             "indices": np.array([[1]], dtype=np.int64),
             "updates": np.ones((1, 2), dtype=np.float32),
         }
-        model = _model([3, 2], [1, 1], [1, 2], reduction="none")
-        session = _session(model)
-        self.assertEqualArray(
-            session.run(None, feeds)[0], _ort_session(model).run(None, feeds)[0]
-        )
-        self.assertIn(_KERNEL, used_kernel_names(session))
-        for reduction in ("add", "mul", "min", "max", "unknown"):
+        for reduction in ("none", "add", "mul", "min", "max"):
             with self.subTest(reduction=reduction):
                 model = _model([3, 2], [1, 1], [1, 2], reduction=reduction)
-                with self.assertRaisesRegex((ValueError, RuntimeError), "(?i)reduction"):
-                    _session(model).run(None, feeds)
+                session = _session(model)
+                self.assertEqualArray(
+                    session.run(None, feeds)[0], _ort_session(model).run(None, feeds)[0]
+                )
+                self.assertIn(_KERNEL, used_kernel_names(session))
+        model = _model([3, 2], [1, 1], [1, 2], reduction="unknown")
+        with self.assertRaisesRegex((ValueError, RuntimeError), "(?i)reduction"):
+            _session(model).run(None, feeds)
 
     def test_benchmarks_have_lazy_expected_outputs(self):
         cases = collect_test_cases_by_name("^test_cpu_scatternd_", mode=BackendTestMode.BENCHMARK)
-        self.assertEqual(len(cases), 18)
+        self.assertEqual(len(cases), 42)
         for case in cases:
             self.assertFalse(case.has_expected_outputs)
             self.assertTrue(all(not data.outputs for data in case.data_sets))
