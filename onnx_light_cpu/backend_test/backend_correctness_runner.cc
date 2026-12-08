@@ -162,10 +162,14 @@ bool IsApplicable(const TestCase &test_case, const KernelRegistration &kernel,
   }
   if (kernel.domain == "ai.onnx" && kernel.op_type == "ScatterND") {
     for (const NodeProto &node : graph.node()) {
-      if (ONNX_LIGHT_NAMESPACE::NormaliseDomain(node.domain()) == kernel.domain &&
-          node.op_type() == kernel.op_type &&
-          rt_ns::GetAttributeStringOrDefault(node, "reduction", "none") != "none") {
-        reason = "ScatterND supports only reduction='none'";
+      if (ONNX_LIGHT_NAMESPACE::NormaliseDomain(node.domain()) != kernel.domain ||
+          node.op_type() != kernel.op_type) {
+        continue;
+      }
+      const std::string reduction = rt_ns::GetAttributeStringOrDefault(node, "reduction", "none");
+      if (reduction != "none" && reduction != "add" && reduction != "mul" && reduction != "min" &&
+          reduction != "max") {
+        reason = "ScatterND reduction is unsupported";
         return false;
       }
     }

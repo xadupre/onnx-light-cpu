@@ -93,8 +93,14 @@ def _case_is_applicable(case: Any, kernel: Any, tensor_proto: Any) -> tuple[bool
         for node in case.model.graph.node:
             if (node.domain or "ai.onnx") == kernel.domain and node.op_type == kernel.op_type:
                 for attribute in node.attribute:
-                    if attribute.name == "reduction" and attribute.s != b"none":
-                        return False, "ScatterND supports only reduction='none'"
+                    if attribute.name == "reduction" and attribute.s not in {
+                        b"none",
+                        b"add",
+                        b"mul",
+                        b"min",
+                        b"max",
+                    }:
+                        return False, "ScatterND reduction is unsupported"
     return True, ""
 
 
@@ -121,7 +127,7 @@ def run_backend_correctness_tests(
 ) -> BackendCorrectnessReport:
     """Runs all applicable ``TestMode.TEST`` backend cases for registered CPU kernels.
 
-    The report records unsupported cases (including non-replacement ScatterND reductions)
+    The report records unsupported cases (including unsupported ScatterND reductions)
     as skips and execution or comparison errors as failures. A kernel without an applicable
     correctness case is reported as a failure.
     """

@@ -724,7 +724,7 @@ class TestBackendCases(ExtTestCase):
             "test_cc_scatternd_max_with_element_indices",
             "test_cc_scatternd_min_with_element_indices",
         ):
-            self.assertEqual(scatter_skips[name], "ScatterND supports only reduction='none'")
+            self.assertNotIn(name, scatter_skips)
         self.assertFalse(any(name.startswith("test_cpu_scatternd_") for name in scatter_skips))
 
     def test_scatternd_corpus_eligibility_checks_reduction_attributes(self):
@@ -764,9 +764,9 @@ class TestBackendCases(ExtTestCase):
                         SimpleNamespace(model=model), kernel, TensorProto
                     )
                     expected = (
-                        (True, "")
-                        if reduction in (None, "none")
-                        else (False, "ScatterND supports only reduction='none'")
+                        (False, "ScatterND reduction is unsupported")
+                        if reduction == "unknown"
+                        else (True, "")
                     )
                     self.assertEqual(actual, expected)
 
