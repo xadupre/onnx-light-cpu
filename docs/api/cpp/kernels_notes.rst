@@ -82,11 +82,14 @@ scalars; ranked BOOL outputs match ONNX Runtime.
 ScatterND
 ^^^^^^^^^
 
-ScatterND implements replacement semantics from opset 11 onwards. The
-``reduction`` attribute (introduced in opset 16) must be absent or ``"none"``;
-``add``, ``mul``, ``min``, ``max``, and unknown reductions are explicitly
-rejected, including for empty updates. Payloads use the same fixed-width
-types as Gather, including FP32, FP16, and BF16, without numerical conversion.
+ScatterND implements replacement semantics from opset 11 onwards, ``add`` and
+``mul`` reductions from opset 16, and ``min`` and ``max`` from opset 18.
+Unknown reductions are explicitly rejected, including for empty updates.
+Replacement supports the same fixed-width payloads as Gather, including FP32,
+FP16, BF16, bool and float8, without numerical conversion. Numeric reductions
+support FP32, FP64, FP16, BF16 and signed/unsigned 8-, 16-, 32- and 64-bit
+integers; bool and float8 reductions are rejected. Half-precision results round
+after each update; integer addition and multiplication wrap at the dtype width.
 ``INT64`` indices follow ONNX; ``INT32`` indices are an onnx-light-cpu
 extension and must be cast to ``INT64`` for portable ONNX graphs.
 
@@ -102,8 +105,41 @@ destinations, because update order is unspecified. This implementation
 processes tuples in row-major order, with the last tuple winning (including
 equivalent positive and negative indices). Do not depend on this ordering
 when moving graphs between runtimes; duplicate parity tests use identical
-updates. The initial copy can use the runtime executor, but replacement
-writes are serial to avoid duplicate-index races.
+updates. Reduction updates also retain tuple order, including for NaNs and
+signed zeros in min/max (comparisons select the update on ties or unordered
+values).
+
+The ONNX adapter only handles tensor metadata, buffers and output allocation.
+Index normalization, bounds checks, output-overlap checks, copying and reductions
+live in the independent ``ml_cpu_compute/tensor/scatter_nd.h`` implementation.
+Scratch storage uses ``ExecutionBuffer`` and the runtime execution allocator,
+and is allocated before dispatch. Workers never throw: an invalid index found by
+a worker is reported after the dispatch, before the output is written.
+
+Waking parked workers costs about 100 microseconds per dispatch, more than a
+serial scatter of tens of thousands of tuples, and scattering is bound by
+memory. The executor is therefore used only for large workloads; smaller ones,
+and nested calls, keep serial tuple order. Every parallel path splits work by
+destination, so duplicate indices never race and every reduction, including
+floating-point ones, matches the serial result exactly:
+
+* Destinations narrower than 64 bytes, from 524288 tuples: one dispatch
+  validates contiguous chunks of tuples and counts them per contiguous,
+  cache-line-aligned destination region (one per worker). A second dispatch
+  copies each region of the input and orders tuple ids by region, preserving
+  tuple order; a third applies each region's tuples. When most tuples fall in
+  one region, the third step runs serially instead.
+* Slices narrower than 4096 elements, from 1048576 updated elements:
+  after serial validation, a single dispatch gives each worker a destination
+  region, whose input it copies before scanning all tuple offsets to apply those
+  landing in it.
+* Wider slices, from 2097152 updated elements: destinations are stably
+  partitioned without sorting and split into column chunks of 4096 elements;
+  distinct partitions and chunks are independent work units.
+
+Writes from several workers into the same cache line were measured to cost
+more than they gain, which ruled out letting workers write scattered
+destinations directly. The input copy alone is dispatched from 16 MiB.
 
 The embedding fixture combines ``Gather -> Equal -> NonZero -> Transpose
 -> ScatterND`` with dynamic ``[visual_tokens, 1]`` positions and

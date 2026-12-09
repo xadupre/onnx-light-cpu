@@ -43,12 +43,14 @@ void EqualBytes(const Tensor &actual, const Tensor &expected) {
 }
 
 void Compare(const Tensor &data, const Shape &index_shape, const std::vector<int64_t> &values,
-             const Tensor &updates) {
+             const Tensor &updates, const std::string &reduction = "none") {
   const auto ctx = MakeCtx();
-  const ScatterNDKernel kernel(ctx);
+  const ScatterNDKernel kernel(ctx, reduction);
   const BuiltinScatterND reference(ctx);
   const Tensor indices = Tensor::FromInt64("indices", index_shape, values);
-  const Tensor expected = reference(data, indices, updates, {});
+  BuiltinScatterND::Attributes attrs;
+  attrs.reduction = reduction;
+  const Tensor expected = reference(data, indices, updates, attrs);
   EqualBytes(kernel(data, indices, updates), expected);
   std::vector<int32_t> values32(values.begin(), values.end());
   const Tensor indices32 = Tensor::FromInt32("indices", index_shape, values32);
@@ -119,7 +121,7 @@ TEST(OnnxLightScatterNDKernel, RejectsRanksShapesTypesReductionsAndMalformedBuff
   const Tensor data = Payload(DataType::FLOAT, {3, 2});
   const Tensor indices = Tensor::FromInt64("indices", {1, 1}, {0});
   const Tensor updates = Payload(DataType::FLOAT, {1, 2});
-  for (const char *reduction : {"add", "mul", "min", "max", "", "invalid"}) {
+  for (const char *reduction : {"", "invalid"}) {
     EXPECT_THROW(ScatterNDKernel(ctx, reduction), std::invalid_argument);
     ONNX_LIGHT_NAMESPACE::NodeProto node;
     auto *attr = node.add_attribute();
@@ -156,6 +158,70 @@ TEST(OnnxLightScatterNDKernel, RejectsRanksShapesTypesReductionsAndMalformedBuff
     Tensor unsupported_updates = updates;
     unsupported_updates.data_type = type;
     EXPECT_THROW(kernel(unsupported, indices, unsupported_updates), std::invalid_argument);
+  }
+}
+
+TEST(OnnxLightScatterNDKernel, ReductionsMatchBuiltinWithScalarSlicesDuplicatesAndEmptyUpdates) {
+  using BuiltinCast = ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Cast;
+  const BuiltinCast cast(MakeCtx());
+  for (const auto type : {DataType::FLOAT, DataType::DOUBLE, DataType::INT8, DataType::UINT8,
+                          DataType::INT32, DataType::INT64}) {
+    for (const std::string reduction : {"add", "mul", "min", "max"}) {
+      SCOPED_TRACE(static_cast<int>(type));
+      SCOPED_TRACE(reduction);
+      const auto data = cast(Tensor::FromFloat("data", {3, 3}, {1, 2, 3, 4, 5, 6, 7, 8, 9}), type);
+      const auto updates =
+          cast(Tensor::FromFloat("updates", {4, 3}, {2, 3, 4, 1, 2, 3, 3, 2, 1, 2, 1, 2}), type);
+      Compare(data, {4, 1}, {1, -2, 0, 1}, updates, reduction);
+      Compare(data, {2}, {-1, -2}, cast(Tensor::FromFloat("updates", {}, {2}), type), reduction);
+      Compare(data, {0, 1}, {}, Payload(type, {0, 3}), reduction);
+      Compare(Payload(type, {3, 0}), {2, 1}, {0, -1}, Payload(type, {2, 0}), reduction);
+    }
+  }
+}
+
+TEST(OnnxLightScatterNDKernel, HalfReductionsRoundAfterEveryTuple) {
+  using BuiltinCast = ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Cast;
+  const auto ctx = MakeCtx();
+  const BuiltinCast cast(ctx);
+  const BuiltinScatterND reference(ctx);
+  const auto indices = Tensor::FromInt64("indices", {3, 1}, {1, -2, 1});
+  for (auto type : {DataType::FLOAT16, DataType::BFLOAT16}) {
+    for (const std::string reduction : {"add", "mul", "min", "max"}) {
+      const Tensor data = cast(Tensor::FromFloat("data", {3, 2}, {1, -2, 0.1f, 4, -5, 6}), type);
+      const Tensor updates =
+          cast(Tensor::FromFloat("updates", {3, 2}, {0.003f, 1.13f, 0.007f, -0.5f, 0.009f, 1.23f}),
+               type);
+      Tensor expected = data;
+      BuiltinScatterND::Attributes attrs;
+      attrs.reduction = reduction;
+      for (int64_t t = 0; t < 3; ++t) {
+        const Tensor update = Tensor::Borrow("update", type, {1, 2}, updates.bytes() + t * 4, 4);
+        expected =
+            cast(reference(cast(expected, DataType::FLOAT), Tensor::FromInt64("index", {1, 1}, {1}),
+                           cast(update, DataType::FLOAT), attrs),
+                 type);
+      }
+      EqualBytes(ScatterNDKernel(ctx, reduction)(data, indices, updates), expected);
+    }
+  }
+}
+
+TEST(OnnxLightScatterNDKernel, ReductionSpecialValuesAndChunkTailsMatchBuiltin) {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  for (const std::string reduction : {"add", "mul", "min", "max"}) {
+    Compare(Tensor::FromFloat("data", {2, 5}, {nan, 1, -0.0f, 0, inf, 1, nan, 0, -0.0f, -inf}),
+            {3, 1}, {0, 1, -2},
+            Tensor::FromFloat("updates", {3, 5},
+                              {2, nan, 0, -0.0f, -inf, nan, 3, -0.0f, 0, inf, 4, 5, -0.0f, 0, inf}),
+            reduction);
+    for (const int64_t width : {4095, 4096, 4097, 8193}) {
+      Compare(Tensor::FromFloat("data", {2, width}, std::vector<float>(2 * width, 2)), {3, 1},
+              {1, -1, 0},
+              Tensor::FromFloat("updates", {3, width}, std::vector<float>(3 * width, 3)),
+              reduction);
+    }
   }
 }
 
@@ -256,16 +322,17 @@ TEST(OnnxLightScatterNDKernel, CopySchedulingIsRuntimeOwnedAndNestedCallsStaySer
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
   Compare(Payload(DataType::FLOAT, {3, 2}), {1, 1}, {1}, Payload(DataType::FLOAT, {1, 2}, 11));
   EXPECT_EQ(executor.dispatches, 0);
-  Compare(Payload(DataType::FLOAT, {32, 6656}), {2, 1}, {1, -31},
-          Payload(DataType::FLOAT, {2, 6656}, 11));
+  // Copies are dispatched from 16 MiB.
+  Compare(Payload(DataType::FLOAT, {1024, 4096}), {2, 1}, {1, -31},
+          Payload(DataType::FLOAT, {2, 4096}, 11));
   EXPECT_GT(executor.dispatches, 0);
   EXPECT_GT(executor.blocks, 1);
   EXPECT_LE(executor.blocks, view.effective_threads);
   const int64_t calls = executor.dispatches;
   {
     ml_cpu_compute::detail::ExecutionRegionScope region;
-    Compare(Payload(DataType::FLOAT, {32, 6656}), {1, 1}, {1},
-            Payload(DataType::FLOAT, {1, 6656}, 11));
+    Compare(Payload(DataType::FLOAT, {1024, 4096}), {1, 1}, {1},
+            Payload(DataType::FLOAT, {1, 4096}, 11));
   }
   EXPECT_EQ(executor.dispatches, calls);
 }

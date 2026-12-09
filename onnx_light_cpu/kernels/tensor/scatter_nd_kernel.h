@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "ml_cpu_compute/tensor/scatter_nd.h"
 #include "onnx_core/runtime/kernels/kernel_context.h"
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
@@ -13,7 +14,7 @@
 namespace onnx_light_cpu {
 
 /// ScatterND replacement (opset 11+), with INT32 indices as an extension.
-/// Duplicate destinations are updated in tuple order (last tuple wins).
+/// Supports none/add/mul/min/max. Duplicates retain tuple order (last wins for none).
 class ScatterNDKernel : public ONNX_LIGHT_NAMESPACE::core::runtime::KernelBase {
 public:
   explicit ScatterNDKernel(const ONNX_LIGHT_NAMESPACE::core::runtime::KernelContext &ctx,
@@ -36,6 +37,9 @@ public:
                   const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &indices,
                   const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &updates,
                   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &output) const;
+
+private:
+  ml_cpu_compute::ScatterNDReduction reduction_;
 };
 
 void RegisterScatterNDKernel();

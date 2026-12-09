@@ -35,17 +35,19 @@ struct ScatterShape {
 };
 
 void RegisterScatterCase(std::vector<TestCase> &registry, const ScatterShape &shape,
-                         DataType data_type, DataType index_type, bool benchmark) {
-  const auto opset = rt_ns::DefaultOpset(13);
+                         DataType data_type, DataType index_type, bool benchmark,
+                         const std::string &reduction = "none") {
+  const auto opset = rt_ns::DefaultOpset(reduction == "none" ? 13 : 18);
   Shape updates_shape;
   updates_shape.insert(updates_shape.end(), shape.indices.begin(), shape.indices.end() - 1);
   updates_shape.insert(updates_shape.end(), shape.data.begin() + shape.indices.back(),
                        shape.data.end());
-  const std::string name = "test_cpu_scatternd_" + std::string(shape.name) +
+  const std::string name = "test_cpu_scatternd_" + (reduction == "none" ? "" : reduction + "_") +
+                           shape.name +
                            (index_type == DataType::INT32 ? "_indices32_" : "_indices64_") +
                            DataTypeSuffix(data_type) + (benchmark ? "_benchmark" : "");
-  const auto build = [shape, updates_shape, data_type, index_type,
-                      opset](bool expected) -> bt_ns::IoData {
+  const auto build = [shape, updates_shape, data_type, index_type, opset,
+                      reduction](bool expected) -> bt_ns::IoData {
     Tensor data = MakeBenchmarkTensor(data_type, shape.data, 719);
     Tensor updates = MakeBenchmarkTensor(data_type, updates_shape, 911);
     if (!shape.update_sources.empty()) {
@@ -84,12 +86,21 @@ void RegisterScatterCase(std::vector<TestCase> &registry, const ScatterShape &sh
     Tensor oracle_indices = Tensor::FromInt64("indices", shape.indices, shape.values);
     const rt_ns::KernelContext ctx{opset};
     const reference_ns::ScatterND scatter{ctx};
-    Tensor output = scatter(data, oracle_indices, updates, {});
+    reference_ns::ScatterND::Attributes attrs;
+    attrs.reduction = reduction;
+    Tensor output = scatter(data, oracle_indices, updates, attrs);
     return bt_ns::IoData{{std::move(data), std::move(indices), std::move(updates)},
                          {std::move(output)}};
   };
-  bt_ns::Expect(registry, MakeNode("ScatterND", {"data", "indices", "updates"}, {"output"}), name,
-                {opset}, {shape.data.product(), shape.indices.product(), updates_shape.product()},
+  auto node = MakeNode("ScatterND", {"data", "indices", "updates"}, {"output"});
+  if (reduction != "none") {
+    auto *attr = node.add_attribute();
+    attr->set_name("reduction");
+    attr->set_type(ONNX_LIGHT_NAMESPACE::AttributeProto::STRING);
+    attr->set_s(reduction);
+  }
+  bt_ns::Expect(registry, node, name, {opset},
+                {shape.data.product(), shape.indices.product(), updates_shape.product()},
                 {shape.data.product()}, build, "backend-test", bt_ns::TestCaseTag::NONE,
                 {bt_ns::TensorTypeSpec(data_type, shape.data)});
 }
@@ -199,6 +210,20 @@ void RegisterCpuScatterNDCases(std::vector<TestCase> &registry, TestMode mode) {
     }
     if (!benchmark) {
       RegisterEmbeddingCase(registry, data_type);
+    }
+  }
+  const std::vector<ScatterShape> reduction_shapes =
+      benchmark ? shapes
+                : std::vector<ScatterShape>{
+                      {"repeated_slices", {3, 5}, {4, 1}, {1, -2, 0, 1}},
+                      {"scalar_update", {2, 3}, {2}, {-1, -2}},
+                      {"empty_updates", {3, 4}, {0, 1}, {}},
+                  };
+  for (const std::string reduction : {"add", "mul", "min", "max"}) {
+    for (const auto index_type : {DataType::INT32, DataType::INT64}) {
+      for (const auto &shape : reduction_shapes) {
+        RegisterScatterCase(registry, shape, DataType::FLOAT, index_type, benchmark, reduction);
+      }
     }
   }
 }
