@@ -46,6 +46,13 @@ def test_onnx_light_version_pin():
     assert "[#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)" in changelog
 
 
+def test_changelog_omits_redundant_project_version_updates():
+    changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
+    redundant_update = r"\b(?:bump(?:ed)?|updated?) (?:the )?(?:project )?version to\b"
+    for line in changelog.splitlines():
+        assert not re.search(redundant_update, line, re.IGNORECASE), line
+
+
 def test_builds_use_cmake_four_or_newer():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert metadata["tool"]["scikit-build"]["cmake"]["version"] == ">=4"

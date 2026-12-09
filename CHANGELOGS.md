@@ -6,14 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Bumped the project version to 0.2.14 ([#1203](https://github.com/xadupre/onnx-light-cpu/issues/1203)).
 - Updated the Python dependency pin to `onnx-light==0.2.14`.
 
 ## [0.2.13] – Unreleased
 
 ### Improvements
 
-- Bumped the project version to 0.2.13 ([#1198](https://github.com/xadupre/onnx-light-cpu/issues/1198)).
 - Moved ScatterND to `ml_cpu_compute` with exact, parallel `add`, `mul`, `min` and `max` reductions ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
 - Updated the Python dependency pin to `onnx-light==0.2.13`.
 
@@ -124,7 +122,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Documentation & CI
 
-- Updated CI and release builds to onnx-light 0.2.4.1 and bumped the project version to 0.2.4 ([#1076](https://github.com/xadupre/onnx-light-cpu/issues/1076)).
+- Updated CI and release builds to onnx-light 0.2.4.1 ([#1076](https://github.com/xadupre/onnx-light-cpu/issues/1076)).
 
 ## [0.2.3] – Unreleased
 
