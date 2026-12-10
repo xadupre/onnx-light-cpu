@@ -1,4 +1,4 @@
-from tools.benchmark_gemm_parity import (
+from tools_ol_cpu.benchmark_gemm_parity import (
     MATMUL_PRIORITY_CASES,
     PARITY_DTYPES,
     PRIORITY_CASES,

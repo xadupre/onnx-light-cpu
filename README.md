@@ -150,16 +150,16 @@ The C++ standalone CI tests both default and AVX2-ceiling builds under
 AVX2/FMA). It checks the detected level and runs kernel tests on each
 feature-masked CPU, rather than merely limiting dispatch on a modern host.
 
-## Tiny-LLM CPU benchmark
+## Model CPU benchmark
 
-Compare ONNX Runtime and onnx-light-cpu on the original single-layer FP32
-`arnir0/tiny-llm` ONNX export (for example, exported with `mobius-onnx`).
+Compare ONNX Runtime and onnx-light-cpu on a local ONNX LLM export with
+past/present KV caches. Neither benchmark script downloads models.
 Keep any external weight files next to the model and install `onnxruntime`
 in addition to onnx-light-cpu:
 
 ```bash
-python -m tools.tiny_llm tiny-llm/model.onnx \
-    --prompt-length 256 --threads 1 2 4 8 --warmup 10 --repeat 50 -v
+python -m tools_ol_cpu.benchmark_model path/to/model.onnx \
+    --prompt-length 256 --threads 1 2 4 8 --warmup 10 --repeat 50
 ```
 
 Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
@@ -171,8 +171,9 @@ uses the key and value caches of every layer.
 
 Run this command from the source checkout. It reports median prefill and
 one-token decode latencies in milliseconds and the ORT/CPU speedup for
-each thread count. Omit `--threads` to benchmark only 4 threads. `-v`
-shows progress on stderr; `-vv` also shows phase details.
+each thread count. Omit `--threads` to benchmark only 4 threads. Progress is
+printed on stderr by default. `-v` adds session and conversion details,
+`-vv` shows each run, and `--quiet` keeps only the final report on stdout.
 Both runtimes use identical inputs, including the reference prefill KV cache
 for decode, prepared once with the first thread count. Logits and all cache
 outputs are checked against ONNX Runtime before timing. Use
@@ -184,14 +185,15 @@ order bias.
 
 ### Generation benchmark
 
-`tools/tiny_llm_generate.py` compares onnxruntime-genai with onnx-light's
-native `Generate` loop and onnx-light-cpu kernels on the same models and
-options. Install `onnxruntime-genai`; the script writes the `genai_config.json`
+`tools_ol_cpu/benchmark_model_generate.py` compares onnxruntime-genai with onnx-light's
+native `Generate` loop and onnx-light-cpu kernels. It uses the local model
+unchanged at its native precision, with no `--dtype` option.
+Install `onnxruntime-genai`; the script writes the `genai_config.json`
 next to links to the model files, and onnx-light keeps the KV caches in
 persistent bindings after its standard graph optimization:
 
 ```bash
-python -m tools.tiny_llm_generate tiny-llm/model.onnx \
+python -m tools_ol_cpu.benchmark_model_generate path/to/model.onnx \
     --prompt-length 256 --new-tokens 10 --threads 1 4 8 --warmup 2 --repeat 10 -v
 ```
 

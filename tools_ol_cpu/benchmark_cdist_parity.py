@@ -19,7 +19,7 @@ from typing import Any, Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.benchmark_bias_gelu_parity import (  # noqa: E402
+from tools_ol_cpu.benchmark_bias_gelu_parity import (  # noqa: E402
     _command_output,
     _ort_node_profile,
     _package_versions,

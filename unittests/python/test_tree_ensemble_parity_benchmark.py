@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from tools.benchmark_tree_ensemble_parity import (
+from tools_ol_cpu.benchmark_tree_ensemble_parity import (
     BENCHMARK_GRID_CASES,
     PRIORITY_CASES,
     TREE_ENSEMBLE_GRID_BATCHES,
@@ -83,7 +83,7 @@ def test_measure_one_bounds_warmup_and_measurement_separately():
 
     clock = iter((0, 1_100_000_000, 2_000_000_000, 3_100_000_000))
     with patch(
-        "tools.benchmark_tree_ensemble_parity.time.perf_counter_ns",
+        "tools_ol_cpu.benchmark_tree_ensemble_parity.time.perf_counter_ns",
         side_effect=clock,
     ):
         samples = measure_one(measured, repeat=5, warmup=1, max_duration=1.0)

@@ -181,7 +181,7 @@ To reproduce the timing loop after building the Python integration, select
 
 Use ``onnx_light_cpu._benchmark._prepare_feeds`` for separate native/NumPy
 feeds, the session policies above, and
-``tools.benchmark_binary_parity.measure_alternating((cpu_run, ort_run),
+``tools_ol_cpu.benchmark_binary_parity.measure_alternating((cpu_run, ort_run),
 repeat=1000, warmup=200, max_repeat_time=5)`` three times per case/thread pair.
 Run with ``taskset -c 0-3`` and keep kernel recording disabled during timing.
 Do not use that parity tool's case selector: it excludes swapped cases and
@@ -715,7 +715,7 @@ issue #998 timing procedure with this exact six-case selector::
 
 Use ``onnx_light_cpu._benchmark._prepare_feeds`` for separate native/NumPy
 feeds and
-``tools.benchmark_binary_parity.measure_alternating((cpu_run, ort_run), 1000, 200, 5)``
+``tools_ol_cpu.benchmark_binary_parity.measure_alternating((cpu_run, ort_run), 1000, 200, 5)``
 three times per thread limit. Keep the explicit no-spin policies and
 ``taskset -c 0-3``; do not compare the original processor's timings directly
 to this host.

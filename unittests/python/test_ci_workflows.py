@@ -274,12 +274,12 @@ def test_release_wheels_build_and_test_session_registration_before_upload():
         body = _RELEASE_WORKFLOW.split(f"  {job}:", 1)[1].split("  build_wheels_", 1)[0]
         assert 'CIBW_BUILD_FRONTEND: "pip; args: --no-build-isolation"' in body
         clone_release = (
-            "python {project}/tools/onnx_light_release.py clone {project}/../onnx-light"
+            "python {project}/tools_ol_cpu/onnx_light_release.py clone {project}/../onnx-light"
         )
         assert clone_release in body
-        install_release = "python {project}/tools/onnx_light_release.py install"
+        install_release = "python {project}/tools_ol_cpu/onnx_light_release.py install"
         generate_import_libraries = (
-            "python {project}/tools/onnx_light_release.py generate-import-libraries "
+            "python {project}/tools_ol_cpu/onnx_light_release.py generate-import-libraries "
             "{project}/../onnx-light/build"
         )
         if job == "build_wheels_windows":
@@ -339,7 +339,10 @@ def test_macos_release_can_be_recovered_without_rebuilding_other_platforms():
     assert "ref: ${{ inputs.tag || github.ref }}" in macos_job
     assert 'CIBW_BUILD: "cp312-* cp313-* cp314-*"' in macos_job
     assert "CIBW_ARCHS: universal2" in macos_job
-    assert "CIBW_BEFORE_TEST: python {project}/tools/onnx_light_release.py install" in macos_job
+    assert (
+        "CIBW_BEFORE_TEST: python {project}/tools_ol_cpu/onnx_light_release.py install"
+        in macos_job
+    )
     assert "if: github.ref_type == 'tag' || inputs.tag != ''" in macos_job
     assert "gh release upload" in macos_job
 
@@ -583,14 +586,14 @@ def test_native_kernel_tests_require_compatible_runtime_and_extension_in_standal
 def test_pull_requests_validate_the_pinned_onnx_light_release():
     release_job = _CORE_WORKFLOW.split("  onnx_light_release:\n", 1)[1]
     version = release_job.index(
-        "ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py version)"
+        "ONNX_LIGHT_RELEASE=$(python tools_ol_cpu/onnx_light_release.py version)"
     )
     clone = release_job.index(
-        'python tools/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" '
+        'python tools_ol_cpu/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" '
         '"${GITHUB_WORKSPACE}/../onnx-light"'
     )
     install = release_job.index(
-        'python tools/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"'
+        'python tools_ol_cpu/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"'
     )
     build = release_job.index(
         "python setup.py build_ext --inplace --cpp-tests --onnx-light-source"

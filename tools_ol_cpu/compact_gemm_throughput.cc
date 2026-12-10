@@ -45,7 +45,7 @@
 
 namespace {
 
-// Real multi-thread executor, mirroring ``tools/gemm_throughput.cc``'s
+// Real multi-thread executor, mirroring ``tools_ol_cpu/gemm_throughput.cc``'s
 // ``ThreadExecutor``, so ``--threads N`` exercises genuine ``ExecuteRanges``
 // scaling for the INT8/INT4 vnni kernels instead of only affecting the
 // FP16/BF16 half-plan tuning knobs through ``--participants``.

@@ -499,10 +499,10 @@ jobs:
         shell: bash
         run: |
           pip install "cmake>=4" nanobind scikit-build-core setuptools numpy pytest matplotlib ml_dtypes onnxruntime openpyxl pandas tqdm
-          ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py version)
+          ONNX_LIGHT_RELEASE=$(python tools_ol_cpu/onnx_light_release.py version)
           echo "onnx-light release: ${ONNX_LIGHT_RELEASE}"
-          python tools/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" "${GITHUB_WORKSPACE}/../onnx-light"
-          python tools/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"
+          python tools_ol_cpu/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" "${GITHUB_WORKSPACE}/../onnx-light"
+          python tools_ol_cpu/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"
           ONNX_LIGHT_RELEASE="${ONNX_LIGHT_RELEASE}" python - <<'PY'
           import os
           from importlib.metadata import version

@@ -143,7 +143,7 @@ explicit attention scratch, not internal GEMM panels.
 BF16 streaming reports ``Attention.conversion.element`` for its scalar codec
 and FP32 query-row cache rather than claiming conversion-free execution.
 
-``tools/benchmark_attention_parity.py`` retains these records alongside raw
+``tools_ol_cpu/benchmark_attention_parity.py`` retains these records alongside raw
 alternating CPU/ONNX Runtime samples. Recording is disabled during timing.
 ORT worker spinning is disabled so its idle workers do not compete with the
 CPU implementation between alternating samples.
@@ -238,7 +238,7 @@ Reproduce the focused registered-kernel campaign with:
 
 .. code-block:: bash
 
-   python tools/benchmark_attention_parity.py --threads 1 --cpus 0 \
+   python tools_ol_cpu/benchmark_attention_parity.py --threads 1 --cpus 0 \
      --case '^test_cpu_attention_opset23_rank[34]_mha_q128_kv128_hd64_(none|causal)_stateless_float16_benchmark$' \
      --repeat 100 --warmup 20 --max-repeat-time 0.25 \
      --output attention-parity.json
@@ -370,7 +370,7 @@ with the existing runner, and apply the same settings to each row:
 
 .. code-block:: bash
 
-   python tools/benchmark_attention_parity.py --large \
+   python tools_ol_cpu/benchmark_attention_parity.py --large \
      --threads 1 --cpus 0 --warmup 20 --repeat 100 --max-repeat-time 1 \
      --case '^test_cpu_attention_opset24_rank4_mha_q8_kv1024_hd64_causal_nonpad_float16_benchmark$' \
      --output attention-case.json
@@ -590,7 +590,7 @@ The historical measurements above used an explicit AVX2 ceiling instead.
    cmake --build build/temp --parallel 48 \
      --target test_attention_plan test_exp_log_kernel _cpuregister _cpukernels
    cmake --install build/temp --prefix "$PWD"
-   python tools/benchmark_attention_parity.py \
+   python tools_ol_cpu/benchmark_attention_parity.py \
      --threads 1 --cpus 2 --warmup 40 --repeat 400 --max-repeat-time 4 \
      --case '^test_cpu_attention_opset23_rank3_mha_q(128|129)_kv(128|257)_hd64_none_stateless_float32_benchmark$' \
      --case '^test_cpu_attention_opset23_rank4_mha_q(16|128|129)_kv(128|257)_hd(63|64|128|256)_none_stateless_float16_benchmark$' \
@@ -771,7 +771,7 @@ The retained path can be reproduced from a source-linked build with:
 
    CMAKE_ARGS='-DML_CPU_COMPUTE_MAX_SIMD_LEVEL=AVX2' \
      python setup.py build_ext --inplace --onnx-light-source --parallel 48
-   python tools/benchmark_attention_parity.py --large \
+   python tools_ol_cpu/benchmark_attention_parity.py --large \
      --threads 1 --cpus 0 --warmup 20 --repeat 100 --max-repeat-time 2 \
      --case '^test_cpu_attention_opset23_rank4_mha_(q128_kv128_hd(64|128|256)|q512_kv128_hd64|q128_kv8192_hd64)_none_stateless_float32_benchmark$' \
      --output attention-1028.json

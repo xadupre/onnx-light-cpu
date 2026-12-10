@@ -1,7 +1,7 @@
 import math
 from unittest import TestCase
 
-from tools.benchmark_bias_gelu_parity import (
+from tools_ol_cpu.benchmark_bias_gelu_parity import (
     CASES,
     _parse_cpu_list,
     measure_alternating,

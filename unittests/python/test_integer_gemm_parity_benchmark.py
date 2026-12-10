@@ -1,4 +1,4 @@
-from tools.benchmark_integer_gemm_parity import (
+from tools_ol_cpu.benchmark_integer_gemm_parity import (
     PRIORITY_CASES,
     IntegerGemmCase,
     parse_args,

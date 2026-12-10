@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare LLM prefill and one-token decode on two CPU runtimes.
+"""Compare LLM prefill and one-token decode on two CPU runtimes using a local model.
 
 FP32 exports can be converted to FLOAT16 or BFLOAT16 when requested. Native
 FP16 exports are used unchanged. Every run uses the prompt and all KV caches
@@ -32,7 +32,7 @@ TOKEN_INPUTS = ("input_ids", "position_ids", "attention_mask")
 
 def _progress(verbose, message, *, level=1):
     if verbose >= level:
-        print(f"[tiny_llm] {message}", file=sys.stderr, flush=True)
+        print(f"[benchmark_model] {message}", file=sys.stderr, flush=True)
 
 
 def _numpy_dtype(dtype):
@@ -61,13 +61,15 @@ def _model_path(model, directory, dtype, source_dtype="float32"):
     return model if dtype == source_dtype else directory / f"model-{dtype}.onnx"
 
 
-def _convert_model(model, destination, dtype):
+def _convert_model(model, destination, dtype, verbose=0):
     """Stores a copy of the FP32 model whose FLOAT tensors use ``dtype``."""
     from onnx_light.onnx import TensorProto, load, numpy_helper, save
 
     target = {"float16": TensorProto.FLOAT16, "bfloat16": TensorProto.BFLOAT16}[dtype]
+    _progress(verbose, "Conversion: loading model and external weights", level=2)
     converted = load(str(model), load_external_data=True)
     graph = converted.graph
+    _progress(verbose, f"Conversion: casting FLOAT tensors to {dtype}", level=2)
     for value in [*graph.input, *graph.output, *graph.value_info]:
         if value.type.HasField("tensor_type") and value.type.tensor_type.elem_type == 1:
             value.type.tensor_type.elem_type = target
@@ -83,6 +85,7 @@ def _convert_model(model, destination, dtype):
         for attribute in node.attribute:
             if attribute.HasField("t") and attribute.t.data_type == 1:
                 attribute.t.CopyFrom(cast(attribute.t))
+    _progress(verbose, f"Conversion: writing {destination.name} and external weights", level=2)
     save(
         converted,
         str(destination),
@@ -92,12 +95,13 @@ def _convert_model(model, destination, dtype):
     )
 
 
-def _session(backend, model, threads):
+def _session(backend, model, threads, verbose=0):
     if backend == "onnxruntime":
         import onnxruntime as ort
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
+        _progress(verbose, "ONNX Runtime: loading model and optimizing graph", level=2)
         return ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
     if backend != "onnx-light-cpu":
         raise ValueError(f"Unknown backend: {backend!r}")
@@ -123,7 +127,11 @@ def _session(backend, model, threads):
         options = optimization.ModelOptimizationOptions()
         options.patterns = patterns
         session_options["optimize"] = options
-    session = ReferenceEvaluator(load(str(model), load_external_data=True), **session_options)
+    _progress(verbose, "onnx-light: loading model and external weights", level=2)
+    loaded = load(str(model), load_external_data=True)
+    _progress(verbose, "onnx-light: creating session and applying configured patterns", level=2)
+    session = ReferenceEvaluator(loaded, **session_options)
+    _progress(verbose, "onnx-light: registering CPU kernels", level=2)
     register_kernels_for_session(session)
     return session
 
@@ -139,10 +147,14 @@ def _prepare_inputs(
 ):
     for dtype in dtypes:
         if dtype != source_dtype:
-            _progress(verbose, f"Converting model to {dtype}", level=2)
-            _convert_model(model, _model_path(model, directory, dtype, source_dtype), dtype)
-    _progress(verbose, "Reference: initializing ONNX Runtime session", level=2)
-    session = _session("onnxruntime", model, threads)
+            _progress(verbose, f"Converting model from {source_dtype} to {dtype}")
+            started = perf_counter()
+            destination = _model_path(model, directory, dtype, source_dtype)
+            _convert_model(model, destination, dtype, verbose)
+            elapsed = perf_counter() - started
+            _progress(verbose, f"Conversion to {dtype} complete in {elapsed:.2f} s")
+    _progress(verbose, "Reference: initializing ONNX Runtime session")
+    session = _session("onnxruntime", model, threads, verbose)
     inputs = {value.name: value for value in session.get_inputs()}
     output_metadata = {value.name: value for value in session.get_outputs()}
     if not set(TOKEN_INPUTS).issubset(inputs) or "logits" not in output_metadata:
@@ -191,7 +203,10 @@ def _prepare_inputs(
         "attention_mask": np.ones((1, prompt_length), dtype=np.int64),
         **{name: np.empty(shape, dtype=cache_dtype) for name, shape in cache_shapes.items()},
     }
-    _progress(verbose, "Reference: running prefill", level=2)
+    _progress(
+        verbose,
+        f"Reference: running prefill ({prompt_length} prompt tokens, {len(layers)} KV layers)",
+    )
     logits, *cache = expected = session.run(names, prefill)
     decode = {
         "input_ids": np.argmax(logits[:, -1:, :], axis=-1).astype(np.int64),
@@ -199,8 +214,9 @@ def _prepare_inputs(
         "attention_mask": np.ones((1, prompt_length + 1), dtype=np.int64),
         **dict(zip(cache_outputs, cache, strict=True)),
     }
-    _progress(verbose, "Reference: running decode", level=2)
+    _progress(verbose, "Reference: running decode (1 token, using prefill KV caches)")
     decode_expected = session.run(names, decode)
+    _progress(verbose, "Reference: saving inputs and expected outputs")
     for phase, feeds, outputs in (
         ("prefill", prefill, expected),
         ("decode", decode, decode_expected),
@@ -221,19 +237,25 @@ def _measure_backend(
     allow_mismatch=False,
     verbose=0,
 ):
+    run_label = f"{backend} {dtype}, {threads} threads"
+    started = perf_counter()
+    _progress(verbose, f"{run_label}: initializing session")
     try:
-        session = _session(backend, _model_path(model, directory, dtype, source_dtype), threads)
+        session = _session(
+            backend, _model_path(model, directory, dtype, source_dtype), threads, verbose
+        )
     except Exception as error:
         if backend != "onnxruntime" or dtype == source_dtype:
             raise
         # ONNX Runtime's CPU provider lacks some low-precision kernels, e.g. BFLOAT16 MatMul.
         return {"unsupported": str(error).splitlines()[0]}
+    _progress(verbose, f"{run_label}: session ready in {perf_counter() - started:.2f} s")
     rtol, atol = TOLERANCES[dtype]
     medians = {}
     mismatches = {}
     for phase in ("prefill", "decode"):
-        phase_label = f"{backend} {dtype}, {threads} threads, {phase}"
-        _progress(verbose, f"{phase_label}: preparing inputs and validating outputs", level=2)
+        phase_label = f"{run_label}, {phase}"
+        _progress(verbose, f"{phase_label}: loading inputs")
         with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
             feeds = {
                 name: value.astype(_numpy_dtype(dtype)) if value.dtype == np.float32 else value
@@ -252,6 +274,7 @@ def _measure_backend(
                 )
                 for name, value in feeds.items()
             }
+        _progress(verbose, f"{phase_label}: checking logits and KV caches against the reference")
         with np.load(directory / f"{phase}-expected.npz", allow_pickle=False) as expected:
             names = expected.files
             actual = session.run(names, feeds)
@@ -288,16 +311,28 @@ def _measure_backend(
                 }
         del actual
         if warmup:
-            _progress(verbose, f"{phase_label}: {warmup} warmup runs", level=2)
-        for _ in range(warmup):
+            _progress(verbose, f"{phase_label}: {warmup} warmup runs")
+        for index in range(warmup):
             session.run(names, feeds)
-        _progress(verbose, f"{phase_label}: {repeat} timed runs", level=2)
+            if verbose >= 3:
+                _progress(
+                    verbose, f"{phase_label}: warmup {index + 1}/{warmup} complete", level=3
+                )
+        _progress(verbose, f"{phase_label}: {repeat} timed runs")
         samples = []
-        for _ in range(repeat):
+        for index in range(repeat):
             started = perf_counter()
             session.run(names, feeds)
-            samples.append(perf_counter() - started)
+            elapsed = perf_counter() - started
+            samples.append(elapsed)
+            if verbose >= 3:
+                _progress(
+                    verbose,
+                    f"{phase_label}: run {index + 1}/{repeat} took {elapsed * 1000:.3f} ms",
+                    level=3,
+                )
         medians[phase] = float(np.median(samples)) * 1000
+        _progress(verbose, f"{phase_label}: median {medians[phase]:.3f} ms")
     if mismatches:
         medians["mismatches"] = mismatches
     return medians
@@ -306,7 +341,7 @@ def _measure_backend(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "model", type=Path, help="FP32 or FP16 ONNX LLM with past/present KV caches"
+        "model", type=Path, help="Local FP32 or FP16 ONNX LLM with past/present KV caches"
     )
     parser.add_argument("--prompt-length", type=int, default=256)
     parser.add_argument(
@@ -319,12 +354,21 @@ def main(argv=None):
     )
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=50)
-    parser.add_argument(
+    progress = parser.add_mutually_exclusive_group()
+    progress.add_argument(
         "-v",
         "--verbose",
         action="count",
-        default=0,
-        help="Show benchmark progress on stderr; repeat (-vv) for phase details",
+        default=1,
+        help="Add session and conversion details to stderr; -vv also shows each run",
+    )
+    progress.add_argument(
+        "-q",
+        "--quiet",
+        action="store_const",
+        const=0,
+        dest="verbose",
+        help="Hide benchmark progress on stderr (the final report is still printed)",
     )
     parser.add_argument(
         "--allow-mismatch",
@@ -346,17 +390,24 @@ def main(argv=None):
         parser.error("--warmup must be nonnegative")
 
     thread_counts = list(dict.fromkeys(args.threads))
+    thread_summary = ", ".join(map(str, thread_counts))
     model = args.model.resolve(strict=True)
     _progress(args.verbose, f"Reading model {model}")
     source_dtype = _source_dtype(model)
     dtypes = args.dtype or [source_dtype]
     if source_dtype == "float16" and any(dtype != source_dtype for dtype in dtypes):
         parser.error("A native FP16 model can only be benchmarked with --dtype float16.")
-    with TemporaryDirectory(prefix="onnx-light-cpu-tiny-llm-") as workdir:
+    _progress(
+        args.verbose,
+        f"Source: {source_dtype}; testing {', '.join(dtypes)} with {thread_summary} threads, "
+        f"{args.prompt_length} prompt tokens, {args.warmup} warmups and {args.repeat} timed runs",
+    )
+    with TemporaryDirectory(prefix="onnx-light-cpu-benchmark-model-") as workdir:
         directory = Path(workdir)
         # Preparation and each timed backend have separate processes and thread pools.
         reference_threads = thread_counts[0]
         _progress(args.verbose, f"Preparing ONNX Runtime reference ({reference_threads} threads)")
+        started = perf_counter()
         with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
             pool.submit(
                 _prepare_inputs,
@@ -368,20 +419,24 @@ def main(argv=None):
                 source_dtype,
                 args.verbose,
             ).result()
+        _progress(args.verbose, f"Reference ready in {perf_counter() - started:.2f} s")
         input_shapes = {}
         for phase in ("prefill", "decode"):
             with np.load(directory / f"{phase}-inputs.npz", allow_pickle=False) as archive:
                 input_shapes[phase] = {name: archive[name].shape for name in archive.files}
         timings = {}
+        total = len(thread_counts) * len(dtypes) * len(BACKENDS)
         for thread_index, threads in enumerate(thread_counts):
             backends = BACKENDS if thread_index % 2 == 0 else tuple(reversed(BACKENDS))
             for dtype in dtypes:
                 for backend in backends:
-                    _progress(args.verbose, f"Benchmarking {backend} {dtype} ({threads} threads)")
+                    label = f"{backend} {dtype} ({threads} threads)"
+                    _progress(args.verbose, f"[{len(timings) + 1}/{total}] Benchmarking {label}")
+                    started = perf_counter()
                     with ProcessPoolExecutor(
                         max_workers=1, mp_context=get_context("spawn")
                     ) as pool:
-                        timings[threads, dtype, backend] = pool.submit(
+                        result = pool.submit(
                             _measure_backend,
                             backend,
                             model,
@@ -394,7 +449,12 @@ def main(argv=None):
                             args.allow_mismatch,
                             args.verbose,
                         ).result()
-    thread_summary = ", ".join(map(str, thread_counts))
+                    timings[threads, dtype, backend] = result
+                    if "unsupported" in result:
+                        _progress(args.verbose, f"{label}: unsupported ({result['unsupported']})")
+                    else:
+                        elapsed = perf_counter() - started
+                        _progress(args.verbose, f"{label}: done in {elapsed:.2f} s")
     print(
         f"Batch 1, {args.prompt_length} prompt tokens, {thread_summary} threads, "
         f"{args.warmup} warmups, {args.repeat} runs; median latency."

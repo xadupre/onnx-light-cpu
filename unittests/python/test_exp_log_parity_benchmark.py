@@ -1,6 +1,6 @@
 import math
 
-from tools.benchmark_exp_log_parity import _parse_cpu_list, measure_alternating, summarize
+from tools_ol_cpu.benchmark_exp_log_parity import _parse_cpu_list, measure_alternating, summarize
 
 
 def test_cpu_list_parses_ranges_and_individual_processors():

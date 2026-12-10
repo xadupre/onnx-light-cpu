@@ -9,7 +9,7 @@ import unittest
 
 from onnx_light.ext_test_case import ExtTestCase
 
-from tools.benchmark_matmul_nbits_parity import (
+from tools_ol_cpu.benchmark_matmul_nbits_parity import (
     BLOCK_SIZE,
     DTYPES,
     QWEN_INT8_PROJECTIONS,

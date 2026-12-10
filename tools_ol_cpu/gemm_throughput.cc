@@ -9,7 +9,7 @@
 // "isolated C++ driver" question of the Gemm/MatMul roadmap benchmark contract:
 // how many GFLOP/s each priority shape sustains on the current machine,
 // separately from the operator dispatch and reference-evaluator overhead that
-// the Python parity runner (tools/benchmark_gemm_parity.py) also includes.
+// the Python parity runner (tools_ol_cpu/benchmark_gemm_parity.py) also includes.
 //
 // It is intentionally not a correctness gate and is not run by ctest. Build it
 // with ``-DONNX_LIGHT_CPU_BUILD_BENCHMARKS=ON`` and run the resulting
@@ -164,7 +164,7 @@ struct GemmCase {
   bool constant_b = false;
 };
 
-// Mirrors the priority shapes covered by tools/benchmark_gemm_parity.py, with a
+// Mirrors the priority shapes covered by tools_ol_cpu/benchmark_gemm_parity.py, with a
 // few extra square sizes so the large-matrix sustain from 512 to 2048 is
 // visible at a glance.
 constexpr GemmCase kCases[] = {

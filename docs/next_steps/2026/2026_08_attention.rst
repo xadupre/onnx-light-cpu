@@ -187,7 +187,7 @@ The equal-thread corpus is run on a pinned dedicated machine with:
 
 .. code-block:: bash
 
-   python tools/benchmark_attention_parity.py --cpus 0-15 \
+   python tools_ol_cpu/benchmark_attention_parity.py --cpus 0-15 \
        --output attention_parity_results.json --enforce
 
 The default excludes the memory-intensive KV-length 8192 cases; add ``--large``

@@ -542,7 +542,7 @@ claims because ONNX Runtime has no equivalent version-5 CPU kernel.
 Final parity gate
 -----------------
 
-``tools/benchmark_tree_ensemble_parity.py`` is the reproducible final-gate
+``tools_ol_cpu/benchmark_tree_ensemble_parity.py`` is the reproducible final-gate
 driver. Its priority corpus covers regression and classification score
 kernels, float32 and float64, scalar and batched execution, shallow and deep
 trees, small and large forests, homogeneous and mixed branches, membership,
@@ -551,10 +551,10 @@ without adding ``ArgMax``, ``LabelEncoder``, or ``Gather`` to the measured
 graph. Run it on each dedicated machine with pinned affinity for the
 single-thread and physical-core policies::
 
-    python tools/benchmark_tree_ensemble_parity.py \
+    python tools_ol_cpu/benchmark_tree_ensemble_parity.py \
         --threads 1 --cpus 2 --baseline trees_pr07_threads1.json \
         --output trees_pr08_threads1.json --enforce
-    python tools/benchmark_tree_ensemble_parity.py \
+    python tools_ol_cpu/benchmark_tree_ensemble_parity.py \
         --threads 16 --cpus 2-17 --baseline trees_pr07_physical.json \
         --output trees_pr08_physical.json --enforce
 

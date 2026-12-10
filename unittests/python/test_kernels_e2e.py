@@ -636,7 +636,7 @@ class TestBackendCases(ExtTestCase):
         register_kernels()
 
     def test_bias_gelu_benchmark_matches_onnx_runtime(self):
-        from tools.benchmark_bias_gelu_parity import parse_args, run
+        from tools_ol_cpu.benchmark_bias_gelu_parity import parse_args, run
 
         args = parse_args(
             [

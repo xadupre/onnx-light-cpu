@@ -764,7 +764,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(ONNX_LIGHT_CPU_BUILD_BENCHMARKS)
   file(GLOB _throughput_sources CONFIGURE_DEPENDS
-      "${CMAKE_CURRENT_SOURCE_DIR}/tools/*_throughput.cc")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tools_ol_cpu/*_throughput.cc")
   foreach(_source IN LISTS _throughput_sources)
     get_filename_component(_target "${_source}" NAME_WE)
     if(_target STREQUAL "batch_normalization_throughput" AND NOT ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)

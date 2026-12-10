@@ -118,7 +118,7 @@ For example (the CLI dtype filter selects the boolean output):
        --dtypes bool -r 1000 -w 200 -t 5 --onnxruntime -o greaterorequal.xlsx
 
 An additional comparison used ``measure_alternating`` from
-``tools/benchmark_binary_parity.py`` with those same warm-up/repetition limits,
+``tools_ol_cpu/benchmark_binary_parity.py`` with those same warm-up/repetition limits,
 sessions and feeds. Both sessions were created before timing, and backend
 order reversed every iteration. Baseline dispatch was restored for the before
 measurement, then the AVX2 registration was re-enabled for the after
@@ -217,7 +217,7 @@ the existing runner (repeat with an AVX2-ceiling build on AVX-512 hosts):
 
 .. code-block:: bash
 
-   PYTHONPATH="$PWD" python tools/benchmark_binary_parity.py --no-calibrate \
+   PYTHONPATH="$PWD" python tools_ol_cpu/benchmark_binary_parity.py --no-calibrate \
        --case '^test_cpu_(pow|div|mod|greater|greaterorequal|less|lessorequal)_v[0-9]+_.*_(u?int16|u?int32|u?int64)x' \
        --threads 1 --threads physical --cpus 0-3 \
        -r 100 -w 30 --output integer-binary-parity.json
@@ -244,7 +244,7 @@ The longer four-size campaign was stopped without publishing partial results.
 
 .. code-block:: bash
 
-   PYTHONPATH="$PWD" python tools/benchmark_binary_parity.py --no-calibrate \
+   PYTHONPATH="$PWD" python tools_ol_cpu/benchmark_binary_parity.py --no-calibrate \
        --case '^test_cpu_(pow|div|mod)_v[0-9]+_.*_int(16|32|64)x.*_n(65536|1048576)_benchmark$' \
        --case '^test_cpu_(greater|greaterorequal|less|lessorequal)_v[0-9]+_.*_(int64|uint64)x.*_n(65536|1048576)_benchmark$' \
        --threads 1 --threads physical --cpus 0-3 \

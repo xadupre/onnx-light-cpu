@@ -78,7 +78,7 @@ Environment:
 The tables use three passes per case, each with 100 warm-ups and 1,000 measured
 calls per backend (three-second cap, not reached). Values are medians of the
 three pass medians. The existing
-``tools.benchmark_bias_gelu_parity.measure_alternating`` timing helper alternates
+``tools_ol_cpu.benchmark_bias_gelu_parity.measure_alternating`` timing helper alternates
 backend order on every iteration, disables Python GC during measurement and
 times complete evaluator/session calls, including output materialization.
 The CPU evaluator receives the backend tensors directly; ORT receives NumPy
