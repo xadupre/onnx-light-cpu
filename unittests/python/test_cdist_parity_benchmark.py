@@ -1,7 +1,7 @@
 import math
 from unittest import TestCase
 
-from tools.benchmark_cdist_parity import (
+from tools_ol_cpu.benchmark_cdist_parity import (
     CASES,
     DTYPES,
     METRICS,

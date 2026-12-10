@@ -23,7 +23,7 @@ dispatch/heuristics or compact/Attention code.
 Baseline methodology and its sandbox limitation
 ------------------------------------------------
 
-``tools/benchmark_gemm_parity.py`` is the canonical parity gate, but it
+``tools_ol_cpu/benchmark_gemm_parity.py`` is the canonical parity gate, but it
 imports ``onnx_light`` (the sibling ``onnx-light`` checkout) to build the
 reference graphs and run the ``ReferenceEvaluator``/kernel-usage instrumentation.
 That checkout is not available in this sandbox, so the canonical gate could
@@ -34,7 +34,7 @@ independent, narrower substitutes on an AVX2+AVX-512-capable 4-core host:
   (``-DONNX_LIGHT_CPU_MAX_SIMD_LEVEL=AVX2 -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=OFF``)
   linked into a standalone timing harness that calls ``GemmFloat32``/
   ``GemmFloat64`` directly (no onnx-light dependency), covering the priority
-  shape corpus from ``tools/benchmark_gemm_parity.py`` at one thread and with
+  shape corpus from ``tools_ol_cpu/benchmark_gemm_parity.py`` at one thread and with
   a naive per-call thread-spawning executor standing in for the "available
   physical-core policy".
 * A plain ``onnx`` + ``onnxruntime`` (pip) Python script building single-node
@@ -158,7 +158,7 @@ bottlenecks demonstrated by the baseline." ``test_gemm_kernel`` and
 
 Remaining work requires the dedicated-machine setup used by prior roadmap
 items (see :doc:`the Gemm/MatMul roadmap <2026_08_gemm_matmul>`): an
-``onnx-light`` checkout to run ``tools/benchmark_gemm_parity.py`` directly,
+``onnx-light`` checkout to run ``tools_ol_cpu/benchmark_gemm_parity.py`` directly,
 and either a genuinely AVX2-only host or an ONNX Runtime build with AVX-512
 compiled out, so the reported ratios reflect an AVX2-vs-AVX2 comparison
 instead of AVX2-vs-AVX-512.

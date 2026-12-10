@@ -1,4 +1,8 @@
+import contextlib
 import importlib.util
+import io
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,19 +10,76 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
 
-from tools.tiny_llm_generate import _OnnxLightRunner, _measure_backend, _model_info
-from unittests.python.test_tiny_llm_benchmark import _make_model
+from tools_ol_cpu.benchmark_model_generate import (
+    _OnnxLightRunner,
+    _measure_backend,
+    _model_info,
+    main,
+)
+from unittests.python.test_benchmark_model import _make_model
 
 
-class TestTinyLlmGenerateBenchmark(ExtTestCase):
-    def _measure(self, backend):
+class TestBenchmarkModelGenerate(ExtTestCase):
+    def _measure(self, backend, dtype="float32"):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)
             model = directory / "model.onnx"
-            _make_model(model, external_data=True, layers=2)
+            _make_model(model, external_data=True, layers=2, dtype=dtype)
             prompt = np.array([[1, 5, 2]], dtype=np.int64)
             np.save(directory / "prompt.npy", prompt)
-            return _measure_backend(backend, model, directory, 1, 3, 4, 2, 1, "float32", 0)
+            return _measure_backend(backend, model, directory, 1, 3, 4, 2, 1, 0)
+
+    def test_dtype_option_is_rejected(self):
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main(["unused.onnx", "--dtype", "float16"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("unrecognized arguments: --dtype float16", stderr.getvalue())
+
+    def test_cli_uses_local_model(self):
+        with TemporaryDirectory() as workdir:
+            model = Path(workdir) / "model.onnx"
+            _make_model(model, external_data=True, layers=2)
+            original_files = {path.name: path.read_bytes() for path in model.parent.iterdir()}
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tools_ol_cpu.benchmark_model_generate",
+                    str(model),
+                    "--prompt-length",
+                    "3",
+                    "--new-tokens",
+                    "3",
+                    "--threads",
+                    "1",
+                    "--warmup",
+                    "0",
+                    "--repeat",
+                    "1",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                cwd=Path(__file__).resolve().parents[2],
+                timeout=60,
+            )
+            self.assertIn("Prefill (ms)", result.stdout)
+            self.assertIn("onnx-light-pipeline", result.stdout)
+            self.assertNotIn("DType", result.stdout)
+            self.assertEqual(
+                {path.name: path.read_bytes() for path in model.parent.iterdir()}, original_files
+            )
+
+    def test_native_fp16(self):
+        for backend in ("onnx-light-cpu", "onnx-light-pipeline"):
+            with self.subTest(backend=backend):
+                result = self._measure(backend, dtype="float16")
+                self.assertEqual(len(result["tokens"]), 4)
+                self.assertGreater(result["prefill"], 0)
+                self.assertGreater(result["decode"], 0)
 
     def test_onnx_light_generates_prefill_and_decode(self):
         result = self._measure("onnx-light-cpu")

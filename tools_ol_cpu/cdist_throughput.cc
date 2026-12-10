@@ -5,7 +5,7 @@
 // Isolated, single-thread CDist benchmark. Build with
 // -DONNX_LIGHT_CPU_BUILD_BENCHMARKS=ON; run cdist_throughput [case substring].
 // All per-call packing and dispatch costs are included in the median seconds.
-// Use tools/benchmark_cdist_parity.py for end-to-end ONNX Runtime comparisons.
+// Use tools_ol_cpu/benchmark_cdist_parity.py for end-to-end ONNX Runtime comparisons.
 
 #include "ml_cpu_compute/com_microsoft/cdist.h"
 #include "ml_cpu_compute/simd_level.h"

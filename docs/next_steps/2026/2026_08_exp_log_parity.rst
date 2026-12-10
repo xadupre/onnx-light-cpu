@@ -166,8 +166,8 @@ The differential corpus must cover:
 * float64, float16, and bfloat16 regression coverage even though initial
   performance parity targets float32.
 
-The reproducible runners are ``tools/exp_log_throughput`` (preallocated C++
-compute) and ``tools/benchmark_exp_log_parity.py`` (ReferenceEvaluator versus
+The reproducible runners are ``tools_ol_cpu/exp_log_throughput`` (preallocated C++
+compute) and ``tools_ol_cpu/benchmark_exp_log_parity.py`` (ReferenceEvaluator versus
 ONNX Runtime, including allocation and dispatch). The C++ runner emits raw
 samples and dispersion for every priority size; the Python runner stores JSON
 with raw samples, affinity, thread configuration, and environment metadata.

@@ -24,7 +24,7 @@ from onnx_light_cpu import (  # noqa: E402
     used_kernel_names,
 )
 
-from tools.benchmark_cdist_parity import measure_alternating  # noqa: E402
+from tools_ol_cpu.benchmark_cdist_parity import measure_alternating  # noqa: E402
 
 
 def build_case(name, shape, indices, rng):

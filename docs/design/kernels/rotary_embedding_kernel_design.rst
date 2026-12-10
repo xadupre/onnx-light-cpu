@@ -138,7 +138,7 @@ Run it at the original and optimized revisions under the same environment:
    from onnx_light.onnx.reference import ReferenceEvaluator
    from onnx_light_cpu import register_backend_test_cases, register_kernels
    from onnx_light_cpu._benchmark import _prepare_feeds
-   from tools.benchmark_attention_parity import measure_alternating
+   from tools_ol_cpu.benchmark_attention_parity import measure_alternating
 
    register_backend_test_cases()
    register_kernels()

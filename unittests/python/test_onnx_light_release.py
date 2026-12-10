@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
-from tools.onnx_light_release import (
+from tools_ol_cpu.onnx_light_release import (
     ONNX_LIGHT_VERSION,
     find_msvc_tool,
     latest_version,
@@ -33,11 +33,11 @@ def test_onnx_light_release_version():
 
 
 def test_release_version_follows_dependency_metadata(tmp_path):
-    tools = tmp_path / "tools"
+    tools = tmp_path / "tools_ol_cpu"
     tools.mkdir()
     (tools / "__init__.py").touch()
     (tools / "onnx_light_release.py").write_text(
-        (_ROOT / "tools" / "onnx_light_release.py").read_text(encoding="utf-8"),
+        (_ROOT / "tools_ol_cpu" / "onnx_light_release.py").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (tmp_path / "pyproject.toml").write_text(
@@ -54,7 +54,7 @@ def test_release_version_follows_dependency_metadata(tmp_path):
             sys.executable,
             "-c",
             (
-                "from tools.onnx_light_release import ONNX_LIGHT_VERSION, wheel_url; "
+                "from tools_ol_cpu.onnx_light_release import ONNX_LIGHT_VERSION, wheel_url; "
                 "print(ONNX_LIGHT_VERSION); print(wheel_url('Linux', 'x86_64', (3, 12)))"
             ),
         ],
@@ -216,7 +216,7 @@ def test_source_workflows_use_onnx_light_main():
         assert (
             "git clone --depth 1 --branch main https://github.com/xadupre/onnx-light.git "
         ) in workflow, name
-        assert "python tools/onnx_light_release.py clone " not in workflow, name
+        assert "python tools_ol_cpu/onnx_light_release.py clone " not in workflow, name
         assert ONNX_LIGHT_VERSION not in workflow, name
 
 

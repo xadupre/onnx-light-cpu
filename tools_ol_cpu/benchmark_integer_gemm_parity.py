@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from tools.benchmark_gemm_parity import (
+from tools_ol_cpu.benchmark_gemm_parity import (
     _metadata,
     _parse_cpu_list,
     _percentile,

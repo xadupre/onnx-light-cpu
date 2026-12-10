@@ -60,7 +60,7 @@ jobs:
         env:
           SDK_ARCHIVE: onnx-light-cpp-${{ matrix.artifact_suffix }}.${{ matrix.archive_ext }}
         run: |
-          version=$(python tools/onnx_light_release.py version)
+          version=$(python tools_ol_cpu/onnx_light_release.py version)
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output "$SDK_ARCHIVE" \
             "https://github.com/xadupre/onnx-light/releases/download/${version}/${SDK_ARCHIVE}"

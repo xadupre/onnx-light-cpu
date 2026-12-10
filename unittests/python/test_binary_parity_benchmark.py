@@ -1,6 +1,6 @@
 import math
 
-from tools.benchmark_binary_parity import (
+from tools_ol_cpu.benchmark_binary_parity import (
     ELEMENT_COUNTS,
     INTEGER_PRIORITY_SIGNATURES,
     ORT_UNSUPPORTED_SIGNATURES,

@@ -106,7 +106,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           REPEAT: ${{ inputs.repeat }}
         run: |
-          python tools/benchmark_avx2_parity.py \
+          python tools_ol_cpu/benchmark_avx2_parity.py \
             --environment "$BENCHMARK_ENVIRONMENT" \
             --repeat "$REPEAT" \
             --warmup 5 \

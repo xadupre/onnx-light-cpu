@@ -2,7 +2,7 @@ import io
 import math
 from contextlib import redirect_stderr
 
-from tools.benchmark_avx2_parity import (
+from tools_ol_cpu.benchmark_avx2_parity import (
     ACTIVATION_DTYPES,
     AVX2_CORPUS,
     AVX2_DTYPES,
@@ -151,7 +151,7 @@ def test_activation_corpus_defaults_to_all_types_with_explicit_physical_count():
 
 
 def test_missing_optional_compiler_does_not_prevent_report(monkeypatch):
-    from tools import benchmark_avx2_parity as benchmark
+    from tools_ol_cpu import benchmark_avx2_parity as benchmark
 
     monkeypatch.setattr(benchmark.shutil, "which", lambda command: None)
     assert benchmark._command_output(["c++", "--version"]) == "unknown"

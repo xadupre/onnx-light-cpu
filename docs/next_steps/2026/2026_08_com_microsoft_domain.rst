@@ -39,7 +39,7 @@ Operator contract
 CDist latency parity
 --------------------
 
-``tools/benchmark_cdist_parity.py`` compares the optimized kernel directly
+``tools_ol_cpu/benchmark_cdist_parity.py`` compares the optimized kernel directly
 with ONNX Runtime's CPU execution provider for both metrics and both supported
 types.  The matrix reproduces the ONNX Runtime FLOAT and DOUBLE vectors and
 includes empty rows, singleton and rectangular inputs, feature counts around
@@ -56,7 +56,7 @@ base revision and once at the candidate revision:
 
 .. code-block:: bash
 
-   python tools/benchmark_cdist_parity.py --cpus 0 --threads 1 \
+   python tools_ol_cpu/benchmark_cdist_parity.py --cpus 0 --threads 1 \
        --profile-runs 100 --output cdist_parity_results.json --enforce
 
 Profiling calls are excluded from the timed samples.  ``--profile-runs`` adds
@@ -138,7 +138,7 @@ ONNX Runtime parity still require an AVX-512 host using the parity runner above.
 BiasGelu latency parity
 -----------------------
 
-``tools/benchmark_bias_gelu_parity.py`` compares the optimized FLOAT kernel
+``tools_ol_cpu/benchmark_bias_gelu_parity.py`` compares the optimized FLOAT kernel
 directly with ONNX Runtime's CPU execution provider.  Its matrix includes
 empty and singleton tensors, sizes immediately around AVX2 and AVX-512 vector
 boundaries, transformer dimensions, a large outer dimension, and sizes around
@@ -151,7 +151,7 @@ Use an idle pinned host and the same release build for published comparisons:
 
 .. code-block:: bash
 
-   python tools/benchmark_bias_gelu_parity.py --cpus 0 --threads 1 \
+   python tools_ol_cpu/benchmark_bias_gelu_parity.py --cpus 0 --threads 1 \
        --profile-runs 100 --output bias_gelu_parity_results.json --enforce
 
 ``--profile-runs`` adds a separate cProfile call breakdown for onnx-light-cpu

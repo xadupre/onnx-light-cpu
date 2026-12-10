@@ -162,8 +162,8 @@ jobs:
               "test_moe.py",
               "test_qmoe.py",
               "test_tanh.py",
-              "test_tiny_llm_benchmark.py",
-              "test_tiny_llm_generate_benchmark.py",
+              "test_benchmark_model.py",
+              "test_benchmark_model_generate.py",
               "test_tree_ensemble_parity_benchmark.py",
           ]
           arguments = "" if compatible else " ".join(
@@ -499,10 +499,10 @@ jobs:
         shell: bash
         run: |
           pip install "cmake>=4" nanobind scikit-build-core setuptools numpy pytest matplotlib ml_dtypes onnxruntime openpyxl pandas tqdm
-          ONNX_LIGHT_RELEASE=$(python tools/onnx_light_release.py version)
+          ONNX_LIGHT_RELEASE=$(python tools_ol_cpu/onnx_light_release.py version)
           echo "onnx-light release: ${ONNX_LIGHT_RELEASE}"
-          python tools/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" "${GITHUB_WORKSPACE}/../onnx-light"
-          python tools/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"
+          python tools_ol_cpu/onnx_light_release.py clone --version "${ONNX_LIGHT_RELEASE}" "${GITHUB_WORKSPACE}/../onnx-light"
+          python tools_ol_cpu/onnx_light_release.py install --version "${ONNX_LIGHT_RELEASE}"
           ONNX_LIGHT_RELEASE="${ONNX_LIGHT_RELEASE}" python - <<'PY'
           import os
           from importlib.metadata import version
@@ -537,7 +537,7 @@ jobs:
 
           state = getattr(runtime, "GenerationState", None)
           if not (hasattr(state, "prepare") and hasattr(runtime, "LoadedRuntimePipeline")):
-              print("--ignore=unittests/python/test_tiny_llm_generate_benchmark.py")
+              print("--ignore=unittests/python/test_benchmark_model_generate.py")
           PY
           )
           if [ -n "$GENERATION_PYTEST_ARGS" ]; then

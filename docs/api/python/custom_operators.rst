@@ -486,7 +486,7 @@ zero-point inputs, dtypes, projection fusion, and whether the LM head is
 quantized before claiming model compatibility.
 
 Run the reproducible parity/latency suite with
-``python -m tools.benchmark_matmul_nbits_parity --help``. It separates
+``python -m tools_ol_cpu.benchmark_matmul_nbits_parity --help``. It separates
 preparation from repeated invocations using constant initializers, compares
 against ONNX Runtime, and reports scratch/copy accounting separately from
 process memory. Pass ``--accuracy-level 4`` to exercise the INT8-accumulation
@@ -527,7 +527,7 @@ weight scales retain per-element floating-point dequantization semantics.
 Implementation labels remain available through ``used_kernel_paths()``, but
 are excluded from ``used_kernel_names()``.
 
-Run ``python -m tools.benchmark_matmul_nbits_parity --qwen-int8`` for all six
+Run ``python -m tools_ol_cpu.benchmark_matmul_nbits_parity --qwen-int8`` for all six
 synthetic Qwen2 prefill projections at four threads. Both sessions use the
 same graph and input values; CPU timings feed native backend tensors without
 NumPy adaptation. Preparation and first-run times are separate from the

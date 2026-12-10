@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 
-from tools.benchmark_attention_parity import (
+from tools_ol_cpu.benchmark_attention_parity import (
     _expand_cpu_part,
     _module_version,
     _package_versions,

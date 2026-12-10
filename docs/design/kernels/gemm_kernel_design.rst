@@ -709,7 +709,7 @@ retain their existing dispatch.
 Prepared wide-projection scheduling investigation
 -------------------------------------------------
 
-The ``prepared_wide`` mode of ``tools/gemm_throughput.cc`` measures the
+The ``prepared_wide`` mode of ``tools_ol_cpu/gemm_throughput.cc`` measures the
 runtime's ``GemmWidePreparedB`` entry point directly. This distinction matters:
 ``GemmPlan`` prepares wide weights only for M=128. The MatMul and Gemm adapters
 now use the general ``GemmPreparedB`` panels described in

@@ -29,7 +29,7 @@ Label the result with exactly one of these layers:
 An isolated kernel result needs a steady-state end-to-end companion: it does
 not establish the cost of the registered operator. Use the
 :doc:`examples gallery <../examples>` or the parity drivers in
-``tools/benchmark_*_parity.py`` as the starting point.
+``tools_ol_cpu/benchmark_*_parity.py`` as the starting point.
 
 Allocation-inclusive operator-call results establish only the cost of that
 operator API. A claim about graph/session speedup also requires a steady-state
@@ -305,7 +305,7 @@ precision. RMS normalization is unchanged because it does not subtract a
 mean.
 
 Measurement layer: **kernel throughput**. The
-``tools/normalization_moments_throughput.cc`` driver performs 20 warmups and
+``tools_ol_cpu/normalization_moments_throughput.cc`` driver performs 20 warmups and
 101 samples, batches enough calls to process at least 1,048,576 elements per
 sample, and reports per-call median and interquartile bounds. The ``shifted``
 distribution adds 65,536 to a repeating low-variance pattern and exercises the
@@ -364,7 +364,7 @@ The contiguous loops are portable C++; GCC emitted baseline SSE2 vector
 arithmetic in the tested build. This is not a new AVX-specific dispatch path.
 
 Measurement layer: **allocation-inclusive operator call**. The benchmark is
-``tools/batch_normalization_throughput.cc``. It calls the public kernel API
+``tools_ol_cpu/batch_normalization_throughput.cc``. It calls the public kernel API
 directly, not a registered graph session. Each case includes output allocation,
 coefficient preparation, and running-statistics computation. Tensor construction
 is outside timing. The driver uses 20 warmups and 101 samples and prints the

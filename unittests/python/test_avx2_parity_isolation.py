@@ -12,8 +12,8 @@ from uuid import uuid4
 
 import numpy as np
 
-from tools import _avx2_parity_worker as worker
-from tools import benchmark_avx2_parity as benchmark
+from tools_ol_cpu import _avx2_parity_worker as worker
+from tools_ol_cpu import benchmark_avx2_parity as benchmark
 
 
 @contextmanager
@@ -435,7 +435,7 @@ def test_native_import_snapshot_survives_an_editable_redirect_without_running_ke
         script = (
             "import json, sys\n"
             "from pathlib import Path\n"
-            "from tools._avx2_parity_worker import _PinnedImports, verify_native_modules\n"
+            "from tools_ol_cpu._avx2_parity_worker import _PinnedImports, verify_native_modules\n"
             "modules = json.loads(sys.stdin.read())\n"
             "class StaleRedirect:\n"
             "    def find_spec(self, fullname, path=None, target=None):\n"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Configuration-derived Muse-Glimmer INT4 projections with synthetic packed weights.
 
-Run ``python -m tools.benchmark_matmul_nbits_parity --projection k --m 8``.
+Run ``python -m tools_ol_cpu.benchmark_matmul_nbits_parity --projection k --m 8``.
 Use ``--full`` for all projections, M=1/8/128 and FP32/FP16/BF16. Large
 projections are deliberately opt-in. No floating-point weight matrix is built.
 ``--qwen-int8`` measures prefill; ``--qwen-int8-decode`` measures M=1/2/4
@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools.benchmark_gemm_parity import measure_alternating
+from tools_ol_cpu.benchmark_gemm_parity import measure_alternating
 
 HIDDEN = 6656
 INTERMEDIATE = 19968

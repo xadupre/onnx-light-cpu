@@ -10,7 +10,7 @@ Remaining performance work is tracked separately in
 <2026_08_binary_elementwise_performance>`.
 
 The generated backend corpus covers every manifest signature and the fixed
-priority shapes. ``tools/benchmark_binary_parity.py`` validates each timed case
+priority shapes. ``tools_ol_cpu/benchmark_binary_parity.py`` validates each timed case
 against ONNX Runtime and retains the raw samples, execution diagnostics, byte
 models, and pinned environment metadata needed by the final dedicated-machine
 gate.
@@ -434,7 +434,7 @@ Run the final one-thread and physical-core matrix on a pinned dedicated machine:
 
 .. code-block:: bash
 
-   python tools/benchmark_binary_parity.py --cpus 0-15 \
+   python tools_ol_cpu/benchmark_binary_parity.py --cpus 0-15 \
        --output binary_parity_results.json --enforce
 
 The JSON report preserves alternating raw samples and order, medians, p10/p90,

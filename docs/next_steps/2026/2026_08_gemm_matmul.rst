@@ -18,7 +18,7 @@ Current status
 --------------
 
 The original roadmap did not validate the primary end-to-end configuration.
-``tools/benchmark_gemm_parity.py`` defaulted to one thread and passed the same
+``tools_ol_cpu/benchmark_gemm_parity.py`` defaulted to one thread and passed the same
 explicit count to both runtimes. Those controlled measurements remain useful
 diagnostics, but they did not test the autonomous execution policies used by
 the published dashboard. The larger corpus revealed that float32 is close to
@@ -186,14 +186,14 @@ must both be retained.
   physical-core, and logical-core thread counts. Hybrid P/E-core machines need
   their own results.
 
-Four committed instruments implement this contract. ``tools/benchmark_gemm_parity.py``
+Four committed instruments implement this contract. ``tools_ol_cpu/benchmark_gemm_parity.py``
 is the end-to-end floating-point parity runner (PR06.0/PR10.3): it alternates
 the registered operator against ONNX Runtime and reports GFLOP/s and speed-up
-per priority shape. ``tools/gemm_throughput.cc`` is its isolated ``GemmPlan``
+per priority shape. ``tools_ol_cpu/gemm_throughput.cc`` is its isolated ``GemmPlan``
 counterpart, built with ``-DONNX_LIGHT_CPU_BUILD_BENCHMARKS=ON``.
-``tools/benchmark_integer_gemm_parity.py`` applies the same alternating,
+``tools_ol_cpu/benchmark_integer_gemm_parity.py`` applies the same alternating,
 raw-sample contract to UINT8 x INT8 ``MatMulInteger``. The opt-in
-``tools/compact_gemm_throughput.cc`` driver publishes isolated INT8, packed
+``tools_ol_cpu/compact_gemm_throughput.cc`` driver publishes isolated INT8, packed
 INT4, E4M3, and E5M2 throughput for the same tiny, direct, square, skinny,
 large-K, and transformer shape families. Together the end-to-end and isolated
 numbers distinguish operator overhead from packing and micro-kernel limits.
@@ -926,7 +926,7 @@ fallbacks are ordered. Completed rows remain visible so scope is not lost.
      - Isolated measurements identify and verify fixes for skinny-N and
        large-matrix regressions without claiming ONNX Runtime parity.
      - PR06.2 through PR06.5
-     - Implemented. The new isolated ``tools/gemm_throughput.cc`` driver adds
+     - Implemented. The new isolated ``tools_ol_cpu/gemm_throughput.cc`` driver adds
        kernel-level evidence between merges: on a shared CI runner (Intel Xeon
        Platinum 8370C, Ice Lake-SP, AVX-512, ``intel-core`` profile, six
        register rows, four vCPU) the single-thread square-matrix throughput is
@@ -1423,7 +1423,7 @@ Roadmap PR10.5 delivered the original controlled-thread validation tooling.
 The later default-policy corrective work is recorded under the now-closed
 #374.
 
-The reproducible gate command is ``tools/benchmark_gemm_parity.py
+The reproducible gate command is ``tools_ol_cpu/benchmark_gemm_parity.py
 --operator all --dtype all --output gemm_matmul_parity_results.json``.
 It measures the registered CPU kernel and ONNX Runtime in separate session
 lifetimes, alternates backend order between cases, records every raw sample and
@@ -1480,7 +1480,7 @@ this run and no further kernel change is made.
 
 This sandbox still has no ``onnxruntime`` or ``onnx-light`` install and no
 access to the dedicated x86/ARM machines required for the pinned one-thread
-and physical-core sweeps, so ``tools/benchmark_gemm_parity.py`` cannot be
+and physical-core sweeps, so ``tools_ol_cpu/benchmark_gemm_parity.py`` cannot be
 executed here to produce ``gemm_matmul_parity_results.json``. The tool
 already covers the full required corpus (Gemm, shared MatMul, batched paths,
 transpose, bias/epilogue, dynamic/constant B, skinny, large-K, split-K, and
@@ -1488,7 +1488,7 @@ transformer cases across FLOAT32/FLOAT64/FLOAT16) and needs no further
 changes to run the gate once it is executed on a dedicated machine with
 ONNX Runtime and onnx-light installed::
 
-    python tools/benchmark_gemm_parity.py --operator all --dtype all \
+    python tools_ol_cpu/benchmark_gemm_parity.py --operator all --dtype all \
         --output gemm_matmul_parity_results.json
 
 Repeat with explicit one-thread and physical-core settings for controlled
@@ -1518,13 +1518,13 @@ kind of sub-1-GOPS regression the #338 fix addressed.
 What this sandbox cannot reproduce: it has no ``onnx-light`` install (the
 package is not published and its source is not part of this checkout) and no
 access to a dedicated, frequency-pinned x86 or ARM machine, so
-``tools/benchmark_integer_gemm_parity.py`` and
-``tools/benchmark_gemm_parity.py`` cannot be executed here against ONNX
+``tools_ol_cpu/benchmark_integer_gemm_parity.py`` and
+``tools_ol_cpu/benchmark_gemm_parity.py`` cannot be executed here against ONNX
 Runtime, and no ARM sweep of any kind is possible. ``onnxruntime`` itself can
 be installed from PyPI in this sandbox, but the parity tools require the
 CPU kernel to be importable as ``onnx_light_cpu`` through an ``onnx-light``
 build (see ``onnx_light_cpu/kernels/math/gemm_kernel.cc`` registration and
-``tools/benchmark_integer_gemm_parity.py``'s ``onnx_light``/``onnx_light_cpu``
+``tools_ol_cpu/benchmark_integer_gemm_parity.py``'s ``onnx_light``/``onnx_light_cpu``
 imports), which this environment cannot provide. The virtualized CPU used for
 this run (cloud hypervisor, shared vCPUs, no pinned frequency) also does not
 qualify as the "dedicated" machine the issue and its closure rule require
@@ -1588,7 +1588,7 @@ previous once-widened float32 path across square, transposed-A, and transformer
 projection cases.
 
 The fifth pass (#333, following #332's exposed ``blocking``/``compact_blocking``/
-``parallel.maximum_threads`` tuning knobs) extends ``tools/compact_gemm_throughput``
+``parallel.maximum_threads`` tuning knobs) extends ``tools_ol_cpu/compact_gemm_throughput``
 to build its FP16/BF16 measurements through the same tunable ``GemmHalfPlan``
 instead of the untuned convenience entry point, so ``--mc``/``--nc``/``--kc``,
 ``--compact-mc``/``--compact-nc``/``--compact-kc``, and ``--participants`` select

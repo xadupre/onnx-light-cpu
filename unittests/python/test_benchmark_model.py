@@ -9,7 +9,7 @@ import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
 from onnx_light.onnx import TensorProto, helper, numpy_helper, save
 
-from tools.tiny_llm import _measure_backend, _prepare_inputs, main
+from tools_ol_cpu.benchmark_model import _measure_backend, _prepare_inputs, main
 
 PAST_KEY = "past_key_values.0.key"
 PAST_VALUE = "past_key_values.0.value"
@@ -58,7 +58,7 @@ def _make_model(path, external_data=False, dtype="float32", layers=1):
     save(model, str(path), save_as_external_data=external_data, size_threshold=64)
 
 
-class TestTinyLlmBenchmark(ExtTestCase):
+class TestBenchmarkModel(ExtTestCase):
     def test_prefill_and_decode_share_reference_cache(self):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)
@@ -128,7 +128,7 @@ class TestTinyLlmBenchmark(ExtTestCase):
                 [
                     sys.executable,
                     "-m",
-                    "tools.tiny_llm",
+                    "tools_ol_cpu.benchmark_model",
                     str(model),
                     "--prompt-length",
                     "3",
@@ -139,7 +139,6 @@ class TestTinyLlmBenchmark(ExtTestCase):
                     "0",
                     "--repeat",
                     "2",
-                    "-vv",
                 ],
                 check=True,
                 capture_output=True,
@@ -154,8 +153,11 @@ class TestTinyLlmBenchmark(ExtTestCase):
             self.assertIn("Prefill (ms)", result.stdout)
             self.assertIn("Decode (ms)", result.stdout)
             self.assertEqual(result.stderr.count("Preparing ONNX Runtime reference"), 1)
+            self.assertIn("Reference: running prefill (3 prompt tokens", result.stderr)
             self.assertIn("Reference: running decode", result.stderr)
-            self.assertNotIn("[tiny_llm]", result.stdout)
+            self.assertIn("[4/4] Benchmarking onnxruntime float32 (2 threads)", result.stderr)
+            self.assertNotIn("run 1/2 took", result.stderr)
+            self.assertNotIn("[benchmark_model]", result.stdout)
             benchmark_order = [
                 line.split("Benchmarking ", 1)[1]
                 for line in result.stderr.splitlines()
@@ -180,6 +182,43 @@ class TestTinyLlmBenchmark(ExtTestCase):
                         result.stderr,
                     )
                 self.assertIn(f"Speedup float32 (ORT / CPU), {threads} threads", result.stdout)
+
+    def test_cli_progress_levels(self):
+        with TemporaryDirectory() as workdir:
+            model = Path(workdir) / "model.onnx"
+            _make_model(model)
+            for flag in ("--quiet", "-vv"):
+                with self.subTest(flag=flag):
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "tools_ol_cpu.benchmark_model",
+                            str(model),
+                            "--prompt-length",
+                            "3",
+                            "--threads",
+                            "1",
+                            "--warmup",
+                            "1",
+                            "--repeat",
+                            "1",
+                            flag,
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        cwd=Path(__file__).resolve().parents[2],
+                        timeout=60,
+                    )
+                    self.assertIn("Speedup float32 (ORT / CPU)", result.stdout)
+                    self.assertNotIn("[benchmark_model]", result.stdout)
+                    if flag == "--quiet":
+                        self.assertNotIn("[benchmark_model]", result.stderr)
+                    else:
+                        self.assertIn("onnx-light: registering CPU kernels", result.stderr)
+                        self.assertIn("decode: warmup 1/1 complete", result.stderr)
+                        self.assertIn("decode: run 1/1 took", result.stderr)
 
     def test_low_precision_conversion_runs_and_checks_against_fp32(self):
         with TemporaryDirectory() as workdir:

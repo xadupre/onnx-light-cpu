@@ -220,7 +220,7 @@ axes, and outer broadcasting. Every case exceeded ``0.9x``; the minimum
 single-thread speedup was ``1.45x``.
 
 An additional cross-check used the existing
-``tools._avx2_parity_worker.measure_isolated`` API on the medium, prefill4096,
+``tools_ol_cpu._avx2_parity_worker.measure_isolated`` API on the medium, prefill4096,
 and outer-broadcast fixtures, with identical serialized inputs and thread
 counts. Runtimes ran in separate subprocesses, exited between phases, and
 alternated first-runtime order by case. Affinity was ``taskset -c 0,2``
@@ -449,7 +449,7 @@ the Python package in Release mode with the AVX2 ceiling:
       python setup.py build_ext --inplace --onnx-light-source
     PYTHONPATH=. python -c \
       "from onnx_light_cpu import detect_simd_level; print(detect_simd_level().name)"
-    python tools/benchmark_avx2_parity.py \
+    python tools_ol_cpu/benchmark_avx2_parity.py \
       --environment pinned --output avx2-parity.json
 
 The detected level must be ``AVX2``. The fixed float32 and float16 corpus covers
@@ -518,7 +518,7 @@ now offers a complete activation selection:
 
 .. code-block:: console
 
-    python tools/benchmark_avx2_parity.py --corpus activations \
+    python tools_ol_cpu/benchmark_avx2_parity.py --corpus activations \
       --physical-threads 6 --repeat 10000 --warmup 40 \
       --max-repeat-time 0.2 --output activations.json
 
@@ -890,7 +890,7 @@ end-to-end measurement:
     cmake --build build-integer --target integer_gemm_throughput -j4
     taskset -c 0 build-integer/integer_gemm_throughput 1 4096 4096 0 0
     taskset -c 0 build-integer/integer_gemm_throughput 2 4096 4096 128 0
-    python -m tools.benchmark_integer_gemm_parity --threads 1 --cpus 0 \
+    python -m tools_ol_cpu.benchmark_integer_gemm_parity --threads 1 --cpus 0 \
       --case skinny_m_4096 --case skinny_m_4096_shifted --case skinny_m_mr \
       --case skinny_m_tail --repeat 31 --warmup 5 --output integer-parity.json
 

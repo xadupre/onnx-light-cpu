@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare LLM generation with onnxruntime-genai and onnx-light + onnx-light-cpu.
+"""Compare generation from a local model with onnxruntime-genai and onnx-light-cpu.
 
 Both runtimes generate a few greedy tokens from the same random prompt with
 their native generation loop: ``og.Generator`` for onnxruntime-genai and the
@@ -9,8 +9,8 @@ the latency of each following token. onnx-light optimizes the graph with its
 standard patterns and keeps the KV caches in persistent bindings.
 ``onnx-light-cpu`` reuses one generation state and resets it between runs;
 ``onnx-light-pipeline`` saves the optimized model in a ``PipelineProto``, loads
-it once with ``LoadedRuntimePipeline`` and starts a fresh state for every run. FP32 exports
-can be converted to FLOAT16 or BFLOAT16 when requested.
+it once with ``LoadedRuntimePipeline`` and starts a fresh state for every run.
+The supplied model is used unchanged, at its native precision.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ import contextlib
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from itertools import product
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,30 +28,16 @@ from time import perf_counter
 import numpy as np
 
 try:
-    from .tiny_llm import (
-        CACHE_INPUT,
-        DTYPES,
-        _convert_model,
-        _model_path,
-        _numpy_dtype,
-        _source_dtype,
-    )
+    from .benchmark_model import CACHE_INPUT, _numpy_dtype, _source_dtype
 except ImportError:
-    from tiny_llm import (
-        CACHE_INPUT,
-        DTYPES,
-        _convert_model,
-        _model_path,
-        _numpy_dtype,
-        _source_dtype,
-    )
+    from benchmark_model import CACHE_INPUT, _numpy_dtype, _source_dtype
 
 BACKENDS = ("onnxruntime-genai", "onnx-light-cpu", "onnx-light-pipeline")
 
 
 def _progress(verbose, message, *, level=1):
     if verbose >= level:
-        print(f"[tiny_llm_generate] {message}", file=sys.stderr, flush=True)
+        print(f"[benchmark_model_generate] {message}", file=sys.stderr, flush=True)
 
 
 def _cache_bindings(model):
@@ -291,12 +276,12 @@ class _OnnxLightRunner:
 
 
 def _measure_backend(
-    backend, model, directory, threads, prompt_length, new_tokens, repeat, warmup, dtype, verbose
+    backend, model, directory, threads, prompt_length, new_tokens, repeat, warmup, verbose
 ):
-    model_path = _model_path(model, directory, dtype, _source_dtype(model))
+    model_path = model
     info = _model_info(model_path)
     total_length = prompt_length + new_tokens
-    label = f"{backend} {dtype}, {threads} threads"
+    label = f"{backend}, {threads} threads"
     _progress(verbose, f"{label}: initializing session", level=2)
     try:
         if backend == "onnxruntime-genai":
@@ -306,7 +291,7 @@ def _measure_backend(
             if backend == "onnx-light-pipeline":
                 pipeline_path = directory / f"{model_path.stem}-{threads}.pipeline"
             runner = _OnnxLightRunner(
-                model_path, info, threads, _numpy_dtype(dtype), pipeline_path
+                model_path, info, threads, _numpy_dtype(_source_dtype(model_path)), pipeline_path
             )
     except Exception as error:
         if backend != "onnxruntime-genai":
@@ -359,12 +344,6 @@ def main(argv=None):
         default=0,
         help="Show benchmark progress on stderr; repeat (-vv) for phase details",
     )
-    parser.add_argument(
-        "--dtype",
-        nargs="+",
-        choices=DTYPES,
-        help="Precisions to benchmark (default: model precision); FP32 models can be converted",
-    )
     args = parser.parse_args(argv)
     if min(args.prompt_length, args.repeat) <= 0:
         parser.error("prompt length and repeat must be positive")
@@ -378,17 +357,9 @@ def main(argv=None):
     thread_counts = list(dict.fromkeys(args.threads))
     model = args.model.resolve(strict=True)
     _progress(args.verbose, f"Reading model {model}")
-    source_dtype = _source_dtype(model)
-    dtypes = args.dtype or [source_dtype]
-    if source_dtype == "float16" and any(dtype != source_dtype for dtype in dtypes):
-        parser.error("A native FP16 model can only be benchmarked with --dtype float16.")
     vocab_size = _model_info(model)["vocab_size"]
-    with TemporaryDirectory(prefix="onnx-light-cpu-tiny-llm-generate-") as workdir:
+    with TemporaryDirectory(prefix="onnx-light-cpu-benchmark-model-generate-") as workdir:
         directory = Path(workdir)
-        for dtype in dtypes:
-            if dtype != source_dtype:
-                _progress(args.verbose, f"Converting model to {dtype}")
-                _convert_model(model, _model_path(model, directory, dtype, source_dtype), dtype)
         prompt = np.random.default_rng(42).integers(
             0, vocab_size, size=(1, args.prompt_length), dtype=np.int64
         )
@@ -396,52 +367,48 @@ def main(argv=None):
         timings = {}
         for thread_index, threads in enumerate(thread_counts):
             backends = BACKENDS if thread_index % 2 == 0 else tuple(reversed(BACKENDS))
-            for dtype in dtypes:
-                for backend in backends:
-                    _progress(args.verbose, f"Benchmarking {backend} {dtype} ({threads} threads)")
-                    # Each backend has its own process and thread pool.
-                    with ProcessPoolExecutor(
-                        max_workers=1, mp_context=get_context("spawn")
-                    ) as pool:
-                        timings[threads, dtype, backend] = pool.submit(
-                            _measure_backend,
-                            backend,
-                            model,
-                            directory,
-                            threads,
-                            args.prompt_length,
-                            args.new_tokens,
-                            args.repeat,
-                            args.warmup,
-                            dtype,
-                            args.verbose,
-                        ).result()
+            for backend in backends:
+                _progress(args.verbose, f"Benchmarking {backend} ({threads} threads)")
+                # Each backend has its own process and thread pool.
+                with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
+                    timings[threads, backend] = pool.submit(
+                        _measure_backend,
+                        backend,
+                        model,
+                        directory,
+                        threads,
+                        args.prompt_length,
+                        args.new_tokens,
+                        args.repeat,
+                        args.warmup,
+                        args.verbose,
+                    ).result()
     thread_summary = ", ".join(map(str, thread_counts))
     print(
         f"Batch 1, {args.prompt_length} prompt tokens, {args.new_tokens} greedy tokens, "
         f"{thread_summary} threads, {args.warmup} warmups, {args.repeat} runs; median latency "
         "(prefill includes the first token, decode is per following token)."
     )
-    print(f"{'Threads':>7} {'DType':<9} {'Backend':<19} {'Prefill (ms)':>12} {'Decode (ms)':>12}")
-    for (threads, dtype, backend), result in timings.items():
-        label = f"{threads:7} {dtype:<9} {backend:<19}"
+    print(f"{'Threads':>7} {'Backend':<19} {'Prefill (ms)':>12} {'Decode (ms)':>12}")
+    for (threads, backend), result in timings.items():
+        label = f"{threads:7} {backend:<19}"
         if "unsupported" in result:
             print(f"{label} {'n/a':>12} {'n/a':>12}  ({result['unsupported']})")
             continue
         print(f"{label} {result['prefill']:12.3f} {result['decode']:12.3f}")
-    for threads, dtype in product(thread_counts, dtypes):
-        genai = timings[threads, dtype, BACKENDS[0]]
+    for threads in thread_counts:
+        genai = timings[threads, BACKENDS[0]]
         if "unsupported" in genai:
             continue
         for backend in BACKENDS[1:]:
-            light = timings[threads, dtype, backend]
+            light = timings[threads, backend]
             if genai["tokens"] != light["tokens"]:
                 print(
-                    f"Validation warning: {dtype} ({threads} threads) generated tokens differ: "
+                    f"Validation warning: ({threads} threads) generated tokens differ: "
                     f"onnxruntime-genai {genai['tokens']}, {backend} {light['tokens']}"
                 )
             print(
-                f"Speedup {dtype} (GenAI / {backend}), {threads} threads: "
+                f"Speedup (GenAI / {backend}), {threads} threads: "
                 f"prefill {genai['prefill'] / light['prefill']:.3f}x, "
                 f"decode {genai['decode'] / light['decode']:.3f}x"
             )

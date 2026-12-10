@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 ### Improvements
 
 - Updated the Python dependency pin to `onnx-light==0.2.14`.
+- Renamed the development tools package to `tools_ol_cpu`, renamed the model
+  benchmark scripts and tests, and made the generation benchmark use the model's
+  native dtype. Both scripts use a local ONNX model without downloading one;
+  `benchmark_model.py` now reports progress by default.
 
 ## [0.2.13] – Unreleased
 
