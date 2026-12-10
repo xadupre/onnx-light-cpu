@@ -564,8 +564,8 @@ def test_native_kernel_tests_require_compatible_runtime_and_extension_in_standal
         "test_microsoft_attention.py",
         "test_qmoe.py",
         "test_tanh.py",
-        "test_tiny_llm_benchmark.py",
-        "test_tiny_llm_generate_benchmark.py",
+        "test_benchmark_model.py",
+        "test_benchmark_model_generate.py",
         "test_tree_ensemble_parity_benchmark.py",
     ):
         exclusion = f"--ignore=unittests/python/{filename}"
@@ -612,7 +612,7 @@ def test_release_generation_tests_follow_runtime_features(tmp_path):
     script = textwrap.dedent(
         integration.split("python - <<'PY'", 1)[1].split("\n", 1)[1].split("\n          PY", 1)[0]
     )
-    exclusion = "--ignore=unittests/python/test_tiny_llm_generate_benchmark.py"
+    exclusion = "--ignore=unittests/python/test_benchmark_model_generate.py"
 
     def run_selection(name, source):
         root = tmp_path / name

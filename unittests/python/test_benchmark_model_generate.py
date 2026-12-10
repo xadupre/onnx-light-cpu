@@ -16,10 +16,10 @@ from tools_ol_cpu.benchmark_model_generate import (
     _model_info,
     main,
 )
-from unittests.python.test_tiny_llm_benchmark import _make_model
+from unittests.python.test_benchmark_model import _make_model
 
 
-class TestTinyLlmGenerateBenchmark(ExtTestCase):
+class TestBenchmarkModelGenerate(ExtTestCase):
     def _measure(self, backend, dtype="float32"):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)

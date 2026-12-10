@@ -58,7 +58,7 @@ def _make_model(path, external_data=False, dtype="float32", layers=1):
     save(model, str(path), save_as_external_data=external_data, size_threshold=64)
 
 
-class TestTinyLlmBenchmark(ExtTestCase):
+class TestBenchmarkModel(ExtTestCase):
     def test_prefill_and_decode_share_reference_cache(self):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)
