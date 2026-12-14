@@ -114,6 +114,21 @@ class TestMatMulNBitsBenchmarkContract(ExtTestCase):
             8 * 6656 + 8 * 208 * 4,
         )
 
+    def test_depth_pairs_prepared_storage_is_shared(self):
+        k, n = 1536, 8960
+        decode, prefill = (
+            memory_accounting(m, k, n, "float32", threads=8, accuracy_level=4, depth_pairs=True)
+            for m in (1, 128)
+        )
+        for memory in (decode, prefill):
+            self.assertEqual(memory["kernel_prepared_packed_weight_bytes"], k * n // 2)
+            self.assertEqual(memory["kernel_prepared_weight_sum_bytes"], 0)
+        scratch = k + (k // 32) * 8
+        self.assertEqual(decode["kernel_accuracy4_workspace_bytes_total_upper_bound"], scratch)
+        self.assertEqual(
+            prefill["kernel_accuracy4_workspace_bytes_total_upper_bound"], scratch * 32
+        )
+
 
 class TestMatMulNBitsConstantParity(ExtTestCase):
     def test_supported_quantization_contracts_match_ort(self):

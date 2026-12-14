@@ -637,6 +637,11 @@ TEST(MatMulNBitsKernel, Accuracy4DynamicPlanMatchesBlockQuantizationAndRefreshes
   check(packed);
 }
 
+std::size_t ExpectedPreparedInt4Bytes(std::size_t k, std::size_t n) {
+  const bool depth_pairs = ml_cpu_compute::MatMulNBitsAccuracy4UsesDepthPairs(k, n);
+  return k * n / 2 + (k / 32) * n * (sizeof(float) + (depth_pairs ? 0 : sizeof(std::int32_t)));
+}
+
 TEST(MatMulNBitsKernel, PreparesOnlyImmutableWeightsAndScales) {
   constexpr std::int64_t k = 64;
   constexpr std::int64_t n = 16;
@@ -657,14 +662,20 @@ TEST(MatMulNBitsKernel, PreparesOnlyImmutableWeightsAndScales) {
          rt_ns::Tensor::FromFloat("scales", {n, k / 32},
                                   std::vector<float>(static_cast<std::size_t>(n * k / 32), 0.25f)));
   ExecutePreparations(kernel, rt, {"B", "scales"});
+  const std::size_t footprint = ExpectedPreparedInt4Bytes(k, n);
   EXPECT_EQ(rt.value_store().prepared_bytes(),
-            ml_cpu_compute::MatMulNBitsAccuracy4Float32Available() ? 768U : 0U);
+            ml_cpu_compute::MatMulNBitsAccuracy4Float32Available() ? footprint : 0U);
 
-  const rt_ns::Tensor a =
-      rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(static_cast<std::size_t>(k), 0.5f));
-  const rt_ns::Tensor output = kernel(a, rt.Get("B"), rt.Get("scales"));
-  for (std::size_t index = 0; index < output.element_count(); ++index) {
-    EXPECT_FLOAT_EQ(output.AsFloat()[index], 8.0f);
+  for (const std::int64_t rows : {9, 1, 2, 1}) {
+    const rt_ns::Tensor a = rt_ns::Tensor::FromFloat(
+        "A", {rows, k}, std::vector<float>(static_cast<std::size_t>(rows * k), 0.5f));
+    const rt_ns::Tensor output = kernel(a, rt.Get("B"), rt.Get("scales"));
+    ASSERT_EQ(output.shape, (rt_ns::Shape{rows, n}));
+    for (std::size_t index = 0; index < output.element_count(); ++index) {
+      EXPECT_FLOAT_EQ(output.AsFloat()[index], 8.0f);
+    }
+    EXPECT_EQ(rt.value_store().prepared_bytes(),
+              ml_cpu_compute::MatMulNBitsAccuracy4Float32Available() ? footprint : 0U);
   }
 }
 
@@ -783,9 +794,8 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
         digest = (digest ^ tensor.bytes()[i]) * 1099511628211ULL;
       }
     }
-    const auto slot = rt.value_store().Bind(
-        "MatMulNBits:int" + std::to_string(bits) +
-        "-v1:1:B:6:scales:K=64:N=16:Bdtype=2:dtype=1:digest=" + std::to_string(digest));
+    const auto slot = rt.value_store().Bind(preparations[0].info.output_slots.front() +
+                                            ":Bdtype=2:dtype=1:digest=" + std::to_string(digest));
     EXPECT_FALSE(rt.value_store().IsReady(slot));
     EXPECT_EQ(preparations[0].estimate_memory(rt).prepared_bytes, memory.prepared_bytes);
     EXPECT_EQ(rt.value_store().slot_count(), 1U);
@@ -847,7 +857,8 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
                                            original_scales.bytes(), original_scales.size_bytes()));
     const auto geometry_memory = other_preparations[1].estimate_memory(rt);
     EXPECT_EQ(geometry_memory.source_bytes, memory.source_bytes);
-    EXPECT_EQ(geometry_memory.prepared_bytes, prepared_bytes);
+    EXPECT_EQ(geometry_memory.prepared_bytes,
+              bits == 4 ? ExpectedPreparedInt4Bytes(k / 2, n * 2) : prepared_bytes);
     rt.Put("B", original_b);
     rt.Put("scales", original_scales);
     EXPECT_EQ(rt.value_store().prepared_bytes(), prepared_bytes);
@@ -1023,7 +1034,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionSharedPackingFitsExactBudget) {
     rt.Set("scales",
            rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
     const std::size_t source_bytes = bits == 4 ? 640 : 1152;
-    const std::size_t packed_bytes = bits == 4 ? 768 : 1280;
+    const std::size_t packed_bytes = bits == 4 ? ExpectedPreparedInt4Bytes(k, n) : 1280;
     const auto memory = session.EstimatePreparationMemory(rt, 0);
     EXPECT_EQ(memory.source_bytes, source_bytes);
     EXPECT_EQ(memory.prepared_bytes, packed_bytes);

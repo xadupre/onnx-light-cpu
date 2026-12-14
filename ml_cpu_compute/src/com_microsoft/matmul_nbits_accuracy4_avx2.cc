@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ml_cpu_compute/checked_arithmetic.h"
+#include "ml_cpu_compute/com_microsoft/matmul_nbits.h"
 #include "ml_cpu_compute/execution.h"
 
 #include <immintrin.h>
@@ -172,12 +173,114 @@ void ComputeRowTile(QuantizedRows activations, const std::uint8_t *packed_weight
   }
 }
 
-} // namespace
+template <std::size_t Rows, bool High>
+void ComputeDepthPairBlock(QuantizedRows a, const std::uint8_t *weights, const float *scales,
+                           __m256 (&sums)[Rows], std::size_t k, std::size_t block) {
+  const __m256i mask = _mm256_set1_epi8(15);
+  __m256i dots[Rows]{};
+  for (std::size_t quad = 0; quad < 8; ++quad) {
+    __m256i w = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(weights + quad * 32));
+    if constexpr (High) {
+      w = _mm256_srli_epi16(w, 4);
+    }
+    w = _mm256_and_si256(w, mask);
+    for (std::size_t row = 0; row < Rows; ++row) {
+      std::int32_t quad_values;
+      std::memcpy(&quad_values, a.values + row * k + block * 32 + quad * 4, sizeof(quad_values));
+      dots[row] =
+          _mm256_add_epi16(dots[row], _mm256_maddubs_epi16(w, _mm256_set1_epi32(quad_values)));
+    }
+  }
+  const __m256 ws = _mm256_loadu_ps(scales);
+  for (std::size_t row = 0; row < Rows; ++row) {
+    const std::size_t index = row * (k / 32) + block;
+    const __m256i raw = _mm256_madd_epi16(dots[row], _mm256_set1_epi16(1));
+    const __m256i dot = _mm256_sub_epi32(raw, _mm256_set1_epi32(a.correction[index]));
+    const __m256 scale = _mm256_mul_ps(_mm256_set1_ps(a.scales[index]), ws);
+    sums[row] = _mm256_add_ps(sums[row], _mm256_mul_ps(_mm256_cvtepi32_ps(dot), scale));
+  }
+}
 
-void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_weights,
-                                     const std::int32_t *weight_sums, const float *block_scales,
-                                     const float *bias, float *y, std::size_t rows, std::size_t k,
-                                     std::size_t n, std::int64_t max_participants) {
+void ComputeDecodeDepthPairs(QuantizedRows a, const std::uint8_t *weights, const float *scales,
+                             const float *bias, float *y, std::size_t k, std::size_t begin_group,
+                             std::size_t end_group) {
+  constexpr std::size_t columns = kMatMulNBitsDepthPairColumns;
+  const std::size_t pairs = k / 64;
+  const __m256i mask = _mm256_set1_epi8(15);
+  for (std::size_t group = begin_group; group < end_group; ++group) {
+    __m256 sums[2] = {bias == nullptr ? _mm256_setzero_ps()
+                                      : _mm256_loadu_ps(bias + group * kColumnTile),
+                      bias == nullptr ? _mm256_setzero_ps()
+                                      : _mm256_loadu_ps(bias + group * kColumnTile + columns)};
+    for (std::size_t pair = 0; pair < pairs; ++pair) {
+      __m256i lo[2]{}, hi[2]{};
+      const std::size_t offset = (group * 2 * pairs + pair) * columns;
+      const std::uint8_t *values = a.values + pair * 64;
+      for (std::size_t quad = 0; quad < 8; ++quad) {
+        std::int32_t quad0, quad1;
+        std::memcpy(&quad0, values + quad * 4, sizeof(quad0));
+        std::memcpy(&quad1, values + 32 + quad * 4, sizeof(quad1));
+        const __m256i a0 = _mm256_set1_epi32(quad0);
+        const __m256i a1 = _mm256_set1_epi32(quad1);
+        for (std::size_t tile = 0; tile < 2; ++tile) {
+          const std::uint8_t *w = weights + (offset + tile * pairs * columns) * 32 + quad * 32;
+          const __m256i packed = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(w));
+          // Each 16-bit lane accumulates at most 16 products, bounded by 16 * 128 * 15.
+          lo[tile] =
+              _mm256_add_epi16(lo[tile], _mm256_maddubs_epi16(_mm256_and_si256(packed, mask), a0));
+          hi[tile] = _mm256_add_epi16(
+              hi[tile],
+              _mm256_maddubs_epi16(_mm256_and_si256(_mm256_srli_epi16(packed, 4), mask), a1));
+        }
+      }
+      const auto accumulate = [&](const __m256i(&partials)[2], std::size_t index, const float *ws) {
+        const __m256 as = _mm256_set1_ps(a.scales[index]);
+        const __m256i correction = _mm256_set1_epi32(a.correction[index]);
+        for (std::size_t tile = 0; tile < 2; ++tile) {
+          const __m256i raw = _mm256_madd_epi16(partials[tile], _mm256_set1_epi16(1));
+          const __m256i dot = _mm256_sub_epi32(raw, correction);
+          const __m256 scale = _mm256_mul_ps(as, _mm256_loadu_ps(ws + tile * pairs * columns * 2));
+          sums[tile] = _mm256_add_ps(sums[tile], _mm256_mul_ps(_mm256_cvtepi32_ps(dot), scale));
+        }
+      };
+      accumulate(lo, pair * 2, scales + offset * 2);
+      accumulate(hi, pair * 2 + 1, scales + offset * 2 + columns);
+    }
+    _mm256_storeu_ps(y + group * kColumnTile, sums[0]);
+    _mm256_storeu_ps(y + group * kColumnTile + columns, sums[1]);
+  }
+}
+
+template <std::size_t Rows>
+void ComputeDepthPairTile(QuantizedRows a, const std::uint8_t *weights, const float *scales,
+                          const float *bias, float *y, std::size_t k, std::size_t n,
+                          std::size_t begin_group, std::size_t end_group) {
+  constexpr std::size_t columns = kMatMulNBitsDepthPairColumns;
+  const std::size_t pairs = k / 64;
+  for (std::size_t group = begin_group * (kColumnTile / columns);
+       group < end_group * (kColumnTile / columns); ++group) {
+    const std::size_t column = group * columns;
+    const __m256 initial = bias == nullptr ? _mm256_setzero_ps() : _mm256_loadu_ps(bias + column);
+    __m256 sums[Rows];
+    std::fill_n(sums, Rows, initial);
+    for (std::size_t pair = 0; pair < pairs; ++pair) {
+      const std::size_t offset = (group * pairs + pair) * columns;
+      const std::uint8_t *w = weights + offset * 32;
+      const float *ws = scales + offset * 2;
+      ComputeDepthPairBlock<Rows, false>(a, w, ws, sums, k, pair * 2);
+      ComputeDepthPairBlock<Rows, true>(a, w, ws + columns, sums, k, pair * 2 + 1);
+    }
+    for (std::size_t row = 0; row < Rows; ++row) {
+      _mm256_storeu_ps(y + row * n + column, sums[row]);
+    }
+  }
+}
+
+template <bool DepthPairs>
+void ComputeAccuracy4(const float *a, const std::uint8_t *packed_weights,
+                      const std::int32_t *weight_sums, const float *block_scales, const float *bias,
+                      float *y, std::size_t rows, std::size_t k, std::size_t n,
+                      std::int64_t max_participants) {
   if (rows == 0 || n == 0) {
     return;
   }
@@ -208,17 +311,34 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
                                                  "MatMulNBits", "activation scale bytes");
   const std::size_t quantized_bytes =
       CheckedAdd(activation_bytes, scale_bytes, "MatMulNBits", "quantized row bytes");
-  const std::size_t correction_bytes = rows == 1 ? blocks * sizeof(std::int32_t) : 0;
+  const bool needs_correction = DepthPairs || rows == 1;
+  const std::size_t correction_bytes =
+      needs_correction ? activation_bytes / 32 * sizeof(std::int32_t) : 0;
   ExecutionBuffer scratch(
       CheckedAdd(quantized_bytes, correction_bytes, "MatMulNBits", "scratch bytes"));
   auto *quantized = static_cast<std::uint8_t *>(scratch.data());
   auto *activation_scales = reinterpret_cast<float *>(quantized + activation_bytes);
+  auto *corrections =
+      needs_correction ? reinterpret_cast<std::int32_t *>(quantized + quantized_bytes) : nullptr;
+
+  const auto compute_tile =
+      [&]<std::size_t Tile, bool Decode = false>(QuantizedRows activations, float *output,
+                                                 std::size_t begin, std::size_t end) {
+        if constexpr (DepthPairs && Tile == 1) {
+          ComputeDecodeDepthPairs(activations, packed_weights, block_scales, bias, output, k, begin,
+                                  end);
+        } else if constexpr (DepthPairs) {
+          ComputeDepthPairTile<Tile>(activations, packed_weights, block_scales, bias, output, k, n,
+                                     begin, end);
+        } else {
+          ComputeRowTile<Tile, Decode>(activations, packed_weights, weight_sums, block_scales, bias,
+                                       output, k, n, begin, end);
+        }
+      };
 
   if (split_columns) {
     // Decode has too few rows to give each worker a tile. Quantize once and share the activations.
-    const QuantizedRows activations{
-        quantized, activation_scales,
-        rows == 1 ? reinterpret_cast<std::int32_t *>(quantized + quantized_bytes) : nullptr};
+    const QuantizedRows activations{quantized, activation_scales, corrections};
     QuantizeRows(a, activations, k, rows);
     constexpr std::size_t kMinPackedBytesPerBlock = 64 * 1024;
     constexpr std::size_t kMinWeightsPerBlock = kMinPackedBytesPerBlock * 2 / kColumnTile;
@@ -226,11 +346,9 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
     const ExecutionSchedule column_schedule{1, min_groups, max_participants};
     ExecuteRanges(column_groups, column_schedule, [&](std::int64_t begin, std::int64_t end) {
       if (rows == 1) {
-        ComputeRowTile<1, true>(activations, packed_weights, weight_sums, block_scales, bias, y, k,
-                                n, begin, end);
+        compute_tile.template operator()<1, true>(activations, y, begin, end);
       } else {
-        ComputeRowTile<2>(activations, packed_weights, weight_sums, block_scales, bias, y, k, n,
-                          begin, end);
+        compute_tile.template operator()<2>(activations, y, begin, end);
       }
     });
     return;
@@ -240,14 +358,14 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
       row_groups, row_schedule, [&](std::int64_t begin, std::int64_t end, std::int64_t index) {
         const std::size_t scratch_row = static_cast<std::size_t>(index) * rows_per_range;
         const QuantizedRows activations{quantized + scratch_row * k,
-                                        activation_scales + scratch_row * blocks};
+                                        activation_scales + scratch_row * blocks,
+                                        DepthPairs ? corrections + scratch_row * blocks : nullptr};
         const std::size_t end_group = static_cast<std::size_t>(end);
         const std::size_t row_end = end_group == row_groups ? rows : end_group * kRowGroup;
         std::size_t row = static_cast<std::size_t>(begin) * kRowGroup;
         const auto compute = [&]<std::size_t Tile>() {
           QuantizeRows(a + row * k, activations, k, Tile);
-          ComputeRowTile<Tile>(activations, packed_weights, weight_sums, block_scales, bias,
-                               y + row * n, k, n, 0, column_groups);
+          compute_tile.template operator()<Tile>(activations, y + row * n, 0, column_groups);
           row += Tile;
         };
         // Reuse each unpacked weight quad across four rows without coarsening the schedule.
@@ -261,6 +379,23 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
           compute.template operator()<1>();
         }
       });
+}
+
+} // namespace
+
+void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_weights,
+                                     const std::int32_t *weight_sums, const float *block_scales,
+                                     const float *bias, float *y, std::size_t rows, std::size_t k,
+                                     std::size_t n, std::int64_t max_participants) {
+  ComputeAccuracy4<false>(a, packed_weights, weight_sums, block_scales, bias, y, rows, k, n,
+                          max_participants);
+}
+
+void MatMulNBitsAccuracy4DepthPairsAvx2(const float *a, const std::uint8_t *weights,
+                                        const float *scales, const float *bias, float *y,
+                                        std::size_t rows, std::size_t k, std::size_t n,
+                                        std::int64_t max_participants) {
+  ComputeAccuracy4<true>(a, weights, nullptr, scales, bias, y, rows, k, n, max_participants);
 }
 
 } // namespace ml_cpu_compute

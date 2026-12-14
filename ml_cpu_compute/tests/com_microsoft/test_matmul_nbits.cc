@@ -23,6 +23,10 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
                                      const std::int32_t *weight_sums, const float *block_scales,
                                      const float *bias, float *y, std::size_t rows, std::size_t k,
                                      std::size_t n, std::int64_t max_participants);
+void MatMulNBitsAccuracy4DepthPairsAvx2(const float *a, const std::uint8_t *weights,
+                                        const float *scales, const float *bias, float *y,
+                                        std::size_t rows, std::size_t k, std::size_t n,
+                                        std::int64_t max_participants);
 void MatMulNBitsInt8TileAvx2(const ml_cpu_compute::MatMulNBitsInt8Tile &tile);
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVXVNNI
@@ -441,9 +445,11 @@ TEST(MatMulNBits, Avx2AccuracyFourSchedulesDecodeColumnsAndPrefillRows) {
   for (const auto [rows, n] :
        {std::pair{1u, wide}, std::pair{2u, wide}, std::pair{13u, wide}, std::pair{1u, tiny}}) {
     SCOPED_TRACE(::testing::Message() << "rows=" << rows << ", columns=" << n);
-    std::vector<std::uint8_t> weights(n * k / 2);
+    std::vector<std::uint8_t> weights(n * k / 2), canonical(weights.size()), paired(weights.size());
     std::vector<std::int32_t> sums(n * blocks);
-    std::vector<float> a(rows * k), scales(n * blocks), bias(n), actual(rows * n + 1, -42.0f);
+    std::vector<float> a(rows * k), scales(n * blocks), paired_scales(scales.size()), bias(n),
+        actual(rows * n + 1, -42.0f);
+    constexpr auto pair_columns = kMatMulNBitsDepthPairColumns;
     for (std::size_t i = 0; i < a.size(); ++i) {
       // The maximum of each block is 127, so activation quantization is exact.
       if (i % k < 64) {
@@ -459,18 +465,28 @@ TEST(MatMulNBits, Avx2AccuracyFourSchedulesDecodeColumnsAndPrefillRows) {
         const std::size_t lane = col % 16;
         const std::size_t slot = group_block * 16 + lane;
         scales[slot] = static_cast<float>((col + block) % 13 + 1) / 128.0f;
+        paired_scales[(col / pair_columns * blocks + block) * pair_columns + col % pair_columns] =
+            scales[slot];
         for (std::size_t p = 0; p < 32; p += 2) {
           const int low = weight(col, block * 32 + p);
           const int high = weight(col, block * 32 + p + 1);
           const std::size_t byte = group_block * 256 + p / 4 * 32 + lane * 2 + p % 4 / 2;
           weights[byte] = static_cast<std::uint8_t>((low + 8) | ((high + 8) << 4));
+          canonical[(col * blocks + block) * 16 + p / 2] = weights[byte];
           sums[slot] += low + high;
         }
       }
     }
-    const auto run = [&] {
-      MatMulNBitsAccuracy4Float32Avx2(a.data(), weights.data(), sums.data(), scales.data(),
-                                      bias.data(), actual.data(), rows, k, n, max_participants);
+    PackMatMulNBitsDepthPairs(canonical.data(), paired.data(), k, n);
+    const auto run = [&](bool depth_pairs) {
+      if (depth_pairs) {
+        MatMulNBitsAccuracy4DepthPairsAvx2(a.data(), paired.data(), paired_scales.data(),
+                                           bias.data(), actual.data(), rows, k, n,
+                                           max_participants);
+      } else {
+        MatMulNBitsAccuracy4Float32Avx2(a.data(), weights.data(), sums.data(), scales.data(),
+                                        bias.data(), actual.data(), rows, k, n, max_participants);
+      }
     };
     const auto check_result = [&] {
       for (std::size_t row = 0; row < rows; ++row) {
@@ -488,33 +504,37 @@ TEST(MatMulNBits, Avx2AccuracyFourSchedulesDecodeColumnsAndPrefillRows) {
       }
       EXPECT_EQ(actual.back(), -42.0f);
     };
-    ConcurrentExecutor executor;
-    const ExecutionExecutorView view{&executor, 8, &ConcurrentExecutor::Run};
-    {
-      const ExecutionExecutorScope scope(&view);
-      run();
-    }
-    if (n == wide) {
-      EXPECT_EQ(executor.dispatches, 1);
-      EXPECT_GT(executor.blocks, 1);
-      EXPECT_LE(executor.blocks, max_participants);
-    } else {
-      EXPECT_EQ(executor.dispatches, 0);
-    }
-    check_result();
-
-    if (rows == 1 && n == wide) {
+    for (const bool depth_pairs : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << "depth_pairs=" << depth_pairs);
       std::fill(actual.begin(), actual.end(), -42.0f);
-      InlineExecutor outer_executor;
-      const ExecutionExecutorView outer_view{&outer_executor, 8, &InlineExecutor::Run};
-      const ExecutionExecutorScope scope(&outer_view);
-      ExecuteRanges(2, ExecutionSchedule{1, 1, 2}, [&](std::int64_t begin, std::int64_t) {
-        if (begin == 0) {
-          run();
-        }
-      });
-      EXPECT_EQ(outer_executor.dispatches, 1);
+      ConcurrentExecutor executor;
+      const ExecutionExecutorView view{&executor, 8, &ConcurrentExecutor::Run};
+      {
+        const ExecutionExecutorScope scope(&view);
+        run(depth_pairs);
+      }
+      if (n == wide) {
+        EXPECT_EQ(executor.dispatches, 1);
+        EXPECT_GT(executor.blocks, 1);
+        EXPECT_LE(executor.blocks, max_participants);
+      } else {
+        EXPECT_EQ(executor.dispatches, 0);
+      }
       check_result();
+
+      if (rows == 1 && n == wide) {
+        std::fill(actual.begin(), actual.end(), -42.0f);
+        InlineExecutor outer_executor;
+        const ExecutionExecutorView outer_view{&outer_executor, 8, &InlineExecutor::Run};
+        const ExecutionExecutorScope scope(&outer_view);
+        ExecuteRanges(2, ExecutionSchedule{1, 1, 2}, [&](std::int64_t begin, std::int64_t) {
+          if (begin == 0) {
+            run(depth_pairs);
+          }
+        });
+        EXPECT_EQ(outer_executor.dispatches, 1);
+        check_result();
+      }
     }
   }
 }

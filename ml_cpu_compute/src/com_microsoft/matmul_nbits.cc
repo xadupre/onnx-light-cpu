@@ -28,6 +28,10 @@ void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_
                                      const std::int32_t *weight_sums, const float *block_scales,
                                      const float *bias, float *y, std::size_t rows, std::size_t k,
                                      std::size_t n, std::int64_t max_participants);
+void MatMulNBitsAccuracy4DepthPairsAvx2(const float *a, const std::uint8_t *weights,
+                                        const float *scales, const float *bias, float *y,
+                                        std::size_t rows, std::size_t k, std::size_t n,
+                                        std::int64_t max_participants);
 #endif
 
 #if defined(ML_CPU_COMPUTE_HAVE_AVX512VNNI) && defined(ML_CPU_COMPUTE_HAVE_AVX512BW)
@@ -469,19 +473,74 @@ void MatMulNBitsEncodedInt3Typed(const void *a_raw, const std::uint8_t *b, const
       });
 }
 
-} // namespace
+enum class Accuracy4Isa { kNone, kAvx2, kAvx512Vnni };
 
-bool MatMulNBitsAccuracy4Float32Available() {
+Accuracy4Isa SelectAccuracy4Isa() {
 #if defined(ML_CPU_COMPUTE_HAVE_AVX512VNNI) && defined(ML_CPU_COMPUTE_HAVE_AVX512BW)
   if (CpuSupportsAvx512Vnni() && CpuSupportsAvx512BW()) {
-    return true;
+    return Accuracy4Isa::kAvx512Vnni;
   }
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2
-  return DetectSimdLevel() >= SimdLevel::kAVX2;
-#else
-  return false;
+  if (DetectSimdLevel() >= SimdLevel::kAVX2) {
+    return Accuracy4Isa::kAvx2;
+  }
 #endif
+  return Accuracy4Isa::kNone;
+}
+
+Accuracy4Isa SelectedAccuracy4Isa() {
+  static const Accuracy4Isa isa = SelectAccuracy4Isa();
+  return isa;
+}
+
+} // namespace
+
+bool MatMulNBitsAccuracy4Float32Available() {
+  return SelectedAccuracy4Isa() != Accuracy4Isa::kNone;
+}
+
+bool MatMulNBitsAccuracy4UsesDepthPairs(std::size_t k, std::size_t n) {
+  return k != 0 && k % 64 == 0 && n % 16 == 0 && SelectedAccuracy4Isa() == Accuracy4Isa::kAvx2;
+}
+
+void PackMatMulNBitsDepthPairs(const std::uint8_t *b, std::uint8_t *weights, std::size_t k,
+                               std::size_t n) {
+  if (k % 64 != 0 || n % 16 != 0) {
+    throw std::invalid_argument("MatMulNBits depth pairs require K divisible by 64 and N by 16.");
+  }
+  CheckedMultiply(k, n, "MatMulNBits", "depth-pair weight count");
+  const std::size_t pairs = k / 64;
+  constexpr std::size_t columns = kMatMulNBitsDepthPairColumns;
+  for (std::size_t group = 0; group < n / columns; ++group) {
+    for (std::size_t pair = 0; pair < pairs; ++pair) {
+      std::uint8_t *target = weights + (group * pairs + pair) * columns * 32;
+      for (std::size_t column = 0; column < columns; ++column) {
+        const std::uint8_t *source = b + ((group * columns + column) * pairs + pair) * 32;
+        // The two nibbles of each output byte share a column and an offset within their K block.
+        for (std::size_t byte = 0; byte < 16; ++byte) {
+          const std::uint8_t lo = source[byte];
+          const std::uint8_t hi = source[16 + byte];
+          const std::size_t index = byte / 2 * columns * 4 + column * 4 + byte % 2 * 2;
+          target[index] = (lo & 15) | ((hi & 15) << 4);
+          target[index + 1] = (lo >> 4) | (hi & 0xF0);
+        }
+      }
+    }
+  }
+}
+
+void MatMulNBitsAccuracy4DepthPairs(const float *a, const std::uint8_t *weights,
+                                    const float *scales, const float *bias, float *y,
+                                    std::size_t rows, std::size_t k, std::size_t n,
+                                    std::int64_t max_participants) {
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+  if (MatMulNBitsAccuracy4UsesDepthPairs(k, n)) {
+    MatMulNBitsAccuracy4DepthPairsAvx2(a, weights, scales, bias, y, rows, k, n, max_participants);
+    return;
+  }
+#endif
+  throw std::invalid_argument("MatMulNBits accuracy-level-4 depth pairs are unavailable.");
 }
 
 void MatMulNBitsAccuracy4Float32(const float *a, const std::uint8_t *packed_weights,
@@ -489,14 +548,14 @@ void MatMulNBitsAccuracy4Float32(const float *a, const std::uint8_t *packed_weig
                                  const float *bias, float *y, std::size_t rows, std::size_t k,
                                  std::size_t n, std::int64_t max_participants) {
 #if defined(ML_CPU_COMPUTE_HAVE_AVX512VNNI) && defined(ML_CPU_COMPUTE_HAVE_AVX512BW)
-  if (CpuSupportsAvx512Vnni() && CpuSupportsAvx512BW()) {
+  if (SelectedAccuracy4Isa() == Accuracy4Isa::kAvx512Vnni) {
     MatMulNBitsAccuracy4Float32Avx512Vnni(a, packed_weights, weight_sums, block_scales, bias, y,
                                           rows, k, n, max_participants);
     return;
   }
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2
-  if (DetectSimdLevel() >= SimdLevel::kAVX2) {
+  if (SelectedAccuracy4Isa() == Accuracy4Isa::kAvx2) {
     MatMulNBitsAccuracy4Float32Avx2(a, packed_weights, weight_sums, block_scales, bias, y, rows, k,
                                     n, max_participants);
     return;

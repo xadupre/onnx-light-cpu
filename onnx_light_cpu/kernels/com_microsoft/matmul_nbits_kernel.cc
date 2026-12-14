@@ -121,6 +121,19 @@ void RequireShape(const Tensor &tensor, std::initializer_list<std::int64_t> expe
   }
 }
 
+bool UseInt4DepthPairs(const MatMulNBitsAttributes &attributes) {
+  return attributes.bits == 4 &&
+         ml_cpu_compute::MatMulNBitsAccuracy4UsesDepthPairs(static_cast<std::size_t>(attributes.k),
+                                                            static_cast<std::size_t>(attributes.n));
+}
+
+std::string PreparedRepresentation(const MatMulNBitsAttributes &attributes) {
+  if (UseInt4DepthPairs(attributes)) {
+    return "MatMulNBits:int4-depth-pairs-v1";
+  }
+  return "MatMulNBits:int" + std::to_string(attributes.bits) + "-v1";
+}
+
 std::string PreparedCacheKey(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
                              const MatMulNBitsAttributes &attributes, const Tensor &b,
                              const Tensor &scales) {
@@ -131,7 +144,7 @@ std::string PreparedCacheKey(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
     }
   }
   std::ostringstream key;
-  key << "MatMulNBits:int" << attributes.bits << "-v1";
+  key << PreparedRepresentation(attributes);
   for (const auto &source : {node.input(1), node.input(2)}) {
     key << ':' << source.size() << ':' << source;
   }
@@ -155,8 +168,7 @@ struct MatMulNBitsKernel::PreparedInt4Plan {
         blocks((k + 31) / 32), data_type(static_cast<RuntimeDataType>(scales.data_type)),
         vnni_weights(ml_cpu_compute::CheckedMultiply(k, n, "MatMulNBits", "prepared weight count") /
                      2),
-        vnni_weight_sums(
-            ml_cpu_compute::CheckedMultiply(blocks, n, "MatMulNBits", "prepared weight sum count")),
+        vnni_weight_sums(WeightSumBytes(attributes) / sizeof(std::int32_t)),
         vnni_scales(
             ml_cpu_compute::CheckedMultiply(blocks, n, "MatMulNBits", "prepared scale count")),
         max_participants(tuning.max_participants) {
@@ -171,6 +183,9 @@ struct MatMulNBitsKernel::PreparedInt4Plan {
   }
 
   static std::size_t WeightSumBytes(const MatMulNBitsAttributes &attributes) {
+    if (UseInt4DepthPairs(attributes)) {
+      return 0;
+    }
     const std::size_t blocks = (static_cast<std::size_t>(attributes.k) + 31) / 32;
     return ml_cpu_compute::CheckedByteSize(
         ml_cpu_compute::CheckedMultiply(blocks, static_cast<std::size_t>(attributes.n),
@@ -203,6 +218,29 @@ struct MatMulNBitsKernel::PreparedInt4Plan {
     const auto *packed_values = b.bytes();
     const auto *scale_float = reinterpret_cast<const float *>(scales.bytes());
     const auto *scale_half = reinterpret_cast<const std::uint16_t *>(scales.bytes());
+    const auto read_scale = [&](std::size_t index) {
+      if (data_type == RuntimeDataType::FLOAT) {
+        return scale_float[index];
+      }
+      if (data_type == RuntimeDataType::FLOAT16) {
+        return ml_cpu_compute::detail::Float16BitsToFloat(scale_half[index]);
+      }
+      return ml_cpu_compute::detail::Bfloat16BitsToFloat(scale_half[index]);
+    };
+    if (UseInt4DepthPairs(attributes)) {
+      ml_cpu_compute::PackMatMulNBitsDepthPairs(packed_values, vnni_weights, k, n);
+      constexpr std::size_t columns = ml_cpu_compute::kMatMulNBitsDepthPairColumns;
+      for (std::size_t group = 0; group < n / columns; ++group) {
+        for (std::size_t block = 0; block < blocks; ++block) {
+          for (std::size_t lane = 0; lane < columns; ++lane) {
+            const std::size_t column = group * columns + lane;
+            vnni_scales[(group * blocks + block) * columns + lane] =
+                read_scale(column * blocks + block);
+          }
+        }
+      }
+      return;
+    }
     const std::size_t column_groups = n / 16;
     for (std::size_t group = 0; group < column_groups; ++group) {
       for (std::size_t block = 0; block < blocks; ++block) {
@@ -218,16 +256,7 @@ struct MatMulNBitsKernel::PreparedInt4Plan {
         for (std::size_t lane = 0; lane < 16; ++lane) {
           const std::size_t column = group * 16 + lane;
           const std::size_t target = (group * blocks + block) * 16 + lane;
-          const std::size_t scale_index = column * blocks + block;
-          if (data_type == RuntimeDataType::FLOAT) {
-            vnni_scales[target] = scale_float[scale_index];
-          } else if (data_type == RuntimeDataType::FLOAT16) {
-            vnni_scales[target] =
-                ml_cpu_compute::detail::Float16BitsToFloat(scale_half[scale_index]);
-          } else {
-            vnni_scales[target] =
-                ml_cpu_compute::detail::Bfloat16BitsToFloat(scale_half[scale_index]);
-          }
+          vnni_scales[target] = read_scale(column * blocks + block);
           std::int32_t sum = 0;
           for (std::size_t offset = 0; offset < 16; ++offset) {
             const std::uint8_t byte = packed_values[(column * blocks + block) * 16 + offset];
@@ -398,8 +427,7 @@ void MatMulNBitsKernel::DeclarePreparations(const std::unordered_set<std::string
     preparation.info.source_inputs.push_back(node_->input(2));
   }
   preparation.info.representation =
-      encoded ? "MatMulNBits:encoded-view-v1"
-              : "MatMulNBits:int" + std::to_string(attributes_.bits) + "-v1";
+      encoded ? "MatMulNBits:encoded-view-v1" : PreparedRepresentation(attributes_);
   std::ostringstream output_slot;
   output_slot << preparation.info.representation;
   for (const auto &source : preparation.info.source_inputs) {
@@ -780,6 +808,20 @@ Tensor MatMulNBitsKernel::Compute(const Tensor &a, const Tensor &b, const Tensor
     }
   }
   if (prepared_weights != nullptr) {
+    const auto run_prepared = [&](const float *input, const float *float_bias, float *output) {
+      if (UseInt4DepthPairs(attributes_)) {
+        if (rt != nullptr) {
+          rt->RecordKernelUsage(rows == 1 ? "int4_avx2_depth_pairs_gemv" : "int4_avx2_depth_pairs");
+        }
+        ml_cpu_compute::MatMulNBitsAccuracy4DepthPairs(input, prepared_weights, prepared_scales,
+                                                       float_bias, output, rows, k, n,
+                                                       prepared_max_participants);
+      } else {
+        ml_cpu_compute::MatMulNBitsAccuracy4Float32(input, prepared_weights, prepared_weight_sums,
+                                                    prepared_scales, float_bias, output, rows, k, n,
+                                                    prepared_max_participants);
+      }
+    };
     if (data_type == RuntimeDataType::FLOAT16 || data_type == RuntimeDataType::BFLOAT16) {
       struct HalfScratch {
         std::vector<float> a;
@@ -807,9 +849,7 @@ Tensor MatMulNBitsKernel::Compute(const Tensor &a, const Tensor &b, const Tensor
         }
         float_bias = scratch.bias.data();
       }
-      ml_cpu_compute::MatMulNBitsAccuracy4Float32(
-          scratch.a.data(), prepared_weights, prepared_weight_sums, prepared_scales, float_bias,
-          scratch.y.data(), rows, k, n, prepared_max_participants);
+      run_prepared(scratch.a.data(), float_bias, scratch.y.data());
       auto *half_y = reinterpret_cast<std::uint16_t *>(y.mutable_bytes());
       if (data_type == RuntimeDataType::FLOAT16) {
         ml_cpu_compute::detail::ConvertFloat32ToFloat16(scratch.y.data(), half_y, output_count);
@@ -818,10 +858,9 @@ Tensor MatMulNBitsKernel::Compute(const Tensor &a, const Tensor &b, const Tensor
       }
       return y;
     }
-    ml_cpu_compute::MatMulNBitsAccuracy4Float32(
-        reinterpret_cast<const float *>(a.bytes()), prepared_weights, prepared_weight_sums,
-        prepared_scales, bias == nullptr ? nullptr : reinterpret_cast<const float *>(bias->bytes()),
-        reinterpret_cast<float *>(y.mutable_bytes()), rows, k, n, prepared_max_participants);
+    run_prepared(reinterpret_cast<const float *>(a.bytes()),
+                 bias == nullptr ? nullptr : reinterpret_cast<const float *>(bias->bytes()),
+                 reinterpret_cast<float *>(y.mutable_bytes()));
     return y;
   }
   ml_cpu_compute::MatMulNBits(
