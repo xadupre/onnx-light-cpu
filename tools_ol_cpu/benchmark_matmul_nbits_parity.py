@@ -55,7 +55,9 @@ def projections():
     }
 
 
-def memory_accounting(m, k, n, dtype, block_size=BLOCK_SIZE, *, threads=1, accuracy_level=0):
+def memory_accounting(
+    m, k, n, dtype, block_size=BLOCK_SIZE, *, threads=1, accuracy_level=0, depth_pairs=False
+):
     """Analytical payloads only: not allocator peaks, process RSS or measurements."""
     itemsize = 4 if dtype == "float32" else 2
     blocks = (k + block_size - 1) // block_size
@@ -64,6 +66,12 @@ def memory_accounting(m, k, n, dtype, block_size=BLOCK_SIZE, *, threads=1, accur
     accuracy4_participants = min(threads, 32, (m + 7) // 8)
     panel_workspace = (32 * 32 + 8 * 32 + 8 * 32) * 4
     accuracy4_workspace = 8 * k + 8 * blocks * 4
+    prepared = dtype == "float32" and accuracy_level == 4
+    if depth_pairs:
+        prepared = True
+        # Column-parallel decode shares scratch; prefill uses one tile per worker.
+        accuracy4_participants = 1 if m <= 2 else min(threads, 32, (m + 1) // 2)
+        accuracy4_workspace = min(m, 4) * (k + blocks * 8)
     return {
         "kind": "analytical; excludes runtime/ORT arenas, model copies and thread stacks",
         "packed_initializer_bytes": n * blocks * (block_size // 2),
@@ -79,21 +87,22 @@ def memory_accounting(m, k, n, dtype, block_size=BLOCK_SIZE, *, threads=1, accur
         ),
         "kernel_full_weight_copy_bytes_per_run": 0,
         "kernel_full_input_conversion_copy_bytes_per_run": 0,
-        "kernel_prepared_packed_weight_bytes": (
-            k * n // 2 if dtype == "float32" and accuracy_level == 4 else 0
-        ),
-        "kernel_prepared_weight_sum_bytes": (
-            n * blocks * 4 if dtype == "float32" and accuracy_level == 4 else 0
-        ),
-        "kernel_prepared_scale_bytes": (
-            n * blocks * 4 if dtype == "float32" and accuracy_level == 4 else 0
-        ),
-        "kernel_accuracy4_workspace_bytes_per_worker": (
-            accuracy4_workspace if dtype == "float32" and accuracy_level == 4 else 0
-        ),
+        "kernel_prepared_packed_weight_bytes": k * n // 2 if prepared else 0,
+        "kernel_prepared_weight_sum_bytes": n * blocks * 4 if prepared and not depth_pairs else 0,
+        "kernel_prepared_scale_bytes": n * blocks * 4 if prepared else 0,
+        "kernel_accuracy4_workspace_bytes_per_worker": accuracy4_workspace if prepared else 0,
         "kernel_accuracy4_workspace_bytes_total_upper_bound": (
-            accuracy4_workspace * accuracy4_participants
-            if dtype == "float32" and accuracy_level == 4
+            (
+                accuracy4_workspace * accuracy4_participants
+                if depth_pairs
+                else max(
+                    accuracy4_workspace * accuracy4_participants,
+                    min(m, 4)
+                    * (k + blocks * (8 if m == 1 else 4))
+                    * (1 if m <= 2 else min(threads, 32, (m + 1) // 2)),
+                )
+            )
+            if prepared
             else 0
         ),
         "kernel_activation_panel_write_bytes_per_run": m * k * ((n + 31) // 32) * 4,
@@ -342,7 +351,17 @@ def run_case(name, m, k, n, dtype, *, threads=1, repeat=3, warmup=1, accuracy_le
                 ),
             }
             if bits == 8
-            else memory_accounting(m, k, n, dtype, threads=threads, accuracy_level=accuracy_level)
+            else memory_accounting(
+                m,
+                k,
+                n,
+                dtype,
+                threads=threads,
+                accuracy_level=accuracy_level,
+                depth_pairs=any(
+                    path.startswith("int4_avx2_depth_pairs") for path in kernel_paths
+                ),
+            )
         ),
     }
 

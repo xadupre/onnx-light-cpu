@@ -2440,6 +2440,51 @@ TEST(ComputeAttentionFloat32Streaming, GroupedQueryTilesPreserveUnsafeValueFront
 #endif
 }
 
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
+TEST(ComputeAttentionFloat32Streaming, LongCausalGroupedQueryTilesMatchMaterialized) {
+  if (ml_cpu_compute::DetectSimdLevel() != ml_cpu_compute::SimdLevel::kAVX2 ||
+      !ml_cpu_compute::CpuSupportsFma()) {
+    GTEST_SKIP() << "AVX2/FMA grouped-query tiles are unavailable";
+  }
+  constexpr std::int64_t length = 513, dim = 128, q_heads = 4, kv_heads = 2;
+  AttentionDescriptor descriptor;
+  descriptor.q_num_heads = q_heads;
+  descriptor.kv_num_heads = kv_heads;
+  descriptor.is_causal = true;
+  const std::int64_t qs[] = {1, length, q_heads * dim};
+  const std::int64_t kvs[] = {1, length, kv_heads * dim};
+  const AttentionPlan plan(descriptor, AttentionLayout::kRank3, qs, kvs, kvs, {},
+                           AttentionMaskKind::kNone);
+  auto q = RandomTensor(length * q_heads * dim, 391);
+  auto k = RandomTensor(length * kv_heads * dim, 392);
+  auto v = RandomTensor(k.size(), 393);
+  std::vector<float> actual(q.size()), expected(q.size());
+  ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
+                                                      expected.data());
+  ml_cpu_compute::AttentionExecutionInfo info;
+  ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr, actual.data(),
+                                   nullptr, nullptr, nullptr, &info);
+  EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
+  EXPECT_EQ(info.query_tile, 64u);
+  ExpectClose(actual, expected);
+
+  std::fill(q.begin(), q.end(), 0.0f);
+  std::fill(k.begin(), k.end(), 0.0f);
+  std::fill(v.begin(), v.end(), 1.0f);
+  for (float unsafe : {std::numeric_limits<float>::quiet_NaN(),
+                       std::numeric_limits<float>::infinity(), std::numeric_limits<float>::max()}) {
+    SCOPED_TRACE(unsafe);
+    v[20 * kv_heads * dim] = unsafe;
+    ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr, actual.data(),
+                                     nullptr, nullptr, nullptr, &info);
+    EXPECT_EQ(info.query_tile, 16u);
+    for (std::size_t i = 0; i < 16 * q_heads * dim; ++i) {
+      EXPECT_FLOAT_EQ(actual[i], 1.0f);
+    }
+  }
+}
+#endif
+
 TEST(ComputeAttentionFloat32Streaming, ShortTilesAndValueProductsMatchMaterialized) {
   for (const auto &[q_len, kv_len, dim, vdim] :
        {std::tuple{7, 17, 16, 16},      std::tuple{8, 17, 16, 16},

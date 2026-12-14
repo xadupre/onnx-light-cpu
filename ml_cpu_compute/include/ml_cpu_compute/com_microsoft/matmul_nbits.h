@@ -36,6 +36,18 @@ void MatMulNBitsAccuracy4Float32(const float *a, const std::uint8_t *packed_weig
                                  const float *bias, float *y, std::size_t rows, std::size_t k,
                                  std::size_t n, std::int64_t max_participants);
 
+// AVX2 alternative for complete pairs of K=32 blocks and complete N=16 panels.
+// The same weights and scales serve all row counts; no weight-sum buffer is needed.
+// Scales are ordered by column group, K block, then column within the group.
+inline constexpr std::size_t kMatMulNBitsDepthPairColumns = 8;
+bool MatMulNBitsAccuracy4UsesDepthPairs(std::size_t k, std::size_t n);
+void PackMatMulNBitsDepthPairs(const std::uint8_t *b, std::uint8_t *weights, std::size_t k,
+                               std::size_t n);
+void MatMulNBitsAccuracy4DepthPairs(const float *a, const std::uint8_t *weights,
+                                    const float *scales, const float *bias, float *y,
+                                    std::size_t rows, std::size_t k, std::size_t n,
+                                    std::int64_t max_participants);
+
 bool MatMulNBitsInt8Float32Available();
 const char *MatMulNBitsInt8Implementation();
 std::size_t MatMulNBitsInt8WorkspaceElements(
