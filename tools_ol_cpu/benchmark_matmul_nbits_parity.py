@@ -92,7 +92,18 @@ def memory_accounting(
         "kernel_prepared_scale_bytes": n * blocks * 4 if prepared else 0,
         "kernel_accuracy4_workspace_bytes_per_worker": accuracy4_workspace if prepared else 0,
         "kernel_accuracy4_workspace_bytes_total_upper_bound": (
-            accuracy4_workspace * accuracy4_participants if prepared else 0
+            (
+                accuracy4_workspace * accuracy4_participants
+                if depth_pairs
+                else max(
+                    accuracy4_workspace * accuracy4_participants,
+                    min(m, 4)
+                    * (k + blocks * (8 if m == 1 else 4))
+                    * (1 if m <= 2 else min(threads, 32, (m + 1) // 2)),
+                )
+            )
+            if prepared
+            else 0
         ),
         "kernel_activation_panel_write_bytes_per_run": m * k * ((n + 31) // 32) * 4,
         "kernel_dequantized_panel_write_bytes_upper_bound": (
