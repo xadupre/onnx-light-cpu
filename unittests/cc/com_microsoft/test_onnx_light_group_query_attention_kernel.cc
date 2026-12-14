@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/half_conversion.h"
 #include "onnx_light_cpu/kernels/attention/attention_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/group_query_attention_kernel.h"
@@ -268,6 +269,57 @@ TEST(OnnxLightGroupQueryAttentionKernel, StatelessPathMatchesDelegatedAttentionK
   for (std::int64_t i = 0; i < output.element_count(); ++i) {
     EXPECT_NEAR(actual_data[i], expected_data[i], 1e-5f) << i;
   }
+}
+
+TEST(OnnxLightGroupQueryAttentionKernel, ParallelPresentCachePreservesEachBatchAndHead) {
+  constexpr std::int64_t batch = 2, heads = 3, past = 2051, dim = 32, vdim = 48;
+  const NodeProto node = MakeGqaNode(2 * heads, heads, true, false, true);
+  onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
+  const auto make = [](const Shape &shape, std::size_t size, std::size_t seed) {
+    std::vector<float> values(size);
+    for (std::size_t i = 0; i < size; ++i) {
+      values[i] = static_cast<float>((i * 19 + seed) % 131'071) / 131'072.0f;
+    }
+    return Tensor::FromFloat("", shape, values);
+  };
+  const Tensor q = make({batch, 1, 2 * heads * dim}, batch * 2 * heads * dim, 81);
+  const Tensor k = make({batch, 1, heads * dim}, batch * heads * dim, 91);
+  const Tensor v = make({batch, 1, heads * vdim}, batch * heads * vdim, 92);
+  const Tensor pk = make({batch, heads, past, dim}, batch * heads * past * dim, 41);
+  const Tensor pv = make({batch, heads, past, vdim}, batch * heads * past * vdim, 42);
+  const Tensor lengths = Tensor::FromInt32("", {batch}, {past, past});
+  const Tensor total = Tensor::FromInt32("", {}, {past + 1});
+  std::int64_t dispatches = 0;
+  const ml_cpu_compute::ExecutionExecutorView executor{
+      &dispatches, 4,
+      [](void *context, std::int64_t count, void *task, ml_cpu_compute::ExecutionBlockFn run) {
+        ++*static_cast<std::int64_t *>(context);
+        for (std::int64_t block = count; block-- > 0;) {
+          run(task, block);
+        }
+      }};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&executor);
+  Tensor present_key, present_value;
+  kernel(node, q, k, v, lengths, total, &pk, &pv, nullptr, nullptr, nullptr, nullptr, nullptr,
+         &present_key, &present_value);
+  EXPECT_GE(dispatches, 2);
+
+  const auto check = [&](const Tensor &present, const Tensor &cache, const Tensor &current,
+                         std::int64_t width) {
+    const Shape shape{batch, heads, past + 1, width};
+    ASSERT_EQ(present.shape, shape);
+    for (std::int64_t row = 0; row < batch * heads; ++row) {
+      const auto *output = present.AsFloat() + row * (past + 1) * width;
+      EXPECT_EQ(
+          std::memcmp(output, cache.AsFloat() + row * past * width, past * width * sizeof(float)),
+          0);
+      EXPECT_EQ(std::memcmp(output + past * width, current.AsFloat() + row * width,
+                            width * sizeof(float)),
+                0);
+    }
+  };
+  check(present_key, pk, k, dim);
+  check(present_value, pv, v, vdim);
 }
 
 TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvMatchesSeparateInputsWithRotaryAndCache) {

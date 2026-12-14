@@ -664,6 +664,20 @@ bool UseAvx2AttentionTiles(const AttentionPlan &plan) {
 #endif
 }
 
+constexpr std::size_t kLongCausalGqaQueryBlock = 64;
+
+bool UseAvx2LongCausalGqaTiles(const AttentionPlan &plan) {
+  const std::size_t value_row = plan.kv_num_heads * plan.v_head_dim;
+  return UseAvx2AttentionTiles(plan) && plan.layout == AttentionLayout::kRank3 &&
+         plan.group_size > 1 && plan.causal && !plan.finite_causal_mask && plan.past_length == 0 &&
+         plan.q_length >= 512 && plan.q_length == plan.kv_length && plan.head_dim == 128 &&
+         plan.v_head_dim == 128 && plan.mask_kind == AttentionMaskKind::kNone &&
+         plan.left_window_size < 0 && plan.right_window_size < 0 && plan.softcap == 0.0f &&
+         static_cast<std::size_t>(plan.v_strides.head) == plan.v_head_dim &&
+         static_cast<std::size_t>(plan.v_strides.sequence) == value_row &&
+         static_cast<std::size_t>(plan.v_strides.batch) == plan.kv_length * value_row;
+}
+
 std::size_t AttentionKvBlock(const AttentionPlan &plan) {
   constexpr std::size_t kDefaultKvBlock = 512;
   constexpr std::size_t kLargeHeadKvBlock = 512;
@@ -1616,7 +1630,13 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
       CheckedProduct({kv_heads, plan.kv_length, plan.v_head_dim}, "Attention",
                      "shared converted value element count");
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
-  if (query_block > 16 && UseAvx2GroupedQueryTiles(plan)) {
+  const bool long_causal_gqa = std::is_same_v<Codec, Float32Codec> && nonpad_kv_seqlen == nullptr &&
+                               UseAvx2LongCausalGqaTiles(plan);
+  if (long_causal_gqa) {
+    // Amortize K/V packing and GEMM setup over more queries during prefill.
+    query_block = kLongCausalGqaQueryBlock;
+  }
+  if (query_block > 16 && (long_causal_gqa || UseAvx2GroupedQueryTiles(plan))) {
     // Wider dense tiles must not introduce zero-times-NaN/Inf into earlier causal rows.
     bool safe_values = false;
     if constexpr (std::is_same_v<Codec, Float32Codec>) {
@@ -2249,7 +2269,8 @@ std::size_t AttentionPeakMemoryBytes(const AttentionPlan &plan) {
   }
 
   // Metadata-only plans do not establish head-sink absence for one-key inputs.
-  const std::size_t br = AttentionQueryBlock(plan);
+  const std::size_t br =
+      UseAvx2LongCausalGqaTiles(plan) ? kLongCausalGqaQueryBlock : AttentionQueryBlock(plan);
   const std::size_t bc = AttentionKvBlock(plan);
   const std::size_t conversion = AttentionConversionKvBlock(plan);
   const std::size_t widths = add(plan.head_dim, plan.v_head_dim);

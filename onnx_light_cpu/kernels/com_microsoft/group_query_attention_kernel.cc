@@ -6,6 +6,7 @@
 #include "onnx_light_cpu/kernels/execution.h"
 
 #include "ml_cpu_compute/checked_arithmetic.h"
+#include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/half_conversion.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
 #include "onnx_light_cpu/schemas/com_microsoft/op_schema.h"
@@ -13,6 +14,7 @@
 #include "onnx_core/runtime/kernels/kernel_dispatch_table.h"
 #include "onnx_core/runtime/kernels/node_helpers.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -557,32 +559,31 @@ Tensor MakePresentCache(RuntimeContext *rt, int output_slot, DataType dtype, std
           ? rt->MakeOutputTensor(output_slot, static_cast<std::int32_t>(dtype), shape, total_bytes)
           : rt_ns::MakeOutputTensor(static_cast<std::int32_t>(dtype), shape, total_bytes, nullptr);
   std::uint8_t *dst = present.mutable_bytes();
-  if (past_length > 0) {
+  if (past_length > 0 && total_bytes != 0) {
     const std::uint8_t *past_bytes = past->bytes();
-    const std::size_t row_bytes = ml_cpu_compute::CheckedByteSize(
-        static_cast<std::size_t>(ml_cpu_compute::CheckedIndexMultiply(
-            past_length, dim, "GroupQueryAttention", "past cache row size")),
-        element_bytes, "GroupQueryAttention", "past cache row byte size");
-    for (std::int64_t b = 0; b < batch; ++b) {
-      for (std::int64_t h = 0; h < heads; ++h) {
-        const std::size_t row = ml_cpu_compute::CheckedAdd(
-            ml_cpu_compute::CheckedMultiply(static_cast<std::size_t>(b),
-                                            static_cast<std::size_t>(heads), "GroupQueryAttention",
-                                            "past cache row offset"),
-            static_cast<std::size_t>(h), "GroupQueryAttention", "past cache row offset");
-        const std::size_t src_offset = ml_cpu_compute::CheckedByteSize(
-            ml_cpu_compute::CheckedProduct(
-                {row, static_cast<std::size_t>(past_length), static_cast<std::size_t>(dim)},
-                "GroupQueryAttention", "past cache source offset"),
-            element_bytes, "GroupQueryAttention", "past cache source byte offset");
-        const std::size_t dst_offset = ml_cpu_compute::CheckedByteSize(
-            ml_cpu_compute::CheckedProduct(
-                {row, static_cast<std::size_t>(total_length), static_cast<std::size_t>(dim)},
-                "GroupQueryAttention", "past cache destination offset"),
-            element_bytes, "GroupQueryAttention", "past cache destination byte offset");
-        std::memcpy(dst + dst_offset, past_bytes + src_offset, row_bytes);
-      }
-    }
+    const auto row_count = static_cast<std::size_t>(batch) * static_cast<std::size_t>(heads);
+    const std::size_t dst_row_bytes = total_bytes / row_count;
+    const std::size_t src_row_bytes = dst_row_bytes / static_cast<std::size_t>(total_length) *
+                                      static_cast<std::size_t>(past_length);
+    const std::size_t past_size = row_count * src_row_bytes;
+    constexpr std::size_t kCopyChunk = 256 * 1024;
+    const std::size_t chunks = 1 + (past_size - 1) / kCopyChunk;
+    const ml_cpu_compute::ExecutionSchedule schedule{4, 2, ml_cpu_compute::ExecutionThreadCount()};
+    // Split even a single KV head across workers while leaving room for its new tokens.
+    ml_cpu_compute::ExecuteRanges(
+        static_cast<std::int64_t>(chunks), schedule, [&](std::int64_t begin, std::int64_t end) {
+          std::size_t pos = static_cast<std::size_t>(begin) * kCopyChunk;
+          const std::size_t limit = static_cast<std::size_t>(end) == chunks
+                                        ? past_size
+                                        : static_cast<std::size_t>(end) * kCopyChunk;
+          while (pos < limit) {
+            const std::size_t row = pos / src_row_bytes;
+            const std::size_t offset = pos % src_row_bytes;
+            const std::size_t count = std::min(limit - pos, src_row_bytes - offset);
+            std::memcpy(dst + row * dst_row_bytes + offset, past_bytes + pos, count);
+            pos += count;
+          }
+        });
   }
   const std::uint8_t *current_bytes = current.bytes();
   const std::int64_t hidden = ml_cpu_compute::CheckedIndexMultiply(

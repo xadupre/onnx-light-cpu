@@ -19,6 +19,10 @@
 
 namespace ml_cpu_compute {
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2
+void MatMulNBitsAccuracy4Float32Avx2(const float *a, const std::uint8_t *packed_weights,
+                                     const std::int32_t *weight_sums, const float *block_scales,
+                                     const float *bias, float *y, std::size_t rows, std::size_t k,
+                                     std::size_t n, std::int64_t max_participants);
 void MatMulNBitsInt8TileAvx2(const ml_cpu_compute::MatMulNBitsInt8Tile &tile);
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVXVNNI
@@ -420,6 +424,121 @@ struct ConcurrentExecutor {
     }
   }
 };
+
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+TEST(MatMulNBits, Avx2AccuracyFourSchedulesDecodeColumnsAndPrefillRows) {
+  if (DetectSimdLevel() < SimdLevel::kAVX2) {
+    GTEST_SKIP() << "AVX2 is unavailable";
+  }
+  constexpr std::size_t k = 1024, blocks = k / 32, wide = 35 * 16, tiny = 48;
+  constexpr std::int64_t max_participants = 3;
+  const auto weight = [](std::size_t col, std::size_t p) {
+    if (p < 64 && col % 8 == 0) {
+      return 7;
+    }
+    return static_cast<int>((col * 3 + p * 5 + col / 16 * 7 + col * p % 7) % 16) - 8;
+  };
+  for (const auto [rows, n] :
+       {std::pair{1u, wide}, std::pair{2u, wide}, std::pair{13u, wide}, std::pair{1u, tiny}}) {
+    SCOPED_TRACE(::testing::Message() << "rows=" << rows << ", columns=" << n);
+    std::vector<std::uint8_t> weights(n * k / 2);
+    std::vector<std::int32_t> sums(n * blocks);
+    std::vector<float> a(rows * k), scales(n * blocks), bias(n), actual(rows * n + 1, -42.0f);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      // The maximum of each block is 127, so activation quantization is exact.
+      if (i % k < 64) {
+        a[i] = i % k < 32 ? 127.0f : -127.0f;
+      } else {
+        a[i] = i % 32 == 0 ? 127.0f : static_cast<float>(static_cast<int>(i * 17 % 255) - 127);
+      }
+    }
+    for (std::size_t col = 0; col < n; ++col) {
+      bias[col] = static_cast<float>(col % 11) / 8.0f;
+      for (std::size_t block = 0; block < blocks; ++block) {
+        const std::size_t group_block = col / 16 * blocks + block;
+        const std::size_t lane = col % 16;
+        const std::size_t slot = group_block * 16 + lane;
+        scales[slot] = static_cast<float>((col + block) % 13 + 1) / 128.0f;
+        for (std::size_t p = 0; p < 32; p += 2) {
+          const int low = weight(col, block * 32 + p);
+          const int high = weight(col, block * 32 + p + 1);
+          const std::size_t byte = group_block * 256 + p / 4 * 32 + lane * 2 + p % 4 / 2;
+          weights[byte] = static_cast<std::uint8_t>((low + 8) | ((high + 8) << 4));
+          sums[slot] += low + high;
+        }
+      }
+    }
+    const auto run = [&] {
+      MatMulNBitsAccuracy4Float32Avx2(a.data(), weights.data(), sums.data(), scales.data(),
+                                      bias.data(), actual.data(), rows, k, n, max_participants);
+    };
+    const auto check_result = [&] {
+      for (std::size_t row = 0; row < rows; ++row) {
+        for (std::size_t col = 0; col < n; ++col) {
+          float expected = bias[col];
+          for (std::size_t block = 0; block < blocks; ++block) {
+            std::int32_t dot = 0;
+            for (std::size_t p = block * 32; p < (block + 1) * 32; ++p) {
+              dot += static_cast<std::int32_t>(a[row * k + p]) * weight(col, p);
+            }
+            expected += static_cast<float>(dot * static_cast<int>((col + block) % 13 + 1)) / 128.0f;
+          }
+          EXPECT_EQ(actual[row * n + col], expected) << row << ',' << col;
+        }
+      }
+      EXPECT_EQ(actual.back(), -42.0f);
+    };
+    ConcurrentExecutor executor;
+    const ExecutionExecutorView view{&executor, 8, &ConcurrentExecutor::Run};
+    {
+      const ExecutionExecutorScope scope(&view);
+      run();
+    }
+    if (n == wide) {
+      EXPECT_EQ(executor.dispatches, 1);
+      EXPECT_GT(executor.blocks, 1);
+      EXPECT_LE(executor.blocks, max_participants);
+    } else {
+      EXPECT_EQ(executor.dispatches, 0);
+    }
+    check_result();
+
+    if (rows == 1 && n == wide) {
+      std::fill(actual.begin(), actual.end(), -42.0f);
+      InlineExecutor outer_executor;
+      const ExecutionExecutorView outer_view{&outer_executor, 8, &InlineExecutor::Run};
+      const ExecutionExecutorScope scope(&outer_view);
+      ExecuteRanges(2, ExecutionSchedule{1, 1, 2}, [&](std::int64_t begin, std::int64_t) {
+        if (begin == 0) {
+          run();
+        }
+      });
+      EXPECT_EQ(outer_executor.dispatches, 1);
+      check_result();
+    }
+  }
+}
+
+TEST(MatMulNBits, Avx2AccuracyFourZeroDepthKeepsBias) {
+  if (DetectSimdLevel() < SimdLevel::kAVX2) {
+    GTEST_SKIP() << "AVX2 is unavailable";
+  }
+  constexpr std::size_t rows = 3, n = 16;
+  std::vector<float> bias(n), actual(rows * n + 1, -42.0f);
+  for (std::size_t col = 0; col < n; ++col) {
+    bias[col] = static_cast<float>(col) - 8.0f;
+  }
+  for (const bool with_bias : {false, true}) {
+    MatMulNBitsAccuracy4Float32Avx2(nullptr, nullptr, nullptr, nullptr,
+                                    with_bias ? bias.data() : nullptr, actual.data(), rows, 0, n,
+                                    8);
+    for (std::size_t i = 0; i < rows * n; ++i) {
+      EXPECT_EQ(actual[i], with_bias ? bias[i % n] : 0.0f);
+    }
+    EXPECT_EQ(actual.back(), -42.0f);
+  }
+}
+#endif
 
 TEST(MatMulNBits, AccuracyThreeParallelMatchesSerial) {
   constexpr std::size_t rows = 128, k = 256, n = 4096;
