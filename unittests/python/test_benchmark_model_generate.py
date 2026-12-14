@@ -43,32 +43,52 @@ class TestBenchmarkModelGenerate(ExtTestCase):
             model = Path(workdir) / "model.onnx"
             _make_model(model, external_data=True, layers=2)
             original_files = {path.name: path.read_bytes() for path in model.parent.iterdir()}
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "tools_ol_cpu.benchmark_model_generate",
-                    str(model),
-                    "--prompt-length",
-                    "3",
-                    "--new-tokens",
-                    "3",
-                    "--threads",
-                    "1",
-                    "--warmup",
-                    "0",
-                    "--repeat",
-                    "1",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-                cwd=Path(__file__).resolve().parents[2],
-                timeout=60,
-            )
-            self.assertIn("Prefill (ms)", result.stdout)
-            self.assertIn("onnx-light-pipeline", result.stdout)
-            self.assertNotIn("DType", result.stdout)
+            command = [
+                sys.executable,
+                "-m",
+                "tools_ol_cpu.benchmark_model_generate",
+                str(model),
+                "--prompt-length",
+                "3",
+                "--new-tokens",
+                "3",
+                "--threads",
+                "1",
+                "--warmup",
+                "1",
+                "--repeat",
+                "2",
+            ]
+            for flags in ([], ["-v"], ["--quiet"]):
+                with self.subTest(flags=flags):
+                    result = subprocess.run(
+                        command + flags,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        cwd=Path(__file__).resolve().parents[2],
+                        timeout=60,
+                    )
+                    self.assertIn("Prefill (ms)", result.stdout)
+                    self.assertIn("onnx-light-pipeline", result.stdout)
+                    self.assertNotIn("DType", result.stdout)
+                    self.assertNotIn("[benchmark_model_generate]", result.stdout)
+                    if flags == ["--quiet"]:
+                        self.assertNotIn("[benchmark_model_generate]", result.stderr)
+                        continue
+                    self.assertIn("[3/3] Benchmarking onnx-light-pipeline", result.stderr)
+                    self.assertIn("onnx-light-cpu (1 threads): done in", result.stderr)
+                    if flags == ["-v"]:
+                        self.assertIn("Saving optimized pipeline", result.stderr)
+                        self.assertIn("Loading and preparing optimized pipeline", result.stderr)
+                        self.assertIn("onnx-light-cpu, 1 threads: warmup 1/1", result.stderr)
+                        self.assertIn("Running prefill (3 prompt tokens)", result.stderr)
+                        self.assertIn("decoding 2 tokens", result.stderr)
+                        self.assertIn(
+                            "onnx-light-cpu, 1 threads: timed generation 2/2", result.stderr
+                        )
+                    else:
+                        self.assertNotIn("timed generation 2/2", result.stderr)
             self.assertEqual(
                 {path.name: path.read_bytes() for path in model.parent.iterdir()}, original_files
             )
@@ -108,6 +128,9 @@ class TestBenchmarkModelGenerate(ExtTestCase):
                     _, tokens = runner.run(prompt, 4)
                     if expected is None:
                         expected = tokens.copy()
+                        state = runner._state
+                    else:
+                        self.assertIs(runner._state, state)
                     self.assertEqualArray(tokens, expected)
                     self.assertEqualArray(tokens[: prompt.shape[1]], prompt[0])
                     self.assertIn("MatMul.prepared_b", used_kernel_names(runner._evaluator))
@@ -117,6 +140,10 @@ class TestBenchmarkModelGenerate(ExtTestCase):
                     _, tokens = runner.run(changed_prompt, 3)
                     self.assertEqual(tokens.shape, (5,))
                     self.assertEqualArray(tokens[:2], changed_prompt[0])
+
+                _, tokens = runner.run(changed_prompt, 4)
+                self.assertEqual(tokens.shape, (6,))
+                self.assertEqualArray(tokens[:2], changed_prompt[0])
 
     def test_pipeline_generates_same_tokens(self):
         expected = self._measure("onnx-light-cpu")["tokens"]

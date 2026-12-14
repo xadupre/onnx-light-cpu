@@ -199,13 +199,15 @@ python -m tools_ol_cpu.benchmark_model_generate path/to/model.onnx \
 
 Each run greedily generates `--new-tokens` consecutive tokens from one random
 prompt. Prefill is the median latency of the prompt plus the first token;
-decode is the median latency of each following token. Session and generator
-creation and native weight preparation are not timed. The onnx-light state
-reuses prepared sessions between runs while resetting the prompt and KV caches;
-this requires an onnx-light build with `GenerationState.prepare()`.
+decode is the median latency of each following token. Progress is printed on
+stderr by default; `-v` shows model setup and individual generations, and
+`--quiet` keeps only the final report. Session and generator creation and
+native weight preparation are not timed. Both onnx-light modes reuse the same
+generation state and prepared sessions between runs, resetting the prompt and
+KV caches. This requires an onnx-light build with `GenerationState.prepare()`.
 The `onnx-light-pipeline` row saves the optimized model as a `PipelineProto`,
-loads it once with `runtime.LoadedRuntimePipeline` and creates a fresh
-generation state for each run, reusing the pipeline's prepared weights.
+and loads it once with `runtime.LoadedRuntimePipeline`, which holds the
+pipeline's prepared weights.
 These APIs are available in onnx-light main
 ([xadupre/onnx-light#6035](https://github.com/xadupre/onnx-light/pull/6035)),
 but not in onnx-light 0.2.8.
