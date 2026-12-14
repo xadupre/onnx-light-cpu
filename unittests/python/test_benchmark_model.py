@@ -15,14 +15,17 @@ PAST_KEY = "past_key_values.0.key"
 PAST_VALUE = "past_key_values.0.value"
 
 
-def _make_model(path, external_data=False, dtype="float32", layers=1):
+def _make_model(path, external_data=False, dtype="float32", layers=1, *, position_ids=True):
     rng = np.random.default_rng(0)
     fp_type = TensorProto.FLOAT16 if dtype == "float16" else TensorProto.FLOAT
     inputs = [
         helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
-        helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"]),
         helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
     ]
+    if position_ids:
+        inputs.append(
+            helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"])
+        )
     outputs = [helper.make_tensor_value_info("logits", fp_type, [1, "sequence", 7])]
     nodes = [
         helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
@@ -87,6 +90,19 @@ class TestBenchmarkModel(ExtTestCase):
                 )
                 self.assertGreater(result["prefill"], 0)
                 self.assertGreater(result["decode"], 0)
+
+    def test_model_without_position_ids(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model, position_ids=False)
+            _prepare_inputs(model, directory, prompt_length=3, threads=1)
+            for phase in ("prefill", "decode"):
+                with np.load(directory / f"{phase}-inputs.npz") as inputs:
+                    self.assertNotIn("position_ids", inputs)
+            result = _measure_backend("onnx-light-cpu", model, directory, 1, 1, 0)
+            self.assertGreater(result["prefill"], 0)
+            self.assertGreater(result["decode"], 0)
 
     def test_external_weights_are_loaded(self):
         with TemporaryDirectory() as workdir:

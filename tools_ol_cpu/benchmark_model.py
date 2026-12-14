@@ -27,7 +27,8 @@ DTYPES = ("float32", "float16", "bfloat16")
 TOLERANCES = {"float32": (3e-5, 3e-5), "float16": (1e-2, 5e-2), "bfloat16": (5e-2, 5e-1)}
 BACKENDS = ("onnxruntime", "onnx-light-cpu")
 CACHE_INPUT = re.compile(r"past_key_values\.(\d+)\.(key|value)")
-TOKEN_INPUTS = ("input_ids", "position_ids", "attention_mask")
+REQUIRED_TOKEN_INPUTS = ("input_ids", "attention_mask")
+TOKEN_INPUTS = (*REQUIRED_TOKEN_INPUTS, "position_ids")
 
 
 def _progress(verbose, message, *, level=1):
@@ -136,6 +137,15 @@ def _session(backend, model, threads, verbose=0):
     return session
 
 
+def _token_feeds(input_ids, past_length, *, include_position_ids):
+    total_length = past_length + input_ids.shape[1]
+    feeds = {"input_ids": input_ids}
+    if include_position_ids:
+        feeds["position_ids"] = np.arange(past_length, total_length, dtype=np.int64)[None, :]
+    feeds["attention_mask"] = np.ones((1, total_length), dtype=np.int64)
+    return feeds
+
+
 def _prepare_inputs(
     model,
     directory,
@@ -157,10 +167,11 @@ def _prepare_inputs(
     session = _session("onnxruntime", model, threads, verbose)
     inputs = {value.name: value for value in session.get_inputs()}
     output_metadata = {value.name: value for value in session.get_outputs()}
-    if not set(TOKEN_INPUTS).issubset(inputs) or "logits" not in output_metadata:
-        raise ValueError("Expected input_ids, position_ids, attention_mask and logits.")
-    if any(inputs[name].type != "tensor(int64)" for name in TOKEN_INPUTS):
+    if not set(REQUIRED_TOKEN_INPUTS).issubset(inputs) or "logits" not in output_metadata:
+        raise ValueError("Expected input_ids, attention_mask and logits.")
+    if any(inputs[name].type != "tensor(int64)" for name in TOKEN_INPUTS if name in inputs):
         raise ValueError("Token, position and attention mask inputs must be INT64.")
+    include_position_ids = "position_ids" in inputs
     source_type = "tensor(float)" if source_dtype == "float32" else "tensor(float16)"
     cache_dtype = _numpy_dtype(source_dtype)
     cache_shapes = {}
@@ -195,25 +206,21 @@ def _prepare_inputs(
     if logits_info.type != source_type or not isinstance(vocab_size, int) or vocab_size <= 0:
         raise ValueError(f"logits must be {source_type} with a static positive vocabulary size")
     names = ["logits", *cache_outputs.values()]
-    prefill = {
-        "input_ids": np.random.default_rng(42).integers(
-            0, vocab_size, size=(1, prompt_length), dtype=np.int64
-        ),
-        "position_ids": np.arange(prompt_length, dtype=np.int64)[None, :],
-        "attention_mask": np.ones((1, prompt_length), dtype=np.int64),
-        **{name: np.empty(shape, dtype=cache_dtype) for name, shape in cache_shapes.items()},
-    }
+    prompt = np.random.default_rng(42).integers(
+        0, vocab_size, size=(1, prompt_length), dtype=np.int64
+    )
+    prefill = _token_feeds(prompt, 0, include_position_ids=include_position_ids)
+    prefill.update(
+        {name: np.empty(shape, dtype=cache_dtype) for name, shape in cache_shapes.items()}
+    )
     _progress(
         verbose,
         f"Reference: running prefill ({prompt_length} prompt tokens, {len(layers)} KV layers)",
     )
     logits, *cache = expected = session.run(names, prefill)
-    decode = {
-        "input_ids": np.argmax(logits[:, -1:, :], axis=-1).astype(np.int64),
-        "position_ids": np.array([[prompt_length]], dtype=np.int64),
-        "attention_mask": np.ones((1, prompt_length + 1), dtype=np.int64),
-        **dict(zip(cache_outputs, cache, strict=True)),
-    }
+    next_token = np.argmax(logits[:, -1:, :], axis=-1).astype(np.int64)
+    decode = _token_feeds(next_token, prompt_length, include_position_ids=include_position_ids)
+    decode.update(zip(cache_outputs, cache, strict=True))
     _progress(verbose, "Reference: running decode (1 token, using prefill KV caches)")
     decode_expected = session.run(names, decode)
     _progress(verbose, "Reference: saving inputs and expected outputs")
