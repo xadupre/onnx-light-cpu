@@ -7,9 +7,9 @@ their native generation loop: ``og.Generator`` for onnxruntime-genai and the
 kernels. Prefill covers the prompt and the first generated token; decode is
 the latency of each following token. onnx-light optimizes the graph with its
 standard patterns and keeps the KV caches in persistent bindings.
-``onnx-light-cpu`` reuses one generation state and resets it between runs;
-``onnx-light-pipeline`` saves the optimized model in a ``PipelineProto``, loads
-it once with ``LoadedRuntimePipeline`` and starts a fresh state for every run.
+Both onnx-light modes reset and reuse the generation state between runs.
+``onnx-light-pipeline`` saves the optimized model in a ``PipelineProto`` and
+loads it once with ``LoadedRuntimePipeline``.
 The supplied model is used unchanged, at its native precision.
 """
 
@@ -38,6 +38,15 @@ BACKENDS = ("onnxruntime-genai", "onnx-light-cpu", "onnx-light-pipeline")
 def _progress(verbose, message, *, level=1):
     if verbose >= level:
         print(f"[benchmark_model_generate] {message}", file=sys.stderr, flush=True)
+
+
+def _decode_progress(verbose, new_tokens, prefill):
+    if new_tokens > 1:
+        _progress(
+            verbose,
+            f"Prefill took {prefill * 1000:.1f} ms; decoding {new_tokens - 1} tokens",
+            level=2,
+        )
 
 
 def _cache_bindings(model):
@@ -171,13 +180,16 @@ class _GenaiRunner:
             do_sample=False, max_length=total_length, min_length=total_length
         )
 
-    def run(self, prompt, new_tokens):
+    def run(self, prompt, new_tokens, *, verbose=0):
+        _progress(verbose, "Creating GenAI generator", level=2)
         generator = self._og.Generator(self._model, self._params)
+        _progress(verbose, f"Running prefill ({prompt.shape[1]} prompt tokens)", level=2)
         started = perf_counter()
         # append_tokens runs the prompt; the first generate_next_token only selects a token.
         generator.append_tokens(prompt)
         generator.generate_next_token()
         timings = [perf_counter() - started]
+        _decode_progress(verbose, new_tokens, timings[0])
         for _ in range(new_tokens - 1):
             started = perf_counter()
             generator.generate_next_token()
@@ -186,7 +198,7 @@ class _GenaiRunner:
 
 
 class _OnnxLightRunner:
-    def __init__(self, model_path, info, threads, cache_dtype, pipeline_path=None):
+    def __init__(self, model_path, info, threads, cache_dtype, pipeline_path=None, *, verbose=0):
         from onnx_light.onnx import load
         from onnx_light.onnx.reference import ReferenceEvaluator
         from onnx_light.onnx_core import optimization
@@ -203,6 +215,7 @@ class _OnnxLightRunner:
                 "Pipeline benchmarking requires onnx-light with runtime.LoadedRuntimePipeline; "
                 "update and rebuild onnx-light."
             )
+        _progress(verbose, "Loading model and external weights", level=2)
         model = load(str(model_path), load_external_data=True)
         bindings = _cache_bindings(model)
         declared = {value.name: value.type for value in model.graph.output}
@@ -215,6 +228,7 @@ class _OnnxLightRunner:
             patterns.append(optimization.TransposeMatMulPattern(allow_reshape=True))
         options = optimization.ModelOptimizationOptions()
         options.patterns = patterns
+        _progress(verbose, "Optimizing graph", level=2)
         model = optimization.optimize_model(model, options)
         # The optimizer may rewrite present.* to [..., sequence_len, ...], tying the cache
         # length to input_ids; the persistent state then rejects decode steps.
@@ -225,6 +239,7 @@ class _OnnxLightRunner:
             binding = model.graph.persistent_bindings.add()
             binding.input_name = past
             binding.output_name = present
+        _progress(verbose, "Creating onnx-light session", level=2)
         self._evaluator = ReferenceEvaluator(
             model, cpu_execution={"num_threads": threads, "affinity_policy": "none"}
         )
@@ -235,43 +250,55 @@ class _OnnxLightRunner:
         if pipeline_path is not None:
             from onnx_light.onnx import PipelineProto, save
 
+            _progress(verbose, "Saving optimized pipeline", level=2)
             save(PipelineProto(prefill=model), str(pipeline_path))
             del model
             # Stages are prepared once here; requests share this preparation store.
+            _progress(verbose, "Loading and preparing optimized pipeline", level=2)
             self._pipeline = runtime.LoadedRuntimePipeline(
                 str(pipeline_path), self._evaluator._ctx, self._evaluator._session_options
             )
         self._state = None
         self._prompt = None
+        self._new_tokens = None
         self._caches = {
             name: np.empty((1, info["kv_heads"], 0, info["head_size"]), dtype=cache_dtype)
             for name in bindings
         }
 
-    def run(self, prompt, new_tokens):
-        evaluator = self._evaluator
-        feeds = {"input_ids": prompt, **self._caches}
-        options = self._runtime.GenerationOptions()
-        options.max_new_tokens = new_tokens
-        if self._pipeline is not None:
-            self._state = None
-            self._state = self._runtime.GenerationState(
-                self._pipeline, evaluator._ctx, feeds, options
-            )
-        elif self._state is None or not np.array_equal(prompt, self._prompt):
-            self._state = self._runtime.GenerationState(
-                evaluator._model, evaluator._ctx, feeds, options, evaluator._session_options
-            )
-            self._prompt = prompt.copy()
-        else:
+    def run(self, prompt, new_tokens, *, verbose=0):
+        if (
+            self._state is not None
+            and new_tokens == self._new_tokens
+            and np.array_equal(prompt, self._prompt)
+        ):
             self._state.reset()
+        else:
+            evaluator = self._evaluator
+            feeds = {"input_ids": prompt, **self._caches}
+            options = self._runtime.GenerationOptions()
+            options.max_new_tokens = new_tokens
+            if self._pipeline is None:
+                self._state = self._runtime.GenerationState(
+                    evaluator._model, evaluator._ctx, feeds, options, evaluator._session_options
+                )
+            else:
+                self._state = self._runtime.GenerationState(
+                    self._pipeline, evaluator._ctx, feeds, options
+                )
+            self._prompt = prompt.copy()
+            self._new_tokens = new_tokens
         # Native preparation is untimed, like constructing the GenAI model/generator.
+        _progress(verbose, "Preparing generation state", level=2)
         self._state.prepare()
+        _progress(verbose, f"Running prefill ({prompt.shape[1]} prompt tokens)", level=2)
         timings = []
-        for _ in range(new_tokens):
+        for index in range(new_tokens):
             started = perf_counter()
             tokens = self._state.generate(1)
             timings.append(perf_counter() - started)
+            if index == 0:
+                _decode_progress(verbose, new_tokens, timings[0])
         return timings, np.from_dlpack(tokens).reshape(-1).astype(np.int64)
 
 
@@ -282,7 +309,7 @@ def _measure_backend(
     info = _model_info(model_path)
     total_length = prompt_length + new_tokens
     label = f"{backend}, {threads} threads"
-    _progress(verbose, f"{label}: initializing session", level=2)
+    _progress(verbose, f"{label}: initializing session")
     try:
         if backend == "onnxruntime-genai":
             runner = _GenaiRunner(model_path, directory, info, threads, total_length)
@@ -291,7 +318,12 @@ def _measure_backend(
             if backend == "onnx-light-pipeline":
                 pipeline_path = directory / f"{model_path.stem}-{threads}.pipeline"
             runner = _OnnxLightRunner(
-                model_path, info, threads, _numpy_dtype(_source_dtype(model_path)), pipeline_path
+                model_path,
+                info,
+                threads,
+                _numpy_dtype(_source_dtype(model_path)),
+                pipeline_path,
+                verbose=verbose,
             )
     except Exception as error:
         if backend != "onnxruntime-genai":
@@ -299,13 +331,15 @@ def _measure_backend(
         return {"unsupported": str(error).splitlines()[0]}
     prompt = np.load(directory / "prompt.npy")
     if warmup:
-        _progress(verbose, f"{label}: {warmup} warmup generations", level=2)
-    for _ in range(warmup):
-        runner.run(prompt, new_tokens)
-    _progress(verbose, f"{label}: {repeat} timed generations", level=2)
+        _progress(verbose, f"{label}: {warmup} warmup generations")
+    for index in range(warmup):
+        _progress(verbose, f"{label}: warmup {index + 1}/{warmup}", level=2)
+        runner.run(prompt, new_tokens, verbose=verbose)
+    _progress(verbose, f"{label}: {repeat} timed generations")
     prefill, decode = [], []
-    for _ in range(repeat):
-        timings, tokens = runner.run(prompt, new_tokens)
+    for index in range(repeat):
+        _progress(verbose, f"{label}: timed generation {index + 1}/{repeat}", level=2)
+        timings, tokens = runner.run(prompt, new_tokens, verbose=verbose)
         prefill.append(timings[0])
         decode.extend(timings[1:])
     return {
@@ -337,12 +371,21 @@ def main(argv=None):
     )
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--repeat", type=int, default=10)
-    parser.add_argument(
+    progress = parser.add_mutually_exclusive_group()
+    progress.add_argument(
         "-v",
         "--verbose",
         action="count",
-        default=0,
-        help="Show benchmark progress on stderr; repeat (-vv) for phase details",
+        default=1,
+        help="Add model setup and per-generation details to stderr",
+    )
+    progress.add_argument(
+        "-q",
+        "--quiet",
+        action="store_const",
+        const=0,
+        dest="verbose",
+        help="Hide benchmark progress on stderr (the final report is still printed)",
     )
     args = parser.parse_args(argv)
     if min(args.prompt_length, args.repeat) <= 0:
@@ -365,13 +408,16 @@ def main(argv=None):
         )
         np.save(directory / "prompt.npy", prompt)
         timings = {}
+        total = len(thread_counts) * len(BACKENDS)
         for thread_index, threads in enumerate(thread_counts):
             backends = BACKENDS if thread_index % 2 == 0 else tuple(reversed(BACKENDS))
             for backend in backends:
-                _progress(args.verbose, f"Benchmarking {backend} ({threads} threads)")
+                label = f"{backend} ({threads} threads)"
+                _progress(args.verbose, f"[{len(timings) + 1}/{total}] Benchmarking {label}")
+                started = perf_counter()
                 # Each backend has its own process and thread pool.
                 with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
-                    timings[threads, backend] = pool.submit(
+                    result = pool.submit(
                         _measure_backend,
                         backend,
                         model,
@@ -383,6 +429,15 @@ def main(argv=None):
                         args.warmup,
                         args.verbose,
                     ).result()
+                timings[threads, backend] = result
+                if "unsupported" in result:
+                    _progress(args.verbose, f"{label}: unsupported ({result['unsupported']})")
+                else:
+                    _progress(
+                        args.verbose,
+                        f"{label}: done in {perf_counter() - started:.2f} s; "
+                        f"prefill {result['prefill']:.1f} ms, decode {result['decode']:.1f} ms",
+                    )
     thread_summary = ", ".join(map(str, thread_counts))
     print(
         f"Batch 1, {args.prompt_length} prompt tokens, {args.new_tokens} greedy tokens, "
