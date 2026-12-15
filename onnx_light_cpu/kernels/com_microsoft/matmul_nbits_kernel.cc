@@ -888,7 +888,7 @@ void MatMulNBitsKernel::Run(rt_ns::RuntimeContext &rt) {
         "onnx_light_cpu::MatMulNBits: g_idx is not supported by the foundation "
         "kernel.");
   }
-  const Tensor *bias = rt_ns::GetOptionalInput(node, 5, rt.tensors());
+  const Tensor *bias = rt_ns::GetOptionalInput(node, 5, rt);
   const auto encoded = rt.values().find(node.input(1));
   if (encoded != rt.values().end()) {
     if (encoded->second.kind != rt_ns::RuntimeValue::Kind::kEncoded) {
@@ -929,7 +929,7 @@ void MatMulNBitsKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::SetOutput(node, 0,
                    (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
                            rt_ns::GetInput(node, 2, rt), bias, &rt,
-                           rt_ns::GetOptionalInput(node, 3, rt.tensors())),
+                           rt_ns::GetOptionalInput(node, 3, rt)),
                    rt);
 }
 

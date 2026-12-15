@@ -170,8 +170,8 @@ void GatherBlockQuantizedKernel::Run(runtime::RuntimeContext &rt) {
   runtime::RequireOutputCount(node, 1);
   runtime::SetOutput(node, 0,
                      (*this)(runtime::GetInput(node, 0, rt), runtime::GetInput(node, 1, rt),
-                             runtime::GetInput(node, 2, rt),
-                             runtime::GetOptionalInput(node, 3, rt.tensors()), &rt),
+                             runtime::GetInput(node, 2, rt), runtime::GetOptionalInput(node, 3, rt),
+                             &rt),
                      rt);
 }
 

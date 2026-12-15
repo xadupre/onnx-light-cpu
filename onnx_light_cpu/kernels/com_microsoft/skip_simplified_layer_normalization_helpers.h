@@ -137,14 +137,10 @@ void Run(const Kernel &kernel, const ONNX_LIGHT_NAMESPACE::NodeProto &node,
   const bool output_mean = node.output_size() > 1 && !node.output(1).empty();
   const bool output_inv_std_var = node.output_size() > 2 && !node.output(2).empty();
   const bool output_sum = node.output_size() == 4 && !node.output(3).empty();
-  const runtime::Tensor *bias = node.input_size() == 4 && !node.input(3).empty()
-                                    ? &runtime::GetInput(node, 3, rt.tensors())
-                                    : nullptr;
-  auto result =
-      kernel(runtime::GetInput(node, 0, rt.tensors()), runtime::GetInput(node, 1, rt.tensors()),
-             runtime::GetInput(node, 2, rt.tensors()), bias,
-             runtime::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-12F), output_sum,
-             output_mean, output_inv_std_var, &rt);
+  auto result = kernel(runtime::GetInput(node, 0, rt), runtime::GetInput(node, 1, rt),
+                       runtime::GetInput(node, 2, rt), runtime::GetOptionalInput(node, 3, rt),
+                       runtime::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-12F), output_sum,
+                       output_mean, output_inv_std_var, &rt);
   runtime::SetOutput(node, 0, std::move(result.output), rt);
   if (output_mean) {
     runtime::SetOutput(node, 1, std::move(result.mean), rt);

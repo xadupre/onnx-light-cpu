@@ -275,7 +275,7 @@ void SimplifiedLayerNormalizationKernel::Run(RuntimeContext &rt) {
   }
   const bool output_inverse = node.output_size() == 2 && !node.output(1).empty();
   auto result =
-      (*this)(rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()),
+      (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
               rt_ns::GetAttributeIntOrDefault(node, "axis", -1),
               rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F),
               rt_ns::GetAttributeIntOrDefault(node, "stash_type", 1), output_inverse, &rt);

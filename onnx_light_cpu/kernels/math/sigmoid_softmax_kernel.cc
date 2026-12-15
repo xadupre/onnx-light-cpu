@@ -460,7 +460,7 @@ void SigmoidKernel::Run(RuntimeContext &rt) {
   const NodeProto &node = *node_;
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &x = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &x = rt_ns::GetInput(node, 0, rt);
   rt_ns::SetOutput(node, 0, (*this)(x, &rt), rt);
 }
 
@@ -552,7 +552,7 @@ void SoftmaxKernel::Run(RuntimeContext &rt) {
   rt_ns::RequireOutputCount(node, 1);
   const std::int64_t default_axis = ctx_.opset.version < 13 ? 1 : -1;
   const std::int64_t axis = rt_ns::GetAttributeIntOrDefault(node, "axis", default_axis);
-  const Tensor &x = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &x = rt_ns::GetInput(node, 0, rt);
   rt_ns::SetOutput(node, 0, (*this)(x, axis, &rt), rt);
 }
 

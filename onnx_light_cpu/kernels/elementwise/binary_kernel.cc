@@ -612,8 +612,8 @@ void BinaryElementwiseKernel::Run(rt_ns::RuntimeContext &rt) {
   }
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
-  const rt_ns::Tensor &left = rt_ns::GetInput(node, 0, rt.tensors());
-  const rt_ns::Tensor &right = rt_ns::GetInput(node, 1, rt.tensors());
+  const rt_ns::Tensor &left = rt_ns::GetInput(node, 0, rt);
+  const rt_ns::Tensor &right = rt_ns::GetInput(node, 1, rt);
   rt_ns::SetOutput(node, 0, (*this)(left, right, &rt), rt);
 }
 
