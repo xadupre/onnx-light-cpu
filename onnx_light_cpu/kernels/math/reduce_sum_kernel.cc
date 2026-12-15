@@ -184,7 +184,7 @@ void ReduceSumKernel::Run(rt_ns::RuntimeContext &rt) {
   }
   rt_ns::RequireOutputCount(node, 1);
 
-  const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &data = rt_ns::GetInput(node, 0, rt);
   if (data.data_type != DataType::INT64) {
     BuiltinReduceSum reference(ctx_);
     reference.set_node(node);
@@ -197,7 +197,7 @@ void ReduceSumKernel::Run(rt_ns::RuntimeContext &rt) {
   const bool noop_with_empty_axes =
       rt_ns::GetAttributeIntOrDefault(node, "noop_with_empty_axes", 0) != 0;
   const std::vector<int64_t> axes_attribute = rt_ns::GetAttributeIntsOrDefault(node, "axes", {});
-  const Tensor *axes_input = rt_ns::GetOptionalInput(node, 1, rt.tensors());
+  const Tensor *axes_input = rt_ns::GetOptionalInput(node, 1, rt);
   if (axes_input != nullptr) {
     rt_ns::SetOutput(node, 0, Compute(data, axes_input, keepdims, noop_with_empty_axes, rt), rt);
   } else if (!axes_attribute.empty()) {
