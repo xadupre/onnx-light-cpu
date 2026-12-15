@@ -165,14 +165,16 @@ TEST(AttentionMemory, ExplicitMaskConversionIsNotErased) {
   onnx_light_cpu::RegisterExperimentalShapeAndMemoryFunctions();
   auto node = AttentionNode();
   auto shapes = PrefillShapes();
-  const auto unmasked = Peak(node, shapes);
   node.ref_input()[3] = "mask";
+  shapes[3] = SymShape({1, 1, 1, 1});
+  // A one-element mask keeps the masked tiling path and already costs one float.
+  const auto masked_baseline = Peak(node, shapes);
   shapes[3] = SymShape({1, 1, 32000, 32000});
   // The original 2.048 GB FP16 mask remains an input, not scratch. Its FP32
   // conversion is additional scratch regardless of whether scores are streamed.
-  EXPECT_EQ(Peak(node, shapes) - unmasked, 4'096'000'000);
+  EXPECT_EQ(Peak(node, shapes) - masked_baseline, 4'096'000'000 - sizeof(float));
   shapes[3] = SymShape({1, 1, 1, 32000});
-  EXPECT_EQ(Peak(node, shapes) - unmasked, 128'000);
+  EXPECT_EQ(Peak(node, shapes) - masked_baseline, 128'000 - sizeof(float));
 }
 
 TEST(AttentionMemory, MaterializedQkAndFp64IncludeConversionsButNotDeclaredOutputs) {
