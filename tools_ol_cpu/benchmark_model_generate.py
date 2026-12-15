@@ -115,8 +115,12 @@ def _genai_directory(model_path, directory, info, threads, total_length):
     folder.mkdir(exist_ok=True)
     for name in [model_path.name, *info["external_data"]]:
         link = folder / name
-        if not link.exists():
-            link.symlink_to(model_path.parent / name)
+        target = (model_path.parent / name).resolve(strict=True)
+        if link.is_symlink():
+            if link.resolve() != target:
+                raise ValueError(f"GenAI benchmark link {link} does not point to {target}")
+        else:
+            link.symlink_to(target)
     config = {
         "model": {
             "bos_token_id": 0,

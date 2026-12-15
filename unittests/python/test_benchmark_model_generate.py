@@ -12,6 +12,7 @@ from onnx_light.ext_test_case import ExtTestCase
 
 from tools_ol_cpu.benchmark_model_generate import (
     _OnnxLightRunner,
+    _genai_directory,
     _measure_backend,
     _model_info,
     main,
@@ -20,6 +21,27 @@ from unittests.python.test_benchmark_model import _make_model
 
 
 class TestBenchmarkModelGenerate(ExtTestCase):
+    def test_genai_rejects_links_to_another_model(self):
+        with TemporaryDirectory() as workdir:
+            root = Path(workdir)
+            models = [root / precision / "model.onnx" for precision in ("int4", "fp16")]
+            for model in models:
+                model.parent.mkdir()
+                model.touch()
+            info = {
+                "external_data": [],
+                "heads": 2,
+                "head_size": 4,
+                "kv_heads": 1,
+                "layers": 1,
+                "vocab_size": 16,
+            }
+            directory = _genai_directory(models[0], root, info, 4, 16)
+            self.assertEqual(_genai_directory(models[0], root, info, 4, 16), directory)
+            with self.assertRaisesRegex(ValueError, "does not point to"):
+                _genai_directory(models[1], root, info, 4, 16)
+            self.assertEqual((directory / "model.onnx").resolve(), models[0])
+
     def _measure(self, backend, dtype="float32"):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)
