@@ -21,6 +21,61 @@ from unittests.python.test_benchmark_model import _make_model
 
 
 class TestBenchmarkModelGenerate(ExtTestCase):
+    def test_genai_relative_links_survive_moving_parent(self):
+        with TemporaryDirectory() as workdir:
+            root = Path(workdir) / "original"
+            model = root / "export" / "model.onnx"
+            model.parent.mkdir(parents=True)
+            model.touch()
+            (model.parent / "weights.bin").touch()
+            info = {
+                "external_data": ["weights.bin"],
+                "heads": 2,
+                "head_size": 4,
+                "kv_heads": 1,
+                "layers": 1,
+                "vocab_size": 16,
+            }
+            folder = _genai_directory(model, root, info, 4, 16)
+            for name in ("model.onnx", "weights.bin"):
+                self.assertFalse((folder / name).readlink().is_absolute())
+                self.assertEqual((folder / name).resolve(), model.parent / name)
+            moved = root.rename(Path(workdir) / "moved")
+            model = moved / "export" / "model.onnx"
+            folder = _genai_directory(model, moved, info, 4, 16)
+            for name in ("model.onnx", "weights.bin"):
+                self.assertEqual((folder / name).resolve(), model.parent / name)
+
+    def test_genai_rejects_existing_non_symlink(self):
+        for name in ("model.onnx", "weights.bin"):
+            for is_directory in (False, True):
+                with (
+                    self.subTest(name=name, is_directory=is_directory),
+                    TemporaryDirectory() as workdir,
+                ):
+                    root = Path(workdir)
+                    model = root / "export" / "model.onnx"
+                    model.parent.mkdir()
+                    model.touch()
+                    (model.parent / "weights.bin").touch()
+                    folder = root / "genai-model-4"
+                    folder.mkdir()
+                    conflict = folder / name
+                    if is_directory:
+                        conflict.mkdir()
+                    else:
+                        conflict.touch()
+                    info = {
+                        "external_data": ["weights.bin"],
+                        "heads": 2,
+                        "head_size": 4,
+                        "kv_heads": 1,
+                        "layers": 1,
+                        "vocab_size": 16,
+                    }
+                    with self.assertRaisesRegex(ValueError, "exists and is not a symlink"):
+                        _genai_directory(model, root, info, 4, 16)
+
     def test_genai_rejects_links_to_another_model(self):
         with TemporaryDirectory() as workdir:
             root = Path(workdir)
