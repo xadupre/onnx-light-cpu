@@ -1180,6 +1180,12 @@ void GemmSkinnyN(bool trans_a, bool trans_b, std::size_t M, std::size_t N, std::
                                      static_cast<std::size_t>(end));
         return;
       }
+    } else if constexpr (std::is_same_v<T, double> && std::is_same_v<SrcT, double>) {
+      if (!trans_a && N == 1 && K >= 256 && kind == GemmImplementation::kAVX512) {
+        GemmSkinnyN1Range_AVX512_F64(K, alpha, A, B, beta, C, Y, static_cast<std::size_t>(begin),
+                                     static_cast<std::size_t>(end));
+        return;
+      }
     }
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA

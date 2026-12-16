@@ -36,6 +36,18 @@ namespace math_ns = ONNX_LIGHT_NAMESPACE::onnx_op::math;
 namespace rt_ns = ONNX_LIGHT_NAMESPACE::core::runtime;
 namespace sym_ns = ONNX_LIGHT_NAMESPACE::core::symbolic;
 
+class RecordingAllocator : public rt_ns::SimpleRawBufferAllocator {
+public:
+  explicit RecordingAllocator(std::size_t capacity = 4) : SimpleRawBufferAllocator(capacity) {}
+
+  rt_ns::RawBuffer *Allocate(std::size_t bytes) override {
+    requests.push_back(bytes);
+    return rt_ns::SimpleRawBufferAllocator::Allocate(bytes);
+  }
+
+  std::vector<std::size_t> requests;
+};
+
 TEST(OnnxLightBinaryManifest, RecordsIntegerImplementationPaths) {
   const rt_ns::KernelContext context(rt_ns::OpsetId("", 16));
   for (const auto &[op, path] : {std::pair{"Pow", "integer_pow.scalar_exponent"},
@@ -56,6 +68,35 @@ TEST(OnnxLightBinaryManifest, RecordsIntegerImplementationPaths) {
               (std::vector<std::string>{"onnx_light_cpu::" + std::string(op),
                                         "Binary." + std::string(op) + "." + path}));
   }
+}
+
+TEST(OnnxLightBinaryManifest, PreparedInt32DivUsesRuntimeExecutionAllocator) {
+  ONNX_LIGHT_NAMESPACE::NodeProto node;
+  node.set_op_type("Div");
+  node.add_input("left");
+  node.add_input("right");
+  node.add_output("output");
+  const rt_ns::KernelContext context(rt_ns::OpsetId("", 18));
+  onnx_light_cpu::BinaryElementwiseKernel kernel(node, context);
+
+  RecordingAllocator scratch;
+  RecordingAllocator outputs;
+  rt_ns::RuntimeContext runtime(
+      context, rt_ns::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
+  runtime.SetActiveAllocator(&outputs);
+  runtime.Set("left", rt_ns::Tensor::FromInt32("left", {8, 1}, {48, 56, 64, 72, 80, 88, 96, 104}));
+  runtime.Set("right",
+              rt_ns::Tensor::FromInt32("right", {1, 16},
+                                       {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
+  scratch.requests.clear();
+
+  kernel.Run(runtime);
+
+  EXPECT_FALSE(scratch.requests.empty());
+  const rt_ns::Tensor &output = runtime.Get("output");
+  ASSERT_EQ(output.shape, (rt_ns::Shape{8, 16}));
+  EXPECT_EQ(output.AsInt32()[0], 48);
+  EXPECT_EQ(output.AsInt32()[15], 3);
 }
 
 schema_ns::TensorType ToTensorType(ml_cpu_compute::DataType type) {

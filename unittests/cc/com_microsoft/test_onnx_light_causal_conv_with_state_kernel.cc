@@ -17,9 +17,11 @@
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -106,6 +108,61 @@ TEST(CausalConvWithState, NaiveReferenceCoversTypesLayoutsAndStateBoundaries) {
       }
     }
   }
+}
+
+TEST(CausalConvWithState, Float32ThreeTapChannelsFirstTailsAndBatches) {
+  const onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
+  const onnx_light_cpu::NaiveCausalConvWithStateKernel naive(Context());
+  for (const std::int64_t batch : {1, 2}) {
+    for (const std::int64_t length : {2, 3, 5, 6, 7, 17, 18, 19, 128, 513}) {
+      SCOPED_TRACE(::testing::Message() << "batch=" << batch << " length=" << length);
+      const auto input = MakeTensor(rt_ns::DataType::FLOAT, {batch, 64, length}, 1);
+      const auto weight = MakeTensor(rt_ns::DataType::FLOAT, {64, 1, 3}, 2);
+      const auto expected = naive(input, weight);
+      const auto actual = kernel(input, weight);
+      ExpectParity(actual.first, expected.first);
+      ASSERT_EQ(actual.second.shape, expected.second.shape);
+      EXPECT_EQ(
+          std::memcmp(actual.second.bytes(), expected.second.bytes(), expected.second.size_bytes()),
+          0);
+    }
+  }
+}
+
+TEST(CausalConvWithState, Float32ThreeTapKeepsPaddingArithmeticAndStateBits) {
+  const onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
+  const onnx_light_cpu::NaiveCausalConvWithStateKernel naive(Context());
+  constexpr std::int64_t length = 19;
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+  std::vector<float> values(4 * length, 1.0f);
+  for (std::size_t t = 0; t < length; ++t) {
+    values[3 * length + t] = t % 3 == 0 ? 1.e20f : t % 3 == 1 ? -1.e20f : 1.0f;
+  }
+  auto input = rt_ns::Tensor::FromFloat("", {1, 4, length}, values);
+  const auto weight = rt_ns::Tensor::FromFloat(
+      "", {4, 1, 3}, {inf, 1.0f, 1.0f, 1.0f, -inf, 1.0f, nan, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f});
+  constexpr std::uint32_t state_bits[]{0x80000000, 0x7fc00123, 0xffc00456, 0x80000000,
+                                       0x00000000, 0x7f800123, 0x7fc00789, 0x80000000};
+  for (std::size_t row = 0; row < 4; ++row) {
+    std::memcpy(input.mutable_bytes() + ((row + 1) * length - 2) * sizeof(float),
+                state_bits + row * 2, 2 * sizeof(float));
+  }
+  const auto expected = naive(input, weight);
+  const auto actual = kernel(input, weight);
+  const auto result = actual.first.As<float>();
+  const auto reference = expected.first.As<float>();
+  for (std::size_t i = 0; i < actual.first.element_count(); ++i) {
+    SCOPED_TRACE(i);
+    if (std::isnan(reference[i])) {
+      EXPECT_TRUE(std::isnan(result[i]));
+    } else {
+      EXPECT_EQ(std::bit_cast<std::uint32_t>(result[i]),
+                std::bit_cast<std::uint32_t>(reference[i]));
+    }
+  }
+  ASSERT_EQ(actual.second.element_count(), std::size(state_bits));
+  EXPECT_EQ(std::memcmp(actual.second.bytes(), state_bits, sizeof(state_bits)), 0);
 }
 
 TEST(CausalConvWithState, Float16ThreeTapTilesAndBenchmarkShapes) {
@@ -272,6 +329,17 @@ TEST(CausalConvWithState, SchedulingAccountsForConvolutionAndStateCopies) {
   {
     ml_cpu_compute::detail::ExecutionRegionScope nested;
     check(64, 512, 4);
+  }
+  EXPECT_EQ(executor.calls, 0);
+  check(64, 128, 3);
+  EXPECT_EQ(executor.calls, 0);
+  check(64, 513, 3);
+  EXPECT_EQ(executor.calls, 1);
+  EXPECT_GT(executor.blocks, 1);
+  executor.calls = executor.blocks = 0;
+  {
+    ml_cpu_compute::detail::ExecutionRegionScope nested;
+    check(64, 513, 3);
   }
   EXPECT_EQ(executor.calls, 0);
 }

@@ -8,9 +8,50 @@
 #include "ml_cpu_compute/math/half_conversion.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace ml_cpu_compute {
+namespace {
+
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("fp-contract=off")))
+#endif
+void CausalConvWidth3Float32Row(const float *input, const float *weight, float *output,
+                                std::size_t length) {
+#ifdef __clang__
+#pragma clang fp contract(off)
+#endif
+  const float w0 = weight[0], w1 = weight[1], w2 = weight[2];
+  // Keep the padding multiplications: zero times an infinite weight yields NaN.
+  const float padded = 0.0f + w0 * 0.0f;
+  output[0] = (padded + w1 * 0.0f) + w2 * input[0];
+  output[1] = (padded + w1 * input[0]) + w2 * input[1];
+  for (std::size_t t = 2; t < length; ++t) {
+    float sum = 0.0f;
+    sum += w0 * input[t - 2];
+    sum += w1 * input[t - 1];
+    sum += w2 * input[t];
+    output[t] = sum;
+  }
+}
+
+} // namespace
+
+void CausalConvWidth3Float32ChannelsFirst(const float *input, const float *weight, float *output,
+                                          float *present, std::size_t batch, std::size_t channels,
+                                          std::size_t length) {
+  ExecuteRanges(static_cast<std::int64_t>(batch * channels),
+                3.0 * static_cast<double>(length) + 4.0, [&](std::int64_t begin, std::int64_t end) {
+                  for (auto task = begin; task < end; ++task) {
+                    const auto row = static_cast<std::size_t>(task);
+                    const auto base = row * length;
+                    CausalConvWidth3Float32Row(input + base, weight + (row % channels) * 3,
+                                               output + base, length);
+                    std::memcpy(present + row * 2, input + base + length - 2, 2 * sizeof(float));
+                  }
+                });
+}
 
 void CausalConvWidth3Float16(const std::uint16_t *input, const std::uint16_t *weight,
                              const std::uint16_t *bias, const std::uint16_t *past,

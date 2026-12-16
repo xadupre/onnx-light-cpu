@@ -51,6 +51,9 @@ void GemmSkinnyM1Routine128_AVX512_F32(std::size_t K, float alpha, const float *
 void GemmSkinnyN1Range_AVX512_F32(std::size_t K, float alpha, const float *A, const float *B,
                                   float beta, const float *C, float *Y, std::size_t begin,
                                   std::size_t end);
+void GemmSkinnyN1Range_AVX512_F64(std::size_t K, double alpha, const double *A, const double *B,
+                                  double beta, const double *C, double *Y, std::size_t begin,
+                                  std::size_t end);
 
 void GemmMicroTile_AVX512_F64(std::size_t mr, std::size_t nb, std::size_t K, double alpha,
                               double beta, const double *Bmat, std::size_t N,

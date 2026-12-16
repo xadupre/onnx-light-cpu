@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -546,6 +548,137 @@ struct InlineExecutor {
     }
   }
 };
+
+TEST(BinaryBroadcastPlan, PreparedInt32DivMatchesReferenceAndKeepsRowFallback) {
+  const BinaryOperationDescriptor descriptor("Div", 14, {});
+  constexpr auto type = BinaryDataType::INT32;
+  constexpr auto lo = std::numeric_limits<std::int32_t>::min();
+  constexpr auto hi = std::numeric_limits<std::int32_t>::max();
+  constexpr std::array<std::int32_t, 9> numerators{lo, lo + 1, -65, -3, 0, 3, 65, hi - 1, hi};
+  constexpr std::array<std::int32_t, 9> divisors{lo, hi, -65537, -8, -3, 1, 2, 3, 65537};
+  constexpr std::int64_t rows = 9;
+  for (const std::int64_t width : {0, 15, 16, 17, 63, 64, 65, 1024, 1025}) {
+    for (const bool outer : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << "width=" << width << " outer=" << outer);
+      const BinaryBroadcastPlan plan(descriptor, type, type, type,
+                                     std::array{rows, outer ? std::int64_t{1} : width},
+                                     std::array<std::int64_t, 1>{width});
+      if (width == 0) {
+        EXPECT_EQ(plan.implementation_path(), "empty");
+        EXPECT_NO_THROW(plan.Execute(nullptr, nullptr, nullptr));
+        continue;
+      }
+      EXPECT_EQ(plan.implementation_path(), outer && width >= 16 && width <= 1024
+                                                ? "integer_divmod.typed.reused_divisors"
+                                                : "integer_divmod.typed");
+      std::vector<std::int32_t> lhs(rows * (outer ? 1 : width) + 1);
+      std::vector<std::int32_t> rhs(width + 1), out(rows * width + 2, 42);
+      lhs.front() = 42;
+      for (std::size_t i = 1; i < lhs.size(); ++i) {
+        lhs[i] = numerators[(i + i / numerators.size()) % numerators.size()];
+      }
+      for (std::size_t i = 1; i < rhs.size(); ++i) {
+        rhs[i] = divisors[i % divisors.size()];
+      }
+      for (int invocation = 0; invocation < 2; ++invocation) {
+        plan.Execute(lhs.data() + 1, rhs.data() + 1, out.data() + 1);
+        for (std::int64_t row = 0; row < rows; ++row) {
+          for (std::int64_t col = 0; col < width; ++col) {
+            const auto num = lhs[1 + (outer ? row : row * width + col)];
+            EXPECT_EQ(out[1 + row * width + col], std::int64_t{num} / rhs[1 + col]);
+          }
+        }
+        EXPECT_EQ(out.front(), 42);
+        EXPECT_EQ(out.back(), 42);
+        rhs.back() = -5;
+      }
+      if (!outer) {
+        plan.Execute(lhs.data() + 1, rhs.data() + 1, lhs.data() + 1);
+        EXPECT_EQ(lhs, (std::vector<std::int32_t>(out.begin(), out.end() - 1)));
+      }
+    }
+  }
+}
+
+TEST(BinaryBroadcastPlan, PreparedInt32DivValidatesAndAllocatesBeforeDispatch) {
+  struct Scratch {
+    alignas(64) std::array<std::byte, 4096> storage;
+    int allocations = 0;
+    int releases = 0;
+    bool fail = false;
+  } scratch;
+  const ml_cpu_compute::ExecutionAllocatorView allocator{
+      &scratch,
+      [](void *context, std::size_t bytes, std::size_t alignment) {
+        auto &state = *static_cast<Scratch *>(context);
+        EXPECT_FALSE(ml_cpu_compute::ExecutionInParallelRegion());
+        EXPECT_LE(bytes, state.storage.size());
+        EXPECT_LE(alignment, 64U);
+        ++state.allocations;
+        if (state.fail || bytes > state.storage.size() || alignment > 64) {
+          return ml_cpu_compute::ExecutionAllocation{};
+        }
+        return ml_cpu_compute::ExecutionAllocation{state.storage.data(), nullptr};
+      },
+      [](void *context, ml_cpu_compute::ExecutionAllocation allocation) noexcept {
+        auto &state = *static_cast<Scratch *>(context);
+        EXPECT_FALSE(ml_cpu_compute::ExecutionInParallelRegion());
+        EXPECT_EQ(allocation.data, state.storage.data());
+        ++state.releases;
+      }};
+  const ml_cpu_compute::ExecutionAllocatorScope allocator_scope(&allocator);
+  InlineExecutor executor;
+  const ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineExecutor::Run};
+  const ml_cpu_compute::ExecutionExecutorScope executor_scope(&view);
+  ml_cpu_compute::BinaryExecutionTuning tuning;
+  tuning.block_parallel_threshold_bytes = tuning.target_block_bytes = 1;
+  constexpr auto type = BinaryDataType::INT32;
+  constexpr std::int64_t rows = 32, width = 17;
+  const BinaryOperationDescriptor descriptor("Div", 14, {});
+  const BinaryBroadcastPlan plan(descriptor, type, type, type, std::array{rows, std::int64_t{1}},
+                                 std::array{width});
+  std::vector<std::int32_t> left(rows, -53), right(width, 3), out(rows * width, 42);
+  left.back() = std::numeric_limits<std::int32_t>::min();
+  for (const auto invalid : {0, -1}) {
+    right.back() = invalid;
+    EXPECT_THROW(plan.Execute(left.data(), right.data(), out.data(), tuning),
+                 std::invalid_argument);
+    EXPECT_EQ(out, std::vector<std::int32_t>(rows * width, 42));
+  }
+  EXPECT_EQ(executor.dispatches, 0);
+  EXPECT_EQ(scratch.allocations, 0);
+
+  // -1 becomes valid once no broadcast row contains INT_MIN.
+  left.back() = std::numeric_limits<std::int32_t>::min() + 1;
+  right.front() = -1;
+  right.back() = 3;
+  scratch.fail = true;
+  EXPECT_THROW(plan.Execute(left.data(), right.data(), out.data(), tuning), std::bad_alloc);
+  EXPECT_EQ(out, std::vector<std::int32_t>(rows * width, 42));
+  EXPECT_EQ(executor.dispatches, 0);
+  EXPECT_EQ(scratch.releases, 0);
+  scratch.fail = false;
+  plan.Execute(left.data(), right.data(), out.data(), tuning);
+  EXPECT_EQ(executor.dispatches, 1);
+  EXPECT_GT(executor.blocks, 1);
+  EXPECT_EQ(scratch.allocations, 2);
+  EXPECT_EQ(scratch.releases, 1);
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    EXPECT_EQ(out[i], std::int64_t{left[i / width]} / right[i % width]);
+  }
+
+  const auto expected = out;
+  std::fill(out.begin(), out.end(), 42);
+  {
+    const ml_cpu_compute::detail::ExecutionRegionScope region;
+    EXPECT_EQ(plan.implementation_path(), "integer_divmod.typed");
+    plan.Execute(left.data(), right.data(), out.data(), tuning);
+  }
+  EXPECT_EQ(out, expected);
+  EXPECT_EQ(executor.dispatches, 1);
+  EXPECT_EQ(scratch.allocations, 2);
+  EXPECT_EQ(scratch.releases, 1);
+}
 
 // Binary PR03: BinaryBroadcastPlan::Execute now vectorizes the repeated
 // block, inner-vector broadcast, outer broadcast and general strided

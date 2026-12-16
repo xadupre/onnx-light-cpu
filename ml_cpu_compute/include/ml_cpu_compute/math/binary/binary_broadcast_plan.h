@@ -58,6 +58,7 @@ public:
 
 private:
   void ClassifyLoopFamily();
+  bool UsesPreparedInt32Div() const noexcept;
   void ValidateInputs(const std::byte *left, const std::byte *right) const;
   void ExecuteInner(const std::byte *left, const std::byte *right, std::byte *output,
                     std::ptrdiff_t left_offset, std::ptrdiff_t right_offset,
@@ -78,10 +79,10 @@ private:
   template <std::size_t OuterRank>
   void ExecuteOuterRangeFixed(const std::byte *left, const std::byte *right, std::byte *output,
                               std::size_t outer_begin, std::size_t outer_end) const;
-  void ComputeOuterOffsets(std::size_t outer_index, std::vector<std::size_t> &indices,
+  void ComputeOuterOffsets(std::size_t outer_index, std::span<std::size_t> indices,
                            std::ptrdiff_t &left_offset, std::ptrdiff_t &right_offset,
                            std::ptrdiff_t &output_offset) const;
-  void AdvanceOuterIndices(std::vector<std::size_t> &indices, std::ptrdiff_t &left_offset,
+  void AdvanceOuterIndices(std::span<std::size_t> indices, std::ptrdiff_t &left_offset,
                            std::ptrdiff_t &right_offset, std::ptrdiff_t &output_offset) const;
 
   const BinaryOperationDescriptor &descriptor_;

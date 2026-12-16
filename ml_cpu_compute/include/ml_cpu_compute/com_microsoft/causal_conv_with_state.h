@@ -9,6 +9,12 @@
 
 namespace ml_cpu_compute {
 
+// Channels-first three-tap convolution with unit dilation, zero padding, no bias
+// or activation, and length >= 3. The caller validates sizes and disjoint outputs.
+void CausalConvWidth3Float32ChannelsFirst(const float *input, const float *weight, float *output,
+                                          float *present, std::size_t batch, std::size_t channels,
+                                          std::size_t length);
+
 // Three-tap depthwise convolution with unit dilation, no activation and length >= 2.
 // The caller validates tensor sizes and batch * channels; bias and past may be null.
 // Output and present must not alias the inputs. Present retains the input's half bits.
