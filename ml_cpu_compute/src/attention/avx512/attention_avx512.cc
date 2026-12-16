@@ -153,6 +153,16 @@ void AttentionNormalizeRowsFloat32_AVX512(float *values, const float *denominato
     const __m512 scale = _mm512_set1_ps(factor);
     float *output_row = values + row * stride;
     std::size_t column = 0;
+    for (; column + 64 <= columns; column += 64) {
+      _mm512_storeu_ps(output_row + column,
+                       _mm512_mul_ps(_mm512_loadu_ps(output_row + column), scale));
+      _mm512_storeu_ps(output_row + column + 16,
+                       _mm512_mul_ps(_mm512_loadu_ps(output_row + column + 16), scale));
+      _mm512_storeu_ps(output_row + column + 32,
+                       _mm512_mul_ps(_mm512_loadu_ps(output_row + column + 32), scale));
+      _mm512_storeu_ps(output_row + column + 48,
+                       _mm512_mul_ps(_mm512_loadu_ps(output_row + column + 48), scale));
+    }
     for (; column + 16 <= columns; column += 16) {
       _mm512_storeu_ps(output_row + column,
                        _mm512_mul_ps(_mm512_loadu_ps(output_row + column), scale));
@@ -170,11 +180,22 @@ void AttentionSoftmaxRowsFloat32_AVX512(float *scores, float *denominators, std:
   const __m512 negative_infinity = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
   for (std::size_t row = 0; row < rows; ++row) {
     float *values = scores + row * columns;
-    __m512 maximum = negative_infinity;
+    __m512 maximum0 = negative_infinity;
+    __m512 maximum1 = negative_infinity;
+    __m512 maximum2 = negative_infinity;
+    __m512 maximum3 = negative_infinity;
     std::size_t column = 0;
-    for (; column + 16 <= columns; column += 16) {
-      maximum = _mm512_max_ps(maximum, _mm512_loadu_ps(values + column));
+    for (; column + 64 <= columns; column += 64) {
+      maximum0 = _mm512_max_ps(maximum0, _mm512_loadu_ps(values + column));
+      maximum1 = _mm512_max_ps(maximum1, _mm512_loadu_ps(values + column + 16));
+      maximum2 = _mm512_max_ps(maximum2, _mm512_loadu_ps(values + column + 32));
+      maximum3 = _mm512_max_ps(maximum3, _mm512_loadu_ps(values + column + 48));
     }
+    for (; column + 16 <= columns; column += 16) {
+      maximum0 = _mm512_max_ps(maximum0, _mm512_loadu_ps(values + column));
+    }
+    __m512 maximum =
+        _mm512_max_ps(_mm512_max_ps(maximum0, maximum1), _mm512_max_ps(maximum2, maximum3));
     if (column < columns) {
       const __mmask16 tail = TailMask(columns - column);
       maximum =
@@ -187,14 +208,36 @@ void AttentionSoftmaxRowsFloat32_AVX512(float *scores, float *denominators, std:
       continue;
     }
     const __m512 offset = _mm512_set1_ps(row_maximum);
-    __m512 sum = _mm512_setzero_ps();
+    __m512 sum0 = _mm512_setzero_ps();
+    __m512 sum1 = _mm512_setzero_ps();
+    __m512 sum2 = _mm512_setzero_ps();
+    __m512 sum3 = _mm512_setzero_ps();
     column = 0;
+    for (; column + 64 <= columns; column += 64) {
+      const __m512 exponential0 =
+          AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column), offset));
+      const __m512 exponential1 =
+          AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column + 16), offset));
+      const __m512 exponential2 =
+          AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column + 32), offset));
+      const __m512 exponential3 =
+          AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column + 48), offset));
+      _mm512_storeu_ps(values + column, exponential0);
+      _mm512_storeu_ps(values + column + 16, exponential1);
+      _mm512_storeu_ps(values + column + 32, exponential2);
+      _mm512_storeu_ps(values + column + 48, exponential3);
+      sum0 = _mm512_add_ps(sum0, exponential0);
+      sum1 = _mm512_add_ps(sum1, exponential1);
+      sum2 = _mm512_add_ps(sum2, exponential2);
+      sum3 = _mm512_add_ps(sum3, exponential3);
+    }
     for (; column + 16 <= columns; column += 16) {
       const __m512 exponential =
           AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column), offset));
       _mm512_storeu_ps(values + column, exponential);
-      sum = _mm512_add_ps(sum, exponential);
+      sum0 = _mm512_add_ps(sum0, exponential);
     }
+    __m512 sum = _mm512_add_ps(_mm512_add_ps(sum0, sum1), _mm512_add_ps(sum2, sum3));
     if (column < columns) {
       const __mmask16 tail = TailMask(columns - column);
       const __m512 tail_values = _mm512_maskz_loadu_ps(tail, values + column);
@@ -212,6 +255,12 @@ void AttentionPackRowsFloat32_AVX512(const float *source, float *destination, st
     const float *source_row = source + row * stride;
     float *destination_row = destination + row * dimension;
     std::size_t column = 0;
+    for (; column + 64 <= dimension; column += 64) {
+      _mm512_storeu_ps(destination_row + column, _mm512_loadu_ps(source_row + column));
+      _mm512_storeu_ps(destination_row + column + 16, _mm512_loadu_ps(source_row + column + 16));
+      _mm512_storeu_ps(destination_row + column + 32, _mm512_loadu_ps(source_row + column + 32));
+      _mm512_storeu_ps(destination_row + column + 48, _mm512_loadu_ps(source_row + column + 48));
+    }
     for (; column + 16 <= dimension; column += 16) {
       _mm512_storeu_ps(destination_row + column, _mm512_loadu_ps(source_row + column));
     }
@@ -225,6 +274,12 @@ void AttentionScatterRowsFloat32_AVX512(const float *source, float *destination,
     const float *source_row = source + row * dimension;
     float *destination_row = destination + row * stride;
     std::size_t column = 0;
+    for (; column + 64 <= dimension; column += 64) {
+      _mm512_storeu_ps(destination_row + column, _mm512_loadu_ps(source_row + column));
+      _mm512_storeu_ps(destination_row + column + 16, _mm512_loadu_ps(source_row + column + 16));
+      _mm512_storeu_ps(destination_row + column + 32, _mm512_loadu_ps(source_row + column + 32));
+      _mm512_storeu_ps(destination_row + column + 48, _mm512_loadu_ps(source_row + column + 48));
+    }
     for (; column + 16 <= dimension; column += 16) {
       _mm512_storeu_ps(destination_row + column, _mm512_loadu_ps(source_row + column));
     }

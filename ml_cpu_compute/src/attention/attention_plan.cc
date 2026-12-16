@@ -7,6 +7,7 @@
 
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
 #include "ml_cpu_compute/attention/avx512/attention_avx512.h"
+#include "ml_cpu_compute/math/gemm/avx512/gemm_avx512.h"
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
 #include "ml_cpu_compute/attention/avx2/attention_avx2_fma.h"
@@ -1725,6 +1726,7 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
       plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
       nonpad_kv_seqlen == nullptr && !plan.softmax_fp64 && !plan.has_present_output &&
       !plan.has_qk_matmul_output;
+  const bool use_mha_direct_value_avx512 = use_mha_dense_softmax_avx512 && plan.q_length == 32;
   const bool use_default_dense_softmax_avx512 =
       std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 && !plan.causal &&
       nonpad_kv_seqlen == nullptr && plan.past_length == 0 && plan.total_kv_length == 128 &&
@@ -1928,8 +1930,13 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                                      scores, dense_rank4, &gemm_scratch);
             const float *v_block;
             if constexpr (std::is_same_v<Codec, Float32Codec>) {
-              v_block = PackRows(v_head + j0 * plan.v_strides.sequence, columns, plan.v_head_dim,
-                                 plan.v_strides.sequence, packed_v);
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512
+              if (use_mha_direct_value_avx512) {
+                v_block = v_head + j0 * plan.v_strides.sequence;
+              } else
+#endif
+                v_block = PackRows(v_head + j0 * plan.v_strides.sequence, columns, plan.v_head_dim,
+                                   plan.v_strides.sequence, packed_v);
             } else {
               if (reuse_half_kv) {
                 v_block = converted_v_head + j0 * plan.v_head_dim;
@@ -2141,7 +2148,8 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                 destination = y_block;
                 bool direct_output = UseAvx2AttentionValueGemm(rows, plan.v_head_dim, columns);
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
-                direct_output = direct_output || use_avx512_strided_value;
+                direct_output =
+                    direct_output || use_avx512_strided_value || use_mha_direct_value_avx512;
 #endif
                 if (direct_output) {
                   destination_stride = output_sequence_stride;
@@ -2153,7 +2161,16 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                 destination = output;
               }
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
-              if (use_q8_avx512) {
+              if (use_mha_direct_value_avx512) {
+                for (std::size_t row = 0; row < rows; row += kGemmAVX512MR) {
+                  GemmMicroTile_AVX512_F32(
+                      std::min(kGemmAVX512MR, rows - row), plan.v_head_dim, columns, 1.0f, 0.0f,
+                      v_block,
+                      ToSize(plan.v_strides.sequence, "V sequence stride must be non-negative."),
+                      nullptr, 0, destination + row * destination_stride, destination_stride, 0,
+                      GemmAccumMode::kInitZero, scores + row * columns);
+                }
+              } else if (use_q8_avx512) {
                 AttentionProbabilityValueQ8K128D64Float32_AVX512(scores, v_block, destination,
                                                                  destination_stride);
               } else if (use_avx512_strided_value) {
