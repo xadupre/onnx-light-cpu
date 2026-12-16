@@ -2316,10 +2316,11 @@ void ComputeAttentionFloat32Streaming(const AttentionPlan &plan, const float *q,
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
   static const SimdLevel simd = DetectSimdLevel();
   const bool use_q8_avx512 =
-      simd == SimdLevel::kAVX512 && plan.layout == AttentionLayout::kRank3 && plan.batch > 0 &&
-      plan.q_num_heads > 0 && plan.q_num_heads == plan.kv_num_heads && plan.q_length == 8 &&
-      plan.kv_length == 257 && plan.total_kv_length == 257 && plan.past_length == 0 &&
-      plan.head_dim == 128 && plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      simd == SimdLevel::kAVX512 && ExecutionThreadCount() > 1 && !ExecutionInParallelRegion() &&
+      plan.layout == AttentionLayout::kRank3 && plan.batch > 0 && plan.q_num_heads > 0 &&
+      plan.q_num_heads == plan.kv_num_heads && plan.q_length == 8 && plan.kv_length == 257 &&
+      plan.total_kv_length == 257 && plan.past_length == 0 && plan.head_dim == 128 &&
+      plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
       plan.mask_kind == AttentionMaskKind::kNone && plan.softcap == 0.0f &&
       plan.left_window_size < 0 && plan.right_window_size < 0 && !plan.finite_causal_mask &&
       !plan.softmax_fp64 && !plan.has_present_output && !plan.has_qk_matmul_output &&

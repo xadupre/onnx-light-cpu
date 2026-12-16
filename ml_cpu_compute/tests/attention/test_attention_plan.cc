@@ -1440,18 +1440,40 @@ TEST(ComputeAttentionFloat32Streaming, Q8Kv257Hd128MatchesMaterialized) {
   const auto v = RandomTensor(batch * kv_len * heads * head_dim, 2413);
   std::vector<float> actual(batch * q_len * heads * head_dim);
   std::vector<float> expected(actual.size());
-  ml_cpu_compute::AttentionExecutionInfo info;
-  ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
-                                                   actual.data(), nullptr, nullptr, nullptr, &info);
   ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
                                                       expected.data());
-  if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
-    EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
-    EXPECT_FALSE(info.tile_packing);
-  } else {
-    EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kStreaming);
+  InlineExecutor single_executor;
+  ml_cpu_compute::ExecutionExecutorView single_view{&single_executor, 1, &InlineExecutor::Run};
+  ml_cpu_compute::AttentionExecutionInfo single_info;
+  {
+    ml_cpu_compute::ExecutionExecutorScope scope(&single_view);
+    ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                     actual.data(), nullptr, nullptr, nullptr,
+                                                     &single_info);
   }
   ExpectClose(actual, expected, 2.0e-4f);
+  EXPECT_EQ(single_executor.dispatches, 0);
+  if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
+    EXPECT_EQ(single_info.path, ml_cpu_compute::AttentionExecutionPath::kStreaming);
+  }
+
+  if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
+    InlineExecutor parallel_executor;
+    ml_cpu_compute::ExecutionExecutorView parallel_view{&parallel_executor, 4,
+                                                        &InlineExecutor::Run};
+    ml_cpu_compute::AttentionExecutionInfo parallel_info;
+    {
+      ml_cpu_compute::ExecutionExecutorScope scope(&parallel_view);
+      ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                       actual.data(), nullptr, nullptr, nullptr,
+                                                       &parallel_info);
+    }
+    EXPECT_EQ(parallel_info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
+    EXPECT_FALSE(parallel_info.tile_packing);
+    EXPECT_EQ(parallel_executor.dispatches, 1);
+    EXPECT_EQ(parallel_executor.maximum_blocks, 4);
+    ExpectClose(actual, expected, 2.0e-4f);
+  }
 }
 
 class DenseRank4Attention : public ::testing::TestWithParam<std::tuple<int, int, int, int>> {};
