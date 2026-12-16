@@ -39,12 +39,12 @@ class TestBenchmarkModelGenerate(ExtTestCase):
             folder = _genai_directory(model, root, info, 4, 16)
             for name in ("model.onnx", "weights.bin"):
                 self.assertFalse((folder / name).readlink().is_absolute())
-                self.assertEqual((folder / name).resolve(), model.parent / name)
+                self.assertEqual((folder / name).resolve(), (model.parent / name).resolve())
             moved = root.rename(Path(workdir) / "moved")
             model = moved / "export" / "model.onnx"
             folder = _genai_directory(model, moved, info, 4, 16)
             for name in ("model.onnx", "weights.bin"):
-                self.assertEqual((folder / name).resolve(), model.parent / name)
+                self.assertEqual((folder / name).resolve(), (model.parent / name).resolve())
 
     def test_genai_rejects_existing_non_symlink(self):
         for name in ("model.onnx", "weights.bin"):
@@ -95,7 +95,7 @@ class TestBenchmarkModelGenerate(ExtTestCase):
             self.assertEqual(_genai_directory(models[0], root, info, 4, 16), directory)
             with self.assertRaisesRegex(ValueError, "does not point to"):
                 _genai_directory(models[1], root, info, 4, 16)
-            self.assertEqual((directory / "model.onnx").resolve(), models[0])
+            self.assertEqual((directory / "model.onnx").resolve(), models[0].resolve())
 
     def _measure(self, backend, dtype="float32"):
         with TemporaryDirectory() as workdir:
