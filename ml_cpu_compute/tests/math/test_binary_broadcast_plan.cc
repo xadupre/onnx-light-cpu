@@ -122,6 +122,33 @@ TEST(BinaryBroadcastPlan, Int16GreaterContiguousAndTails) {
   }
 }
 
+TEST(BinaryBroadcastPlan, Int16GreaterScalarBroadcastDiagnostics) {
+  const std::int64_t count = ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements;
+  const std::vector<std::int64_t> vector{count}, scalar{}, tensor{2, count}, channel{2, 1};
+  BinaryOperationDescriptor descriptor("Greater", 13, {});
+  // Exercise the diagnostic on hosts without AVX-512BW as well.
+  auto &adapter = const_cast<BinaryOperationDescriptor::Adapter &>(descriptor.ResolveAdapter(
+      BinaryDataType::INT16, BinaryDataType::INT16, BinaryDataType::BOOL));
+  adapter.bulk_implementation =
+      BinaryOperationDescriptor::Adapter::BulkImplementation::kCompare16Greater;
+  std::vector<std::int16_t> values(2 * count, 7), scalars(2, 3);
+  std::vector<std::uint8_t> output(2 * count);
+  for (bool rows : {false, true}) {
+    for (bool swapped : {false, true}) {
+      const auto &large = rows ? tensor : vector;
+      const auto &small = rows ? channel : scalar;
+      const BinaryBroadcastPlan plan(descriptor, BinaryDataType::INT16, BinaryDataType::INT16,
+                                     BinaryDataType::BOOL, swapped ? small : large,
+                                     swapped ? large : small);
+      EXPECT_EQ(plan.implementation_path(), "bulk");
+      plan.Execute(swapped ? scalars.data() : values.data(),
+                   swapped ? values.data() : scalars.data(), output.data());
+      EXPECT_TRUE(std::all_of(output.begin(), output.begin() + (rows ? 2 * count : count),
+                              [swapped](std::uint8_t value) { return value == !swapped; }));
+    }
+  }
+}
+
 TEST(BinaryBroadcastPlan, IntegerImplementationDiagnostics) {
   const std::vector<std::int64_t> vector{33}, scalar{}, channel{3, 1}, tensor{2, 3, 33}, empty{0};
   for (BinaryDataType type : {BinaryDataType::INT32, BinaryDataType::INT64}) {
@@ -593,6 +620,23 @@ struct InlineExecutor {
   }
 };
 
+struct Int16RangeExecutor {
+  std::vector<std::uint8_t> &output;
+  std::vector<std::size_t> ranges;
+
+  static void Run(void *context, std::int64_t num_blocks, void *task_context,
+                  ml_cpu_compute::ExecutionBlockFn task) {
+    auto &self = *static_cast<Int16RangeExecutor *>(context);
+    auto previous = self.output.begin();
+    for (std::int64_t block = 0; block < num_blocks; ++block) {
+      task(task_context, block);
+      const auto end = std::find(previous, self.output.end(), 0);
+      self.ranges.push_back(static_cast<std::size_t>(end - previous));
+      previous = end;
+    }
+  }
+};
+
 TEST(BinaryBroadcastPlan, PreparedInt32DivMatchesReferenceAndKeepsRowFallback) {
   const BinaryOperationDescriptor descriptor("Div", 14, {});
   constexpr auto type = BinaryDataType::INT32;
@@ -809,6 +853,49 @@ TEST(BinaryBroadcastPlan, Int16GreaterKeepsAvx512BlocksAboveKernelThreshold) {
   EXPECT_TRUE(
       std::all_of(output.begin(), output.end(), [](std::uint8_t value) { return value == 1; }));
 #endif
+}
+
+TEST(BinaryBroadcastPlan, Int16GreaterKeepsNonDivisibleBlocksAboveKernelThreshold) {
+  constexpr std::size_t threshold = ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements;
+  BinaryOperationDescriptor descriptor("Greater", 13, {});
+  // Use a portable callback to inspect the specialized scheduling policy on every host.
+  auto &adapter = const_cast<BinaryOperationDescriptor::Adapter &>(descriptor.ResolveAdapter(
+      BinaryDataType::INT16, BinaryDataType::INT16, BinaryDataType::BOOL));
+  adapter.bulk_implementation =
+      BinaryOperationDescriptor::Adapter::BulkImplementation::kCompare16Greater;
+  adapter.preferred_target_block_bytes =
+      threshold * (2 * sizeof(std::int16_t) + sizeof(std::uint8_t));
+  adapter.bulk_contiguous = [](const void *left, const void *right, void *out, std::size_t count) {
+    const auto *a = static_cast<const std::int16_t *>(left);
+    const auto *b = static_cast<const std::int16_t *>(right);
+    auto *result = static_cast<std::uint8_t *>(out);
+    for (std::size_t i = 0; i < count; ++i) {
+      result[i] = a[i] > b[i];
+    }
+  };
+  for (const auto [count, threads] :
+       {std::pair{threshold - 1, 2}, std::pair{2 * threshold - 1, 2},
+        std::pair{2 * threshold + 1, 2}, std::pair{3 * threshold - 1, 3},
+        std::pair{3 * threshold + 1, 3}, std::pair{16 * threshold, 16},
+        std::pair{16 * threshold + 1, 16}}) {
+    SCOPED_TRACE(::testing::Message() << "count=" << count << " threads=" << threads);
+    const std::vector<std::int64_t> shape{static_cast<std::int64_t>(count)};
+    const BinaryBroadcastPlan plan(descriptor, BinaryDataType::INT16, BinaryDataType::INT16,
+                                   BinaryDataType::BOOL, shape, shape);
+    std::vector<std::int16_t> left(count, 7), right(count, 3);
+    std::vector<std::uint8_t> output(count, 0);
+    Int16RangeExecutor executor{output, {}};
+    const ml_cpu_compute::ExecutionExecutorView view{&executor, threads, &Int16RangeExecutor::Run};
+    const ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    plan.Execute(left.data(), right.data(), output.data());
+    const std::size_t blocks = std::min<std::size_t>(threads, count / threshold);
+    ASSERT_EQ(executor.ranges.size(), blocks > 1 ? blocks : 0);
+    for (std::size_t range : executor.ranges) {
+      EXPECT_GE(range, threshold);
+    }
+    EXPECT_TRUE(
+        std::all_of(output.begin(), output.end(), [](std::uint8_t value) { return value == 1; }));
+  }
 }
 
 // Binary PR03: the flat contiguous/left-scalar/right-scalar path submits
