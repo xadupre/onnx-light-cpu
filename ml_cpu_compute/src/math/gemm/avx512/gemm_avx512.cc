@@ -1075,4 +1075,69 @@ void GemmMicroTile_AVX512_F64_StridedA(std::size_t mr, std::size_t nb, std::size
   }
 }
 
+namespace {
+
+// Keep the fallback's 16 accumulation chains and rounding order while sharing B across rows.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(precise, on, push)
+#pragma fp_contract(off)
+#endif
+template <std::size_t Rows>
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("fp-contract=off")))
+#endif
+void GemmSkinnyN1RowsF64(std::size_t K, double alpha, const double *A, const double *B, double beta,
+                         const double *C, double *Y) {
+#ifdef __clang__
+#pragma clang fp contract(off)
+#endif
+  __m512d lo[Rows], hi[Rows];
+  for (std::size_t row = 0; row < Rows; ++row) {
+    lo[row] = hi[row] = _mm512_setzero_pd();
+  }
+  const std::size_t full_k = K - K % 16;
+  for (std::size_t k = 0; k < full_k; k += 16) {
+    const __m512d b_lo = _mm512_loadu_pd(B + k);
+    const __m512d b_hi = _mm512_loadu_pd(B + k + 8);
+    for (std::size_t row = 0; row < Rows; ++row) {
+      const double *a = A + row * K + k;
+      lo[row] = _mm512_add_pd(lo[row], _mm512_mul_pd(_mm512_loadu_pd(a), b_lo));
+      hi[row] = _mm512_add_pd(hi[row], _mm512_mul_pd(_mm512_loadu_pd(a + 8), b_hi));
+    }
+  }
+  for (std::size_t row = 0; row < Rows; ++row) {
+    alignas(64) double lanes[16];
+    _mm512_store_pd(lanes, lo[row]);
+    _mm512_store_pd(lanes + 8, hi[row]);
+    double sum = 0.0;
+    for (double lane : lanes) {
+      sum += lane;
+    }
+    for (std::size_t k = full_k; k < K; ++k) {
+      sum += A[row * K + k] * B[k];
+    }
+    Y[row] = alpha * sum + (C != nullptr ? beta * C[row] : 0.0);
+  }
+}
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma float_control(pop)
+#endif
+
+} // namespace
+
+void GemmSkinnyN1Range_AVX512_F64(std::size_t K, double alpha, const double *A, const double *B,
+                                  double beta, const double *C, double *Y, std::size_t begin,
+                                  std::size_t end) {
+  const bool has_bias = C != nullptr && beta != 0.0;
+  constexpr std::size_t kRows = 4;
+  std::size_t row = begin;
+  for (; row < end && end - row >= kRows; row += kRows) {
+    GemmSkinnyN1RowsF64<kRows>(K, alpha, A + row * K, B, beta, has_bias ? C + row : nullptr,
+                               Y + row);
+  }
+  for (; row < end; ++row) {
+    GemmSkinnyN1RowsF64<1>(K, alpha, A + row * K, B, beta, has_bias ? C + row : nullptr, Y + row);
+  }
+}
+
 } // namespace ml_cpu_compute

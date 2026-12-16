@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
+- Added AVX-512 FP32 `com.microsoft::Gelu`, FP64 skinny-N `Gemm`/`MatMul`, and
+  specialized FP32 channels-first `CausalConvWithState`; reused exact integer
+  divisors in INT32 broadcast division.
 - Updated the Python dependency pin to `onnx-light==0.2.14`.
 - Renamed the development tools package to `tools_ol_cpu`, renamed the model
   benchmark scripts and tests, and made the generation benchmark use the model's

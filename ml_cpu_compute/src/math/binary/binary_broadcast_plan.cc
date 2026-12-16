@@ -8,14 +8,18 @@
 #include "ml_cpu_compute/math/binary/binary_arithmetic.h"
 #include "ml_cpu_compute/math/binary/binary_comparison.h"
 #include "ml_cpu_compute/math/binary/binary_execution_schedule.h"
+#include "ml_cpu_compute/math/binary/binary_integer_arithmetic.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace ml_cpu_compute {
@@ -73,6 +77,35 @@ bool CanMerge(const BinaryBroadcastPlan::Dimension &outer,
   return mergeable(outer.left_stride, inner.left_stride) &&
          mergeable(outer.right_stride, inner.right_stride) &&
          outer.output_stride == static_cast<std::ptrdiff_t>(inner.extent) * inner.output_stride;
+}
+
+struct PreparedInt32Divisor {
+  explicit PreparedInt32Divisor(std::int32_t divisor)
+      : divider(detail::IntegerMagnitude(divisor)), negative(divisor < 0) {}
+
+  std::int32_t Divide(std::uint32_t magnitude, bool numerator_negative) const noexcept {
+    const auto quotient = divider.Divide(magnitude);
+    return std::bit_cast<std::int32_t>(negative != numerator_negative ? std::uint32_t{0} - quotient
+                                                                      : quotient);
+  }
+
+  detail::IntegerDivider<std::uint32_t> divider;
+  bool negative;
+};
+
+static_assert(std::is_trivially_destructible_v<PreparedInt32Divisor>);
+
+void ExecutePreparedInt32DivRows(const std::int32_t *left, const PreparedInt32Divisor *right,
+                                 std::int32_t *output, std::size_t width, std::size_t begin,
+                                 std::size_t end) noexcept {
+  for (std::size_t row = begin; row < end; ++row) {
+    auto *out = output + row * width;
+    const auto numerator = left[row];
+    const auto magnitude = detail::IntegerMagnitude(numerator);
+    for (std::size_t col = 0; col < width; ++col) {
+      out[col] = right[col].Divide(magnitude, numerator < 0);
+    }
+  }
 }
 
 } // namespace
@@ -173,11 +206,28 @@ std::string BinaryBroadcastPlan::implementation_path() const {
   case Implementation::kIntegerPow:
     return inner.right_stride == 0 ? "integer_pow.scalar_exponent" : "integer_pow.checked";
   case Implementation::kIntegerDivMod:
+    if (UsesPreparedInt32Div()) {
+      return "integer_divmod.typed.reused_divisors";
+    }
     return inner.right_stride == 0 && inner_loop_elements_ >= 4 ? "integer_divmod.invariant_divisor"
                                                                 : "integer_divmod.typed";
   default:
     return "bulk";
   }
+}
+
+bool BinaryBroadcastPlan::UsesPreparedInt32Div() const noexcept {
+  // Amortize preparation and cap scratch at 1024 divisor records. Nested
+  // execution stays on the allocation-free compute fallback.
+  if (descriptor_.op() != BinaryOperator::kDiv || adapter_.signature.left != DataType::INT32 ||
+      dimensions_.size() != 2 || outer_block_count_ < 8 || inner_loop_elements_ < 16 ||
+      inner_loop_elements_ > 1024 || ExecutionInParallelRegion()) {
+    return false;
+  }
+  const auto &outer = dimensions_.front();
+  const auto &inner = dimensions_.back();
+  return outer.right_stride == 0 && inner.right_stride == 1 && inner.left_stride == 0 &&
+         outer.left_stride == 1;
 }
 
 void BinaryBroadcastPlan::ClassifyLoopFamily() {
@@ -231,7 +281,10 @@ void BinaryBroadcastPlan::ValidateInputs(const std::byte *left, const std::byte 
     return;
   }
   const std::size_t outer_dims = dimensions_.size() - 1;
-  std::vector<std::size_t> indices(outer_dims, 0);
+  std::array<std::size_t, 3> fixed_indices{};
+  std::vector<std::size_t> large_indices(outer_dims > fixed_indices.size() ? outer_dims : 0, 0);
+  const auto indices =
+      large_indices.empty() ? std::span(fixed_indices).first(outer_dims) : std::span(large_indices);
   std::ptrdiff_t left_offset = 0;
   std::ptrdiff_t right_offset = 0;
   std::ptrdiff_t output_offset = 0;
@@ -397,7 +450,7 @@ void BinaryBroadcastPlan::ExecuteFlat(const std::byte *left, const std::byte *ri
 }
 
 void BinaryBroadcastPlan::ComputeOuterOffsets(std::size_t outer_index,
-                                              std::vector<std::size_t> &indices,
+                                              std::span<std::size_t> indices,
                                               std::ptrdiff_t &left_offset,
                                               std::ptrdiff_t &right_offset,
                                               std::ptrdiff_t &output_offset) const {
@@ -416,7 +469,7 @@ void BinaryBroadcastPlan::ComputeOuterOffsets(std::size_t outer_index,
   }
 }
 
-void BinaryBroadcastPlan::AdvanceOuterIndices(std::vector<std::size_t> &indices,
+void BinaryBroadcastPlan::AdvanceOuterIndices(std::span<std::size_t> indices,
                                               std::ptrdiff_t &left_offset,
                                               std::ptrdiff_t &right_offset,
                                               std::ptrdiff_t &output_offset) const {
@@ -559,6 +612,24 @@ void BinaryBroadcastPlan::ExecuteMultiDimensional(const std::byte *left, const s
       static_cast<std::int64_t>(std::max<std::size_t>(min_units, 1)),
       static_cast<std::int64_t>(std::max<std::size_t>(min_block_units, 1)),
       tuning.max_participants};
+  if (UsesPreparedInt32Div()) {
+    // Execute() has validated the inputs. Workers only borrow this invocation's table.
+    ExecutionBuffer storage(inner_loop_elements_ * sizeof(PreparedInt32Divisor));
+    auto *divisors = static_cast<PreparedInt32Divisor *>(storage.data());
+    const auto *rhs = reinterpret_cast<const std::int32_t *>(right);
+    for (std::size_t col = 0; col < inner_loop_elements_; ++col) {
+      std::construct_at(divisors + col, rhs[col]);
+    }
+    const auto *lhs = reinterpret_cast<const std::int32_t *>(left);
+    auto *out = reinterpret_cast<std::int32_t *>(output);
+    ExecuteRanges(static_cast<std::int64_t>(outer_block_count_), schedule,
+                  [=, width = inner_loop_elements_](std::int64_t begin, std::int64_t end) noexcept {
+                    ExecutePreparedInt32DivRows(lhs, divisors, out, width,
+                                                static_cast<std::size_t>(begin),
+                                                static_cast<std::size_t>(end));
+                  });
+    return;
+  }
   const bool dynamic = UsesDynamicFloatArithmetic(descriptor_.op(), adapter_.signature.output) &&
                        outer_block_count_ >= std::max<std::size_t>(min_units, 1) &&
                        tuning.max_participants != 1 && ExecutionThreadCount() > 1 &&

@@ -66,7 +66,12 @@ void Compute(const Tensor &input, const Tensor &weight, const Tensor *bias, cons
   auto *y = reinterpret_cast<T *>(output.mutable_bytes());
   auto *s = reinterpret_cast<T *>(present.mutable_bytes());
   const DataType dtype = static_cast<DataType>(input.data_type);
-  if constexpr (sizeof(T) == sizeof(std::uint16_t)) {
+  if constexpr (sizeof(T) == sizeof(float)) {
+    if (!channels_last && width == 3 && dilation == 1 && !silu && !bias && !past && length >= 3) {
+      ml_cpu_compute::CausalConvWidth3Float32ChannelsFirst(x, w, y, s, batch, channels, length);
+      return;
+    }
+  } else {
     if (dtype == DataType::FLOAT16 && width == 3 && dilation == 1 && !silu && length >= 2) {
       ml_cpu_compute::CausalConvWidth3Float16(x, w, b, p, y, s, batch, channels, length,
                                               channels_last);

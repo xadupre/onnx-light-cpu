@@ -975,6 +975,56 @@ TEST(GemmFloat32, Avx512SkinnyNColumnRangeMatchesReference) {
   }
 }
 
+TEST(GemmFloat64, Avx512SkinnyNColumnRangeMatchesReference) {
+  if (ml_cpu_compute::DetectSimdLevel() < ml_cpu_compute::SimdLevel::kAVX512) {
+    GTEST_SKIP() << "AVX-512 is required";
+  }
+  constexpr std::size_t M = 7;
+  for (std::size_t K = 256; K < 272; ++K) {
+    SCOPED_TRACE(K);
+    const auto A = RandomVectorD(M * K, 79);
+    const auto B = RandomVectorD(K, 80);
+    auto Y = RandomVectorD(M, 81);
+    const auto expected = ReferenceGemm(false, false, M, 1, K, 0.75, A, B, -0.5, &Y);
+    const double first = Y.front(), last = Y.back();
+    ml_cpu_compute::GemmSkinnyN1Range_AVX512_F64(K, 0.75, A.data(), B.data(), -0.5, Y.data(),
+                                                 Y.data(), 1, M - 1);
+    EXPECT_EQ(Y.front(), first);
+    EXPECT_EQ(Y.back(), last);
+    for (std::size_t i = 1; i < M - 1; ++i) {
+      EXPECT_NEAR(Y[i], expected[i], 1e-12) << "row=" << i;
+    }
+  }
+}
+
+TEST(GemmFloat64, Avx512SkinnyNPreservesRoundingAndIgnoresZeroScaledBias) {
+  if (ml_cpu_compute::DetectSimdLevel() < ml_cpu_compute::SimdLevel::kAVX512) {
+    GTEST_SKIP() << "AVX-512 is required";
+  }
+  constexpr std::size_t M = 5, K = 257;
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  std::vector<double> A(M * K), B(K, 1.0);
+  std::vector<double> Y(M, std::numeric_limits<double>::quiet_NaN());
+  A[0] = -1.0;
+  A[16] = 1.0 + 0x1p-27;
+  B[16] = 1.0 - 0x1p-27;
+  A[K] = 0x1p54;
+  A[K + 1] = 1.0;
+  A[K + 2] = -0x1p54;
+  A[2 * K] = inf;
+  A[3 * K] = inf;
+  A[3 * K + 1] = -inf;
+  A.back() = 3.0;
+
+  ml_cpu_compute::GemmSkinnyN1Range_AVX512_F64(K, 1.0, A.data(), B.data(), -0.0, Y.data(), Y.data(),
+                                               0, M);
+  EXPECT_EQ(Y[0], 0.0);
+  EXPECT_EQ(Y[1], 0.0);
+  EXPECT_EQ(Y[2], inf);
+  EXPECT_TRUE(std::isnan(Y[3]));
+  EXPECT_EQ(Y[4], 3.0);
+}
+
 namespace {
 
 void CheckAvx512RegisterTiles(std::size_t M, std::size_t N, std::size_t K, bool strided_a,
@@ -1397,6 +1447,69 @@ TEST(GemmFloat32, Avx2ColumnTailsMatchReference) {
     for (std::size_t i = 0; i < M * N; ++i) {
       EXPECT_NEAR(Y[i], column_bias_expected[i], 2e-2f)
           << "column bias tail=" << tail << " i=" << i;
+    }
+  }
+}
+
+TEST(GemmFloat64, SkinnyNDispatchMatchesReferenceWithRuntimeRanges) {
+  constexpr std::size_t M = 257, K = 1031;
+  const auto A = RandomVectorD(M * K, 45);
+  const auto B = RandomVectorD(K, 46);
+  const auto expected = ReferenceGemm<double>(false, false, M, 1, K, 1.0, A, B, 0.0, nullptr);
+  std::vector<double> Y(M);
+  const ml_cpu_compute::MatMulPlan<double> plan(M, 1, K);
+  std::int64_t blocks = 0;
+  const ml_cpu_compute::ExecutionExecutorView executor{
+      &blocks, 4,
+      [](void *context, int64_t count, void *task_context, ml_cpu_compute::ExecutionBlockFn task) {
+        *static_cast<std::int64_t *>(context) += count;
+        for (int64_t block = count; block > 0; --block) {
+          task(task_context, block - 1);
+        }
+      }};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&executor);
+  const auto check = [&]() {
+    for (std::size_t i = 0; i < M; ++i) {
+      EXPECT_NEAR(Y[i], expected[i], 1e-11) << "row=" << i;
+    }
+    std::fill(Y.begin(), Y.end(), std::numeric_limits<double>::quiet_NaN());
+  };
+  ml_cpu_compute::GemmFloat64(false, false, M, 1, K, 1.0, A.data(), B.data(), 0.0, nullptr,
+                              Y.data());
+  EXPECT_GT(blocks, 1);
+  EXPECT_LE(blocks, 4);
+  check();
+
+  blocks = 0;
+  plan.Execute(A.data(), B.data(), Y.data());
+  EXPECT_GT(blocks, 1);
+  EXPECT_LE(blocks, 4);
+  check();
+
+  blocks = 0;
+  {
+    const ml_cpu_compute::detail::ExecutionRegionScope outer;
+    plan.Execute(A.data(), B.data(), Y.data());
+  }
+  EXPECT_EQ(blocks, 0);
+  check();
+}
+
+TEST(GemmFloat64, SkinnyNDispatchPreservesFallbackLayouts) {
+  constexpr std::size_t M = 17;
+  for (const bool trans_a : {false, true}) {
+    for (const auto [N, K] : {std::pair<std::size_t, std::size_t>{1, 255}, {1, 256}, {2, 256}}) {
+      SCOPED_TRACE(::testing::Message() << "trans_a=" << trans_a << " N=" << N << " K=" << K);
+      const auto A = RandomVectorD(M * K, 43);
+      const auto B = RandomVectorD(K * N, 44);
+      const auto C = RandomVectorD(M * N, 47);
+      const auto expected = ReferenceGemm(trans_a, true, M, N, K, 0.75, A, B, -0.5, &C);
+      std::vector<double> Y(M * N);
+      ml_cpu_compute::GemmFloat64(trans_a, true, M, N, K, 0.75, A.data(), B.data(), -0.5, C.data(),
+                                  Y.data());
+      for (std::size_t i = 0; i < Y.size(); ++i) {
+        EXPECT_NEAR(Y[i], expected[i], 1e-12) << "index=" << i;
+      }
     }
   }
 }
