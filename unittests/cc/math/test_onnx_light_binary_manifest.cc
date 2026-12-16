@@ -84,11 +84,10 @@ TEST(OnnxLightBinaryManifest, PreparedInt32DivUsesRuntimeExecutionAllocator) {
   rt_ns::RuntimeContext runtime(
       context, rt_ns::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
   runtime.SetActiveAllocator(&outputs);
-  runtime.Set("left", rt_ns::Tensor::FromInt32(
-                          "left", {8, 1}, {48, 56, 64, 72, 80, 88, 96, 104}));
-  runtime.Set("right", rt_ns::Tensor::FromInt32(
-                           "right", {1, 16}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
-                                              15, 16}));
+  runtime.Set("left", rt_ns::Tensor::FromInt32("left", {8, 1}, {48, 56, 64, 72, 80, 88, 96, 104}));
+  runtime.Set("right",
+              rt_ns::Tensor::FromInt32("right", {1, 16},
+                                       {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
   scratch.requests.clear();
 
   kernel.Run(runtime);
