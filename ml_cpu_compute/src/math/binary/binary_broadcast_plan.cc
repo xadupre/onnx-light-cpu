@@ -211,6 +211,11 @@ std::string BinaryBroadcastPlan::implementation_path() const {
     }
     return inner.right_stride == 0 && inner_loop_elements_ >= 4 ? "integer_divmod.invariant_divisor"
                                                                 : "integer_divmod.typed";
+  case Implementation::kCompare16Greater:
+    return inner.left_stride == 1 && inner.right_stride == 1 &&
+                   inner_loop_elements_ >= kBinaryCompareInt16GreaterAvx512MinElements
+               ? "compare16.greater.avx512bw"
+               : "bulk";
   default:
     return "bulk";
   }
@@ -409,6 +414,29 @@ void BinaryBroadcastPlan::ExecuteFlat(const std::byte *left, const std::byte *ri
           : tuning.max_participants;
   const ExecutionSchedule schedule{static_cast<std::int64_t>(min_units_bound), min_block_size,
                                    max_participants};
+  if (use_adapter_schedule && loop_family_ == LoopFamily::kContiguous &&
+      adapter_.bulk_implementation ==
+          BinaryOperationDescriptor::Adapter::BulkImplementation::kCompare16Greater) {
+    const std::int64_t blocks = ExecutionBlockCount(static_cast<std::int64_t>(count), schedule);
+    if (blocks > 1) {
+      // Distribute aligned units evenly so rounding cannot leave a short final range.
+      const std::size_t units = count / static_cast<std::size_t>(block_multiple);
+      const auto offset = [&](std::int64_t index) {
+        const auto i = static_cast<std::size_t>(index);
+        const auto n = static_cast<std::size_t>(blocks);
+        return (i * (units / n) + std::min(i, units % n)) *
+               static_cast<std::size_t>(block_multiple);
+      };
+      ExecuteRanges(blocks, ExecutionSchedule{1, 1, blocks},
+                    [&](std::int64_t begin, std::int64_t end) {
+                      const std::size_t first = offset(begin);
+                      const std::size_t last = end == blocks ? count : offset(end);
+                      bulk(left + first * adapter_.left_size, right + first * adapter_.right_size,
+                           output + first * adapter_.output_size, last - first);
+                    });
+      return;
+    }
+  }
   const bool dynamic = UsesDynamicFloatArithmetic(descriptor_.op(), adapter_.signature.output) &&
                        bulk != nullptr && count >= min_units_bound && max_participants != 1 &&
                        ExecutionThreadCount() > 1 && !ExecutionInParallelRegion();

@@ -2812,6 +2812,23 @@ BinaryOperationDescriptor::BinaryOperationDescriptor(std::string op_type,
       }
     }
 #endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+    if (manifest_.op == BinaryOperator::kGreater && signature.left == DT::INT16) {
+      static const bool use_avx512bw =
+          DetectSimdLevel() >= SimdLevel::kAVX512 && CpuSupportsAvx512BW();
+      if (use_avx512bw) {
+        adapter.bulk_contiguous = [](const void *left, const void *right, void *out,
+                                     std::size_t count) {
+          BinaryCompareInt16Greater_AVX512BW(static_cast<const std::int16_t *>(left),
+                                             static_cast<const std::int16_t *>(right),
+                                             static_cast<std::uint8_t *>(out), count);
+        };
+        adapter.bulk_implementation = Adapter::BulkImplementation::kCompare16Greater;
+        adapter.preferred_target_block_bytes = kBinaryCompareInt16GreaterAvx512MinElements *
+                                               (2 * sizeof(std::int16_t) + sizeof(std::uint8_t));
+      }
+    }
+#endif
     if (signature.left == DT::INT64) {
       SelectCompare64Bulk<std::int64_t>(manifest_.op, adapter);
     } else if (signature.left == DT::UINT64) {
