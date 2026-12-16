@@ -9,9 +9,18 @@
 #include "ml_cpu_compute/math/unary_execution_tuning.h"
 #include "ml_cpu_compute/simd_level.h"
 
+#include <cmath>
 #include <type_traits>
 
 namespace ml_cpu_compute {
+
+namespace detail {
+
+float GeluErfScalar(float x) { return (0.5f * x) * (1.0f + std::erf(x * std::sqrt(0.5f))); }
+
+double GeluErfScalar(double x) { return (0.5 * x) * (1.0 + std::erf(x * std::sqrt(0.5))); }
+
+} // namespace detail
 
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
 void GeluFloat32_AVX512(const float *input, float *output, std::size_t count);
