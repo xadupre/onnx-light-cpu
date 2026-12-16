@@ -898,6 +898,35 @@ TEST(BinaryBroadcastPlan, Int16GreaterKeepsNonDivisibleBlocksAboveKernelThreshol
   }
 }
 
+TEST(BinaryBroadcastPlan, Int16GreaterKeepsNonDivisibleAvx512BlocksAboveKernelThreshold) {
+#ifndef ML_CPU_COMPUTE_HAVE_AVX512BW
+  GTEST_SKIP() << "AVX-512BW support was not compiled";
+#else
+  if (ml_cpu_compute::DetectSimdLevel() < ml_cpu_compute::SimdLevel::kAVX512 ||
+      !ml_cpu_compute::CpuSupportsAvx512BW()) {
+    GTEST_SKIP() << "AVX-512BW is not available on this CPU";
+  }
+
+  constexpr std::size_t threshold = ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements;
+  constexpr std::size_t count = 2 * threshold + 1;
+  const std::vector<std::int64_t> shape{static_cast<std::int64_t>(count)};
+  const BinaryOperationDescriptor descriptor("Greater", 13, {});
+  const BinaryBroadcastPlan plan(descriptor, BinaryDataType::INT16, BinaryDataType::INT16,
+                                 BinaryDataType::BOOL, shape, shape);
+  ASSERT_EQ(plan.implementation_path(), "compare16.greater.avx512bw");
+
+  std::vector<std::int16_t> left(count, 7), right(count, 3);
+  std::vector<std::uint8_t> output(count, 0);
+  Int16RangeExecutor executor{output, {}};
+  const ml_cpu_compute::ExecutionExecutorView view{&executor, 2, &Int16RangeExecutor::Run};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&view);
+  plan.Execute(left.data(), right.data(), output.data());
+
+  const std::vector<std::size_t> expected_ranges{threshold, threshold + 1};
+  EXPECT_EQ(executor.ranges, expected_ranges);
+#endif
+}
+
 // Binary PR03: the flat contiguous/left-scalar/right-scalar path submits
 // independent element ranges to the session executor once a plan's byte
 // count crosses the calibrated threshold, and stays single-dispatch below
