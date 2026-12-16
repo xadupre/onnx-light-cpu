@@ -123,7 +123,11 @@ def _genai_directory(model_path, directory, info, threads, total_length):
         elif link.exists():
             raise ValueError(f"GenAI benchmark path {link} exists and is not a symlink")
         else:
-            link.symlink_to(os.path.relpath(target, start=link.parent))
+            try:
+                link_target = os.path.relpath(target, start=link.parent.resolve())
+            except ValueError:
+                link_target = target
+            link.symlink_to(link_target)
     config = {
         "model": {
             "bos_token_id": 0,
