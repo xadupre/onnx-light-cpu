@@ -69,13 +69,13 @@ double ToSeconds(Clock::duration duration) {
   return std::chrono::duration<double>(duration).count();
 }
 
-double Median(std::vector<double> values) {
-  if (values.empty()) {
+double Median(const std::vector<double> &sorted_values) {
+  if (sorted_values.empty()) {
     return 0.0;
   }
-  std::sort(values.begin(), values.end());
-  const std::size_t count = values.size();
-  return count % 2 == 1 ? values[count / 2] : 0.5 * (values[count / 2 - 1] + values[count / 2]);
+  const std::size_t mid = sorted_values.size() / 2;
+  return sorted_values.size() % 2 == 1 ? sorted_values[mid]
+                                       : 0.5 * (sorted_values[mid - 1] + sorted_values[mid]);
 }
 
 double Quantile(const std::vector<double> &sorted_values, double q) {
@@ -95,12 +95,11 @@ double Quantile(const std::vector<double> &sorted_values, double q) {
   return sorted_values[low] * (1.0 - fraction) + sorted_values[high] * fraction;
 }
 
-double InterquartileRange(std::vector<double> values) {
-  if (values.size() < 2) {
+double InterquartileRange(const std::vector<double> &sorted_values) {
+  if (sorted_values.size() < 2) {
     return 0.0;
   }
-  std::sort(values.begin(), values.end());
-  return Quantile(values, 0.75) - Quantile(values, 0.25);
+  return Quantile(sorted_values, 0.75) - Quantile(sorted_values, 0.25);
 }
 
 constexpr double kComputeProfileGiga = 1.0e9;
@@ -688,8 +687,11 @@ ComputeThroughputResult MeasureComputeArithmeticThroughput(DataType element_type
     result.raw_gops_samples.push_back(total_operations / seconds / kComputeProfileGiga);
   }
 
-  result.median_gops = Median(result.raw_gops_samples);
-  result.dispersion_gops = InterquartileRange(result.raw_gops_samples);
+  std::vector<double> sorted_samples(result.raw_gops_samples.cbegin(),
+                                     result.raw_gops_samples.cend());
+  std::sort(sorted_samples.begin(), sorted_samples.end());
+  result.median_gops = Median(sorted_samples);
+  result.dispersion_gops = InterquartileRange(sorted_samples);
   result.available = true;
   return result;
 }
