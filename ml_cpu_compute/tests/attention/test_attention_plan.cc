@@ -1425,6 +1425,35 @@ TEST(ComputeAttentionFloat32Streaming, DenseBenchmarkShapesMatchMaterialized) {
   }
 }
 
+TEST(ComputeAttentionFloat32Streaming, Q8Kv257Hd128MatchesMaterialized) {
+  constexpr std::size_t batch = 1, heads = 12, q_len = 8, kv_len = 257, head_dim = 128;
+  ml_cpu_compute::AttentionDescriptor descriptor;
+  descriptor.q_num_heads = heads;
+  descriptor.kv_num_heads = heads;
+  const std::vector<std::int64_t> q_shape{batch, q_len, heads * head_dim};
+  const std::vector<std::int64_t> kv_shape{batch, kv_len, heads * head_dim};
+  const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                           q_shape, kv_shape, kv_shape, {},
+                                           ml_cpu_compute::AttentionMaskKind::kNone);
+  const auto q = RandomTensor(batch * q_len * heads * head_dim, 2411);
+  const auto k = RandomTensor(batch * kv_len * heads * head_dim, 2412);
+  const auto v = RandomTensor(batch * kv_len * heads * head_dim, 2413);
+  std::vector<float> actual(batch * q_len * heads * head_dim);
+  std::vector<float> expected(actual.size());
+  ml_cpu_compute::AttentionExecutionInfo info;
+  ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                   actual.data(), nullptr, nullptr, nullptr, &info);
+  ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
+                                                      expected.data());
+  if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
+    EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
+    EXPECT_FALSE(info.tile_packing);
+  } else {
+    EXPECT_EQ(info.path, ml_cpu_compute::AttentionExecutionPath::kStreaming);
+  }
+  ExpectClose(actual, expected, 2.0e-4f);
+}
+
 class DenseRank4Attention : public ::testing::TestWithParam<std::tuple<int, int, int, int>> {};
 
 TEST_P(DenseRank4Attention, MatchesMaterialized) {

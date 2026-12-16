@@ -2315,6 +2315,40 @@ void ComputeAttentionFloat32Streaming(const AttentionPlan &plan, const float *q,
   }
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
   static const SimdLevel simd = DetectSimdLevel();
+  const bool use_q8_avx512 =
+      simd == SimdLevel::kAVX512 && plan.layout == AttentionLayout::kRank3 && plan.batch > 0 &&
+      plan.q_num_heads > 0 && plan.q_num_heads == plan.kv_num_heads && plan.q_length == 8 &&
+      plan.kv_length == 257 && plan.total_kv_length == 257 && plan.past_length == 0 &&
+      plan.head_dim == 128 && plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      plan.mask_kind == AttentionMaskKind::kNone && plan.softcap == 0.0f &&
+      plan.left_window_size < 0 && plan.right_window_size < 0 && !plan.finite_causal_mask &&
+      !plan.softmax_fp64 && !plan.has_present_output && !plan.has_qk_matmul_output &&
+      nonpad_kv_seqlen == nullptr && std::isfinite(plan.scale);
+  if (use_q8_avx512) {
+    RecordExecution(plan, AttentionExecutionPath::kTiled, false, execution_info);
+    if (execution_info != nullptr) {
+      execution_info->tile_packing = false;
+    }
+    const std::size_t total_heads = plan.batch * plan.q_num_heads;
+    ExecuteRanges(
+        static_cast<std::int64_t>(total_heads),
+        ExecutionSchedule{1, 1, static_cast<std::int64_t>(total_heads),
+                          static_cast<std::int64_t>(total_heads)},
+        [&](std::int64_t begin, std::int64_t end) {
+          for (std::int64_t task = begin; task < end; ++task) {
+            const std::size_t batch = static_cast<std::size_t>(task) / plan.q_num_heads;
+            const std::size_t head = static_cast<std::size_t>(task) % plan.q_num_heads;
+            const float *q_head = q + batch * plan.q_strides.batch + head * plan.q_strides.head;
+            const float *k_head = k + batch * plan.k_strides.batch + head * plan.k_strides.head;
+            const float *v_head = v + batch * plan.v_strides.batch + head * plan.v_strides.head;
+            float *y_head = y + batch * plan.y_strides.batch + head * plan.y_strides.head;
+            AttentionQ8K257D128Float32_AVX512(
+                q_head, plan.q_strides.sequence, k_head, plan.k_strides.sequence, v_head,
+                plan.v_strides.sequence, plan.scale, y_head, plan.y_strides.sequence);
+          }
+        });
+    return;
+  }
 #endif
   const bool short_tiles =
       UseAvx2ShortAttentionTiles<Float32Codec>(plan, v, mask, nonpad_kv_seqlen);
