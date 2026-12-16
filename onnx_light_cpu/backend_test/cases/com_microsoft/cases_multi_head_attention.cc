@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "onnx_light_cpu/backend_test/cases/com_microsoft/include_com_microsoft_cases.h"
+#include "onnx_light_cpu/backend_test/cases/math/benchmark_helpers.h"
 #include "onnx_light_cpu/schemas/com_microsoft/op_schema.h"
 
 #include "onnx_core/backend_test/expect.h"
@@ -155,11 +156,44 @@ void RegisterCrossCase(std::vector<TestCase> &registry, DataType dtype) {
       },
       "backend-test", bt_ns::TestCaseTag::AI_RT);
 }
+
+void RegisterBenchmarkCase(std::vector<TestCase> &registry, std::int64_t q_len, std::int64_t kv_len,
+                           std::int64_t head_dim) {
+  constexpr std::int64_t batch = 1, heads = 12;
+  const std::int64_t width = heads * head_dim;
+  const std::int64_t q_count = batch * q_len * width;
+  const std::int64_t kv_count = batch * kv_len * width;
+  NodeProto node;
+  node.set_domain(kMicrosoftDomain);
+  node.set_op_type("MultiHeadAttention");
+  for (const char *name : {"query", "key", "value"})
+    node.add_input(name);
+  node.add_output("output");
+  IntAttribute(node, "num_heads", heads);
+  const std::string name = "test_cpu_multi_head_attention_q" + std::to_string(q_len) + "_kv" +
+                           std::to_string(kv_len) + "_hd" + std::to_string(head_dim) +
+                           "_float32_benchmark";
+  bt_ns::Expect(
+      registry, node, name, {rt_ns::DefaultOpset(13), rt_ns::OpsetId(kMicrosoftDomain, 1)},
+      {q_count, kv_count, kv_count}, {q_count},
+      [=](bool) -> bt_ns::IoData {
+        std::vector<Tensor> inputs{
+            MakeBenchmarkTensor(DataType::FLOAT, {batch, q_len, width}, 2101),
+            MakeBenchmarkTensor(DataType::FLOAT, {batch, kv_len, width}, 2102),
+            MakeBenchmarkTensor(DataType::FLOAT, {batch, kv_len, width}, 2103)};
+        return bt_ns::IoData{std::move(inputs), {}, {}, false};
+      },
+      "backend-test", bt_ns::TestCaseTag::AI_RT,
+      {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(DataType::FLOAT), {batch, q_len, width})});
+}
 } // namespace
 
 void RegisterCpuMultiHeadAttentionCases(std::vector<TestCase> &registry, TestMode mode) {
-  if (mode == TestMode::BENCHMARK)
+  if (mode == TestMode::BENCHMARK) {
+    for (const std::int64_t q_len : {std::int64_t{8}, std::int64_t{32}, std::int64_t{128}})
+      RegisterBenchmarkCase(registry, q_len, 257, 128);
     return;
+  }
   for (const auto dtype : {DataType::FLOAT, DataType::FLOAT16, DataType::BFLOAT16}) {
     RegisterNontrivialCase(registry, dtype, false);
     RegisterNontrivialCase(registry, dtype, true);
