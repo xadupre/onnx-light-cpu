@@ -266,28 +266,32 @@ void AttentionProbabilityValueQ8K128D64Float32_AVX512(const float *probabilities
   }
 }
 
-void AttentionQ8K257D128Float32_AVX512(const float *q, std::ptrdiff_t q_stride, const float *k,
-                                       std::ptrdiff_t k_stride, const float *v,
-                                       std::ptrdiff_t v_stride, float scale, float *y,
-                                       std::ptrdiff_t y_stride) {
+void AttentionQ8BlockK257D128Float32_AVX512(const float *q, std::ptrdiff_t q_stride, const float *k,
+                                            std::ptrdiff_t k_stride, const float *v,
+                                            std::ptrdiff_t v_stride, float scale, float *y,
+                                            std::ptrdiff_t y_stride) {
   constexpr std::size_t q_rows = 8, kv_rows = 257, dimension = 128, chunks = dimension / 16;
   alignas(64) float scores[q_rows * kv_rows];
   float denominators[q_rows]{};
-  for (std::size_t query = 0; query < q_rows; ++query) {
-    const float *q_row = q + query * q_stride;
-    __m512 q_vectors[chunks];
+  for (std::size_t key = 0; key < kv_rows; ++key) {
+    const float *k_row = k + key * k_stride;
+    __m512 sums[q_rows];
+    for (auto &sum : sums) {
+      sum = _mm512_setzero_ps();
+    }
     for (std::size_t chunk = 0; chunk < chunks; ++chunk) {
-      q_vectors[chunk] = _mm512_loadu_ps(q_row + chunk * 16);
-    }
-    float *score_row = scores + query * kv_rows;
-    for (std::size_t key = 0; key < kv_rows; ++key) {
-      const float *k_row = k + key * k_stride;
-      __m512 sum = _mm512_setzero_ps();
-      for (std::size_t chunk = 0; chunk < chunks; ++chunk) {
-        sum = _mm512_fmadd_ps(q_vectors[chunk], _mm512_loadu_ps(k_row + chunk * 16), sum);
+      const __m512 key_values = _mm512_loadu_ps(k_row + chunk * 16);
+      for (std::size_t query = 0; query < q_rows; ++query) {
+        const float *q_values = q + query * q_stride + chunk * 16;
+        sums[query] = _mm512_fmadd_ps(_mm512_loadu_ps(q_values), key_values, sums[query]);
       }
-      score_row[key] = scale * _mm512_reduce_add_ps(sum);
     }
+    for (std::size_t query = 0; query < q_rows; ++query) {
+      scores[query * kv_rows + key] = scale * _mm512_reduce_add_ps(sums[query]);
+    }
+  }
+  for (std::size_t query = 0; query < q_rows; ++query) {
+    float *score_row = scores + query * kv_rows;
     AttentionSoftmaxBlockFloat32_AVX512(score_row, kv_rows, -std::numeric_limits<float>::infinity(),
                                         denominators[query]);
   }
