@@ -211,6 +211,10 @@ std::string BinaryBroadcastPlan::implementation_path() const {
     }
     return inner.right_stride == 0 && inner_loop_elements_ >= 4 ? "integer_divmod.invariant_divisor"
                                                                 : "integer_divmod.typed";
+  case Implementation::kCompare16Greater:
+    return inner_loop_elements_ >= kBinaryCompareInt16GreaterAvx512MinElements
+               ? "compare16.greater.avx512bw"
+               : "bulk";
   default:
     return "bulk";
   }

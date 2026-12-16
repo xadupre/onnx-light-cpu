@@ -78,6 +78,50 @@ TEST(BinaryBroadcastPlan, FloatGreaterContiguousAndRows) {
   }
 }
 
+TEST(BinaryBroadcastPlan, Int16GreaterContiguousAndTails) {
+  const std::array<std::int16_t, 8> values{std::numeric_limits<std::int16_t>::min(), -1,   0,   1,
+                                           std::numeric_limits<std::int16_t>::max(), -128, 128, -2};
+  BinaryOperationDescriptor descriptor("Greater", 13, {});
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+  const bool avx512bw = ml_cpu_compute::DetectSimdLevel() >= ml_cpu_compute::SimdLevel::kAVX512 &&
+                        ml_cpu_compute::CpuSupportsAvx512BW();
+#else
+  constexpr bool avx512bw = false;
+#endif
+
+  const std::size_t threshold = ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements;
+  std::vector<std::size_t> counts{1,         31,     32, 33, 255, 256, 4099, 65536, threshold - 1,
+                                  threshold, 4194304};
+  for (std::size_t tail = 1; tail < 32; ++tail) {
+    counts.push_back(threshold + tail);
+  }
+  for (std::size_t count : counts) {
+    std::vector<std::int16_t> left(count + 1), right(count + 1);
+    for (std::size_t i = 0; i < count; ++i) {
+      left[i + 1] = values[i % values.size()];
+      right[i + 1] = values[(i * 3 + 1) % values.size()];
+    }
+    const std::vector<std::int64_t> shape{static_cast<std::int64_t>(count)};
+    BinaryBroadcastPlan plan(descriptor, BinaryDataType::INT16, BinaryDataType::INT16,
+                             BinaryDataType::BOOL, shape, shape);
+    std::string expected_path = "bulk";
+    if (count == 1) {
+      expected_path = "scalar";
+    } else if (avx512bw && count >= ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements) {
+      expected_path = "compare16.greater.avx512bw";
+    }
+    EXPECT_EQ(plan.implementation_path(), expected_path);
+
+    std::vector<std::uint8_t> output(count + 2, 0xa5);
+    plan.Execute(left.data() + 1, right.data() + 1, output.data() + 1);
+    EXPECT_EQ(output.front(), 0xa5);
+    EXPECT_EQ(output.back(), 0xa5);
+    for (std::size_t i = 0; i < count; ++i) {
+      EXPECT_EQ(output[i + 1], static_cast<std::uint8_t>(left[i + 1] > right[i + 1]));
+    }
+  }
+}
+
 TEST(BinaryBroadcastPlan, IntegerImplementationDiagnostics) {
   const std::vector<std::int64_t> vector{33}, scalar{}, channel{3, 1}, tensor{2, 3, 33}, empty{0};
   for (BinaryDataType type : {BinaryDataType::INT32, BinaryDataType::INT64}) {
@@ -735,6 +779,36 @@ TEST(BinaryBroadcastPlan, MultiDimensionalFamiliesMatchNaiveReferenceSerialAndPa
       EXPECT_FLOAT_EQ(parallel[i], expected[i]) << "parallel index=" << i;
     }
   }
+}
+
+TEST(BinaryBroadcastPlan, Int16GreaterKeepsAvx512BlocksAboveKernelThreshold) {
+#ifndef ML_CPU_COMPUTE_HAVE_AVX512BW
+  GTEST_SKIP() << "AVX-512BW support was not compiled";
+#else
+  if (ml_cpu_compute::DetectSimdLevel() < ml_cpu_compute::SimdLevel::kAVX512 ||
+      !ml_cpu_compute::CpuSupportsAvx512BW()) {
+    GTEST_SKIP() << "AVX-512BW is not available on this CPU";
+  }
+
+  constexpr std::size_t threshold = ml_cpu_compute::kBinaryCompareInt16GreaterAvx512MinElements;
+  constexpr std::size_t count = 16 * threshold;
+  const std::vector<std::int64_t> shape{static_cast<std::int64_t>(count)};
+  const BinaryOperationDescriptor descriptor("Greater", 13, {});
+  const BinaryBroadcastPlan plan(descriptor, BinaryDataType::INT16, BinaryDataType::INT16,
+                                 BinaryDataType::BOOL, shape, shape);
+  std::vector<std::int16_t> left(count, 7), right(count, 3);
+  std::vector<std::uint8_t> output(count, 0);
+
+  InlineExecutor executor;
+  const ml_cpu_compute::ExecutionExecutorView view{&executor, 16, &InlineExecutor::Run};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&view);
+  plan.Execute(left.data(), right.data(), output.data());
+
+  EXPECT_EQ(executor.dispatches, 1);
+  EXPECT_EQ(executor.blocks, 16);
+  EXPECT_TRUE(
+      std::all_of(output.begin(), output.end(), [](std::uint8_t value) { return value == 1; }));
+#endif
 }
 
 // Binary PR03: the flat contiguous/left-scalar/right-scalar path submits
