@@ -66,6 +66,12 @@ void BinaryCompareUInt64_AVX2(const std::uint64_t *left, const std::uint64_t *ri
                               bool left_scalar, bool right_scalar);
 #endif
 
+inline constexpr std::size_t kBinaryCompareInt16GreaterAvx512MinElements = 1U << 18;
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+void BinaryCompareInt16Greater_AVX512BW(const std::int16_t *left, const std::int16_t *right,
+                                        std::uint8_t *out, std::size_t count);
+#endif
+
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
 void BinaryCompareInt64_AVX512(const std::int64_t *left, const std::int64_t *right,
                                std::uint8_t *out, std::size_t count, BinaryOperator op,

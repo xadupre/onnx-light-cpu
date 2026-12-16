@@ -56,6 +56,7 @@ public:
       kIntegerPow,
       kIntegerDivMod,
       kCompare64,
+      kCompare16Greater,
     };
     BulkImplementation bulk_implementation = BulkImplementation::kGeneric;
     // Zero leaves the caller's general binary scheduling policy unchanged.

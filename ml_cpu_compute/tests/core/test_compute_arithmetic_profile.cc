@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -277,6 +278,22 @@ TEST(ComputeArithmeticProfile, Float32SingleParticipantIsFiniteAndPositive) {
   ExpectFiniteSuccessfulResult(result);
   EXPECT_EQ(result.participant_count, 1u);
   EXPECT_EQ(result.dot_product_length, 0u);
+}
+
+TEST(ComputeArithmeticProfile, MedianAndDispersionMatchRawSamples) {
+  ComputeProfileOptions options = FastOptions();
+  options.repeats = 4;
+  const auto result = MeasureComputeArithmeticThroughput(
+      DataType::FLOAT, ComputeParticipantPolicy::kSingle, options);
+  ASSERT_TRUE(result.available);
+  ASSERT_EQ(result.raw_gops_samples.size(), 4u);
+
+  auto sorted = result.raw_gops_samples;
+  std::sort(sorted.begin(), sorted.end());
+  EXPECT_DOUBLE_EQ(result.median_gops, 0.5 * (sorted[1] + sorted[2]));
+  const double q1 = 0.25 * sorted[0] + 0.75 * sorted[1];
+  const double q3 = 0.75 * sorted[2] + 0.25 * sorted[3];
+  EXPECT_DOUBLE_EQ(result.dispersion_gops, q3 - q1);
 }
 
 TEST(ComputeArithmeticProfile, Float64SingleParticipantIsFiniteAndPositive) {
