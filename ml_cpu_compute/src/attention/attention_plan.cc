@@ -1717,10 +1717,20 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                              !plan.causal && nonpad_kv_seqlen == nullptr && plan.past_length == 0 &&
                              plan.q_length == 8 && plan.total_kv_length == 128 &&
                              plan.head_dim == 64 && plan.v_head_dim == 64;
-  const bool use_dense_softmax_avx512 = std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 &&
-                                        !plan.causal && nonpad_kv_seqlen == nullptr &&
-                                        plan.past_length == 0 && plan.total_kv_length == 128 &&
-                                        (plan.q_length == 8 || plan.q_length == 128);
+  const bool use_mha_dense_softmax_avx512 =
+      std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 &&
+      plan.layout == AttentionLayout::kRank3 && plan.q_num_heads == plan.kv_num_heads &&
+      (plan.q_length == 32 || plan.q_length == 128) && plan.kv_length == 257 &&
+      plan.total_kv_length == 257 && plan.past_length == 0 && plan.head_dim == 128 &&
+      plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      nonpad_kv_seqlen == nullptr && !plan.softmax_fp64 && !plan.has_present_output &&
+      !plan.has_qk_matmul_output;
+  const bool use_default_dense_softmax_avx512 =
+      std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 && !plan.causal &&
+      nonpad_kv_seqlen == nullptr && plan.past_length == 0 && plan.total_kv_length == 128 &&
+      (plan.q_length == 8 || plan.q_length == 128);
+  const bool use_dense_softmax_avx512 =
+      use_mha_dense_softmax_avx512 || use_default_dense_softmax_avx512;
 #endif
   std::size_t participants =
       StreamingParticipantCount(plan, plan.batch * plan.q_num_heads * plan.q_length);
@@ -2317,10 +2327,9 @@ void ComputeAttentionFloat32Streaming(const AttentionPlan &plan, const float *q,
   static const SimdLevel simd = DetectSimdLevel();
   const bool use_specialized_avx512 =
       simd == SimdLevel::kAVX512 && plan.layout == AttentionLayout::kRank3 && plan.batch > 0 &&
-      plan.q_num_heads > 0 && plan.q_num_heads == plan.kv_num_heads && plan.kv_length == 257 &&
-      plan.total_kv_length == 257 && plan.past_length == 0 &&
-      (plan.q_length == 8 || plan.q_length == 32 || plan.q_length == 128) && plan.head_dim == 128 &&
-      plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      plan.q_num_heads > 0 && plan.q_num_heads == plan.kv_num_heads && plan.q_length == 8 &&
+      plan.kv_length == 257 && plan.total_kv_length == 257 && plan.past_length == 0 &&
+      plan.head_dim == 128 && plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
       plan.mask_kind == AttentionMaskKind::kNone && plan.softcap == 0.0f &&
       plan.left_window_size < 0 && plan.right_window_size < 0 && !plan.finite_causal_mask &&
       !plan.softmax_fp64 && !plan.has_present_output && !plan.has_qk_matmul_output &&
@@ -2485,6 +2494,10 @@ bool CanStreamWithPresent(const AttentionPlan &plan, const float *q, const float
 }
 
 } // namespace
+
+bool AttentionValuesWithinFloat32(const float *values, std::size_t count, float bound) {
+  return AttentionValuesWithin(values, count, bound);
+}
 
 void ComputeAttentionFloat32(const AttentionPlan &plan, const float *q, const float *k,
                              const float *v, const void *mask, float *y, const float *past_k,

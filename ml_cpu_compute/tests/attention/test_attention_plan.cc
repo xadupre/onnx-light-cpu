@@ -28,6 +28,19 @@
 
 namespace {
 
+TEST(AttentionValuesWithinFloat32, ChecksFiniteBoundedValuesAndTails) {
+  std::array<float, 19> values{};
+  values.fill(-1.0f);
+  EXPECT_TRUE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+
+  values.back() = std::nextafter(1.0f, std::numeric_limits<float>::infinity());
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+  values.back() = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+  values.back() = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+}
+
 TEST(AttentionPeakMemory, MetadataOnlyLongPrefillAndMaterialization) {
   ml_cpu_compute::AttentionDescriptor descriptor;
   descriptor.q_num_heads = 16;
@@ -1458,7 +1471,9 @@ TEST(ComputeAttentionFloat32Streaming, Q8Q32Q128Kv257Hd128MatchesMaterialized) {
 
     if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
       EXPECT_EQ(single_info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
-      EXPECT_EQ(single_executor.dispatches, 0);
+      if (q_len == 8) {
+        EXPECT_EQ(single_executor.dispatches, 0);
+      }
 
       InlineExecutor parallel_executor;
       ml_cpu_compute::ExecutionExecutorView parallel_view{&parallel_executor, 4,
@@ -1471,7 +1486,9 @@ TEST(ComputeAttentionFloat32Streaming, Q8Q32Q128Kv257Hd128MatchesMaterialized) {
                                                          nullptr, &parallel_info);
       }
       EXPECT_EQ(parallel_info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
-      EXPECT_FALSE(parallel_info.tile_packing);
+      if (q_len == 8) {
+        EXPECT_FALSE(parallel_info.tile_packing);
+      }
       EXPECT_EQ(parallel_executor.dispatches, 1);
       EXPECT_EQ(parallel_executor.maximum_blocks, 4);
       ExpectClose(actual, expected, 2.0e-4f);

@@ -44,6 +44,9 @@ enum class AttentionMaskKind {
 
 enum class AttentionExecutionPath { kSingleKey, kTiled, kStreaming, kMaterialized };
 
+/// Returns whether every float value is finite and within the given absolute bound.
+bool AttentionValuesWithinFloat32(const float *values, std::size_t count, float bound);
+
 /// Optional dispatch telemetry, written once by the executing entry point.
 /// Tile sizes bound per-worker scratch independently of batch and head counts.
 /// Conversion/packing describe explicit attention scratch, not internal GEMM panels.

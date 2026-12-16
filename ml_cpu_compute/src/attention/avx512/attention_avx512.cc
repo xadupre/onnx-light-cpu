@@ -175,7 +175,17 @@ void AttentionSoftmaxRowsFloat32_AVX512(float *scores, float *denominators, std:
     for (; column + 16 <= columns; column += 16) {
       maximum = _mm512_max_ps(maximum, _mm512_loadu_ps(values + column));
     }
+    if (column < columns) {
+      const __mmask16 tail = TailMask(columns - column);
+      maximum =
+          _mm512_max_ps(maximum, _mm512_mask_loadu_ps(negative_infinity, tail, values + column));
+    }
     const float row_maximum = _mm512_reduce_max_ps(maximum);
+    if (row_maximum == -std::numeric_limits<float>::infinity()) {
+      std::fill_n(values, columns, 0.0f);
+      denominators[row] = 1.0f;
+      continue;
+    }
     const __m512 offset = _mm512_set1_ps(row_maximum);
     __m512 sum = _mm512_setzero_ps();
     column = 0;
@@ -184,6 +194,13 @@ void AttentionSoftmaxRowsFloat32_AVX512(float *scores, float *denominators, std:
           AttentionExp(_mm512_sub_ps(_mm512_loadu_ps(values + column), offset));
       _mm512_storeu_ps(values + column, exponential);
       sum = _mm512_add_ps(sum, exponential);
+    }
+    if (column < columns) {
+      const __mmask16 tail = TailMask(columns - column);
+      const __m512 tail_values = _mm512_maskz_loadu_ps(tail, values + column);
+      const __m512 exponential = AttentionExp(_mm512_sub_ps(tail_values, offset));
+      _mm512_mask_storeu_ps(values + column, tail, exponential);
+      sum = _mm512_add_ps(sum, _mm512_maskz_mov_ps(tail, exponential));
     }
     denominators[row] = _mm512_reduce_add_ps(sum);
   }

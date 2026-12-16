@@ -69,6 +69,22 @@ void Write(Tensor &tensor, std::size_t index, float value) {
   }
 }
 
+bool ValuesWithinLimit(const Tensor &tensor, DataType dtype, std::size_t count, float limit) {
+  if (dtype == DataType::FLOAT) {
+    return ml_cpu_compute::AttentionValuesWithinFloat32(
+        reinterpret_cast<const float *>(tensor.bytes()), count, limit);
+  }
+  std::uint32_t out_of_range = 0;
+  const auto *values = reinterpret_cast<const std::uint16_t *>(tensor.bytes());
+  for (std::size_t index = 0; index < count; ++index) {
+    const float value = dtype == DataType::FLOAT16
+                            ? ml_cpu_compute::detail::Float16BitsToFloat(values[index])
+                            : ml_cpu_compute::detail::Bfloat16BitsToFloat(values[index]);
+    out_of_range |= static_cast<std::uint32_t>(!(std::abs(value) <= limit));
+  }
+  return out_of_range == 0;
+}
+
 std::int64_t AttributeInt(const NodeProto &node, const char *name, std::int64_t fallback) {
   return rt_ns::GetAttributeIntOrDefault(node, name, fallback);
 }
@@ -244,12 +260,7 @@ void MultiHeadAttentionKernel::Run(rt_ns::RuntimeContext &rt) {
     // The shared online accumulator sums unnormalized p*V before dividing by the softmax sum.
     const float value_limit = std::numeric_limits<float>::max() / (2.0f * static_cast<float>(t));
     const auto value_count = v.shape.product(0, v.shape.size(), "MultiHeadAttention V");
-    for (std::size_t index = 0; index < value_count; ++index) {
-      if (!(std::abs(Read(v, index)) <= value_limit)) {
-        use_shared_attention = false;
-        break;
-      }
-    }
+    use_shared_attention = ValuesWithinLimit(v, dtype, value_count, value_limit);
   }
   if (use_shared_attention) {
     ml_cpu_compute::AttentionDescriptor descriptor;
