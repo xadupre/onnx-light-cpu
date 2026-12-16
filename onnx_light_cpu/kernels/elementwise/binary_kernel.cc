@@ -549,7 +549,7 @@ void BinaryElementwiseKernel::Configure(const rt_ns::KernelTuningParameters &par
 rt_ns::Tensor BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left,
                                                   const rt_ns::Tensor &right,
                                                   rt_ns::RuntimeContext *rt) const {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(rt);
   tensor_validation::ValidateBufferCapacity(left, KernelName(descriptor_.op_type()), "left input");
   tensor_validation::ValidateBufferCapacity(right, KernelName(descriptor_.op_type()),
                                             "right input");
@@ -605,7 +605,7 @@ void BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left, const rt_ns:
 }
 
 void BinaryElementwiseKernel::Run(rt_ns::RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   const auto &node = *node_;
   if (rt.kernel_usage_enabled()) {
     rt.RecordKernelUsage(KernelName(descriptor_.op_type()));
