@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -115,8 +116,18 @@ def _genai_directory(model_path, directory, info, threads, total_length):
     folder.mkdir(exist_ok=True)
     for name in [model_path.name, *info["external_data"]]:
         link = folder / name
-        if not link.exists():
-            link.symlink_to(model_path.parent / name)
+        target = (model_path.parent / name).resolve(strict=True)
+        if link.is_symlink():
+            if link.resolve() != target:
+                raise ValueError(f"GenAI benchmark link {link} does not point to {target}")
+        elif link.exists():
+            raise ValueError(f"GenAI benchmark path {link} exists and is not a symlink")
+        else:
+            try:
+                link_target = os.path.relpath(target, start=link.parent.resolve())
+            except ValueError:
+                link_target = target
+            link.symlink_to(link_target)
     config = {
         "model": {
             "bos_token_id": 0,
