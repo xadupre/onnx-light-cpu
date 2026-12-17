@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 def test_project_version_consistency():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = metadata["project"]["version"]
-    assert version == "0.2.14"
+    assert version == "0.2.15"
 
     for path, pattern in (
         ("setup.py", r'version="([^"]+)"'),
@@ -36,12 +36,16 @@ def test_project_version_consistency():
 
 def test_onnx_light_version_pin():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "onnx-light==0.2.14" in metadata["project"]["dependencies"]
+    pin = "onnx-light==0.2.15"
+    assert pin in metadata["project"]["dependencies"]
+
+    for path in ("README.md", "docs/getting_started.rst"):
+        assert pin in (_ROOT / path).read_text(encoding="utf-8"), path
 
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
     latest_release = changelog.split("\n## ", 2)[1]
     assert latest_release.startswith(f"[{metadata['project']['version']}]")
-    assert "`onnx-light==0.2.14`" in latest_release
+    assert f"`{pin}`" in latest_release
     assert "minimum onnx-light dependency to 0.2.8" in changelog
     assert "[#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)" in changelog
 

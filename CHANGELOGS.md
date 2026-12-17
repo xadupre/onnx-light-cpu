@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [0.2.14] – Unreleased
+## [0.2.15] – Unreleased
 
 ### Improvements
 
@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file. The format is b
   specialized FP32 channels-first `CausalConvWithState`; reused exact integer
   divisors in INT32 broadcast division.
 - Added AVX-512BW acceleration for contiguous INT16 `Greater` comparisons.
-- Updated the Python dependency pin to `onnx-light==0.2.14`.
+- Updated the Python dependency pin to `onnx-light==0.2.15`.
 - Renamed the development tools package to `tools_ol_cpu`, renamed the model
   benchmark scripts and tests, and made the generation benchmark use the model's
   native dtype. Both scripts use a local ONNX model without downloading one;
