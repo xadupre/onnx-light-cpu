@@ -6,6 +6,7 @@
 
 import re
 import tomllib
+from itertools import pairwise
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -14,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 def test_project_version_consistency():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = metadata["project"]["version"]
-    assert version == "0.2.15"
+    assert version == "0.2.16"
 
     for path, pattern in (
         ("setup.py", r'version="([^"]+)"'),
@@ -42,26 +43,34 @@ def test_onnx_light_version_pin():
     for path in ("README.md", "docs/getting_started.rst"):
         assert pin in (_ROOT / path).read_text(encoding="utf-8"), path
 
-    changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
-    latest_release = changelog.split("\n## ", 2)[1]
-    assert latest_release.startswith(f"[{metadata['project']['version']}]")
-    assert f"`{pin}`" in latest_release
-    assert "minimum onnx-light dependency to 0.2.8" in changelog
-    assert "[#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)" in changelog
 
-
-def test_changelog_release_sections_are_not_empty():
+def test_changelog_release_sections():
+    metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
-    for section in changelog.split("\n## ")[1:]:
+    releases = changelog.split("\n## ")[1:]
+    assert releases[0].startswith(f"[{metadata['project']['version']}]")
+    for section in releases:
         heading, _, body = section.partition("\n")
-        assert body.strip(), heading
+        assert any(line.startswith("- ") for line in body.splitlines()), heading
 
 
-def test_changelog_omits_redundant_project_version_updates():
+def test_changelog_omits_redundant_version_updates():
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
-    redundant_update = r"\b(?:bump(?:ed)?|updated?) (?:the )?(?:project )?version to\b"
+    redundant_update = (
+        r"^- (?:bump(?:ed)?|updated?|upgraded?) (?:the )?"
+        r"(?:(?:project )?version to\b|Python dependency pin to\b|"
+        r"minimum onnx-light dependency to\b|"
+        r"(?:CI and release builds|development and AVX2 parity workflows) to\b)"
+    )
     for line in changelog.splitlines():
         assert not re.search(redundant_update, line, re.IGNORECASE), line
+
+
+def test_changelog_entries_do_not_wrap():
+    changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
+    for line, next_line in pairwise(changelog.splitlines()):
+        if line.startswith("- "):
+            assert not next_line.startswith((" ", "\t")), line
 
 
 def test_builds_use_cmake_four_or_newer():

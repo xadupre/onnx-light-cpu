@@ -2,73 +2,40 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [0.2.15] – Unreleased
+## [0.2.16] – Unreleased
+
+### Documentation
+
+- Simplified the changelog by removing version-only entries and unnecessary line wraps.
+
+## [0.2.15] – 2026-12-17
 
 ### Improvements
 
-- Updated the Python dependency pin to `onnx-light==0.2.15`
-  ([#1224](https://github.com/xadupre/onnx-light-cpu/pull/1224)).
-- Moved `ScatterND` to `ml_cpu_compute` and parallelized `add`, `mul`, `min`, and
-  `max` reductions without changing the order of updates to duplicate indices
-  ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
-- Sped up AVX2 INT4 `MatMulNBits` prefill and decode with shared weight packing
-  and specialized single-row and multi-row kernels; also widened long causal
-  attention tiles and parallelized large KV cache copies
-  ([#1211](https://github.com/xadupre/onnx-light-cpu/pull/1211)).
-- Used runtime value slots to read inputs on the INT4 generation path, avoiding
-  repeated synchronization of the tensor lookup table
-  ([#1214](https://github.com/xadupre/onnx-light-cpu/pull/1214)).
-- Routed eligible unmasked rank-3 `com.microsoft::MultiHeadAttention` through
-  the shared tiled attention engine and optimized eligible FP32 AVX-512 cases
-  ([#1218](https://github.com/xadupre/onnx-light-cpu/pull/1218)).
-- Added AVX-512 FP32 `com.microsoft::Gelu`, FP64 skinny-N `Gemm`/`MatMul`, and
-  specialized FP32 channels-first `CausalConvWithState`; reused exact integer
-  divisors in INT32 broadcast division
-  ([#1216](https://github.com/xadupre/onnx-light-cpu/pull/1216)).
-- Added AVX-512BW acceleration for contiguous INT16 `Greater` comparisons
-  ([#1217](https://github.com/xadupre/onnx-light-cpu/pull/1217)).
+- Moved `ScatterND` to `ml_cpu_compute` and parallelized `add`, `mul`, `min`, and `max` reductions without changing the order of updates to duplicate indices ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
+- Sped up AVX2 INT4 `MatMulNBits` prefill and decode with shared weight packing and specialized single-row and multi-row kernels; also widened long causal attention tiles and parallelized large KV cache copies ([#1211](https://github.com/xadupre/onnx-light-cpu/pull/1211)).
+- Used runtime value slots to read inputs on the INT4 generation path, avoiding repeated synchronization of the tensor lookup table ([#1214](https://github.com/xadupre/onnx-light-cpu/pull/1214)).
+- Routed eligible unmasked rank-3 `com.microsoft::MultiHeadAttention` through the shared tiled attention engine and optimized eligible FP32 AVX-512 cases ([#1218](https://github.com/xadupre/onnx-light-cpu/pull/1218)).
+- Added AVX-512 FP32 `com.microsoft::Gelu`, FP64 skinny-N `Gemm`/`MatMul`, and specialized FP32 channels-first `CausalConvWithState`; reused exact integer divisors in INT32 broadcast division ([#1216](https://github.com/xadupre/onnx-light-cpu/pull/1216)).
+- Added AVX-512BW acceleration for contiguous INT16 `Greater` comparisons ([#1217](https://github.com/xadupre/onnx-light-cpu/pull/1217)).
 
 ### Benchmarking
 
-- Renamed the development tools package to `tools_ol_cpu`, renamed the model
-  benchmark scripts and tests, and made the generation benchmark use the model's
-  native dtype. Both scripts use a local ONNX model without downloading one;
-  `benchmark_model.py` now reports progress by default
-  ([#1208](https://github.com/xadupre/onnx-light-cpu/pull/1208)).
-- Improved generation benchmark progress and state reuse, supported models without
-  `position_ids`, and rejected stale staged model links
-  ([#1209](https://github.com/xadupre/onnx-light-cpu/pull/1209),
-  [#1210](https://github.com/xadupre/onnx-light-cpu/pull/1210),
-  [#1215](https://github.com/xadupre/onnx-light-cpu/pull/1215)).
-
-## [0.2.13] – 2026-12-08
-
-### Improvements
-
-- Updated the Python dependency pin to `onnx-light==0.2.13`
-  ([#1202](https://github.com/xadupre/onnx-light-cpu/pull/1202)).
+- Renamed the development tools package to `tools_ol_cpu`, renamed the model benchmark scripts and tests, and made the generation benchmark use the model's native dtype. Both scripts use a local ONNX model without downloading one; `benchmark_model.py` now reports progress by default ([#1208](https://github.com/xadupre/onnx-light-cpu/pull/1208)).
+- Improved generation benchmark progress and state reuse, supported models without `position_ids`, and rejected stale staged model links ([#1209](https://github.com/xadupre/onnx-light-cpu/pull/1209), [#1210](https://github.com/xadupre/onnx-light-cpu/pull/1210), [#1215](https://github.com/xadupre/onnx-light-cpu/pull/1215)).
 
 ## [0.2.12] – 2026-12-07
 
 ### Packaging
 
-- Enabled onnx-light integration in prebuilt C++ release archives and added a
-  standalone inference smoke test against the extracted SDKs
-  ([#1195](https://github.com/xadupre/onnx-light-cpu/pull/1195)).
-- After release, corrected the wheel dependency to `onnx-light==0.2.12` on the
-  development branch, added a wheel dependency check, and documented how to
-  rebuild the affected release artifacts
-  ([#1201](https://github.com/xadupre/onnx-light-cpu/pull/1201)).
+- Enabled onnx-light integration in prebuilt C++ release archives and added a standalone inference smoke test against the extracted SDKs ([#1195](https://github.com/xadupre/onnx-light-cpu/pull/1195)).
+- Fixed a stale wheel dependency pin, added a wheel dependency check, and documented how to rebuild the affected release artifacts ([#1201](https://github.com/xadupre/onnx-light-cpu/pull/1201)).
 
 ## [0.2.11] – 2026-12-05
 
 ### Improvements
 
-- Updated the Python dependency pin to `onnx-light==0.2.11`
-  ([#1191](https://github.com/xadupre/onnx-light-cpu/pull/1191)).
-- Added a standalone C++ example that uses the installed `ml_cpu_compute` package
-  without the onnx-light runtime
-  ([#1187](https://github.com/xadupre/onnx-light-cpu/pull/1187)).
+- Added a standalone C++ example that uses the installed `ml_cpu_compute` package without the onnx-light runtime ([#1187](https://github.com/xadupre/onnx-light-cpu/pull/1187)).
 - `MatMulNBits` implements FLOAT16 accumulation for `accuracy_level=2` and BFLOAT16 operands with FLOAT32 accumulation for `accuracy_level=3` ([#1164](https://github.com/xadupre/onnx-light-cpu/pull/1164)).
 - `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16 into shared session panels; small-M and transposed-weight products avoid per-call packing. AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172)).
 - Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
@@ -103,7 +70,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Documentation & CI
 
-- Updated the minimum onnx-light dependency to 0.2.8 ([#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)).
 - Benchmarked prepared wide-projection scheduling across prefill and decode ([#1146](https://github.com/xadupre/onnx-light-cpu/pull/1146)).
 - Displayed the documentation generation date alongside the package version ([#1151](https://github.com/xadupre/onnx-light-cpu/pull/1151)).
 - Moved Python coverage reporting from pull-request CI to a weekly workflow ([#1153](https://github.com/xadupre/onnx-light-cpu/pull/1153)).
@@ -149,7 +115,6 @@ All notable changes to this project are documented in this file. The format is b
 ### Documentation & CI
 
 - Replaced platform-specific onnx-light wheel requirements with a single `onnx-light>=0.2.5` dependency, deriving CI, release-wheel URLs, and CMake minimum-version constraints from project metadata ([#1092](https://github.com/xadupre/onnx-light-cpu/pull/1092)).
-- Updated Ruff to 0.17.3, mypy to 2.4.1, and cibuildwheel to 4.3.5 ([#1093](https://github.com/xadupre/onnx-light-cpu/pull/1093), [#1095](https://github.com/xadupre/onnx-light-cpu/pull/1095), [#1094](https://github.com/xadupre/onnx-light-cpu/pull/1094)).
 
 ## [0.2.5] – Unreleased
 
@@ -163,12 +128,6 @@ All notable changes to this project are documented in this file. The format is b
 
 - Aligned CI and release tooling with onnx-light 0.2.5, enforced its minimum version in source and exported CMake configurations, isolated AVX2 benchmark source checkouts on persistent runners, and corrected native registration-extension detection ([#1087](https://github.com/xadupre/onnx-light-cpu/pull/1087)).
 - Added a macOS-only release-wheel recovery workflow for existing tags, with universal2 builds for Python 3.12–3.14 and native session-registration smoke checks before uploading ([#1086](https://github.com/xadupre/onnx-light-cpu/pull/1086)).
-
-## [0.2.4] – Unreleased
-
-### Documentation & CI
-
-- Updated CI and release builds to onnx-light 0.2.4.1 ([#1076](https://github.com/xadupre/onnx-light-cpu/issues/1076)).
 
 ## [0.2.3] – Unreleased
 
@@ -224,7 +183,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Documentation & CI
 
-- Updated CI and release builds to onnx-light 0.2.2 and then 0.2.3 ([#1069](https://github.com/xadupre/onnx-light-cpu/pull/1069), [#1073](https://github.com/xadupre/onnx-light-cpu/pull/1073)).
 - Displayed the package version on the documentation homepage ([#1067](https://github.com/xadupre/onnx-light-cpu/pull/1067)).
 - Hardened `MatMulNBits` bias-fusion test assertions and expanded coverage of floating-point types, packed widths, ONNX domains, and Add input order without changing production fusion logic ([#1063](https://github.com/xadupre/onnx-light-cpu/pull/1063)).
 - Corrected the published-wheel compatibility guide to reference onnx-light 0.1.32 and added a regression check that keeps it aligned with the release version ([#901](https://github.com/xadupre/onnx-light-cpu/pull/901)).
@@ -268,7 +226,6 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Updated development and AVX2 parity workflows to use onnx-light 0.1.30.
 - Added 256-bit AVX-VNNI dispatch for packed INT8 and INT4 GEMM on supported processors without requiring AVX-512 ([#839](https://github.com/xadupre/onnx-light-cpu/pull/839)).
 
 ### Documentation & CI
@@ -284,10 +241,6 @@ All notable changes to this project are documented in this file. The format is b
 
 - Included the compiled `_cpuregister` extension in release wheels so native kernel registration is available after installation.
 - Added a pre-upload wheel smoke test that registers CPU kernels and verifies native `Abs` dispatch on Linux, Windows, and macOS.
-
-### Documentation & CI
-
-- Updated development and AVX2 parity workflows to use onnx-light 0.1.29.
 
 ## [0.1.16] – 2026-10-01
 
