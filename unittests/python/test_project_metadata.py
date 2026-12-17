@@ -50,6 +50,13 @@ def test_onnx_light_version_pin():
     assert "[#1156](https://github.com/xadupre/onnx-light-cpu/issues/1156)" in changelog
 
 
+def test_changelog_release_sections_are_not_empty():
+    changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
+    for section in changelog.split("\n## ")[1:]:
+        heading, _, body = section.partition("\n")
+        assert body.strip(), heading
+
+
 def test_changelog_omits_redundant_project_version_updates():
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
     redundant_update = r"\b(?:bump(?:ed)?|updated?) (?:the )?(?:project )?version to\b"
