@@ -4,6 +4,7 @@
 
 #include "onnx_light_cpu/shapes/com_microsoft/shape_inference.h"
 
+#include "ml_cpu_compute/attention/attention_plan.h"
 #include "ml_cpu_compute/checked_arithmetic.h"
 #include "ml_cpu_compute/com_microsoft/matmul_nbits.h"
 #include "ml_cpu_compute/com_microsoft/moe.h"
@@ -11,6 +12,7 @@
 #include "onnx_light_cpu/schemas/com_microsoft/op_schema.h"
 #include "onnx_light_cpu/shapes/ai_onnx/shape_inference.h"
 
+#include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/runtime/quantization.h"
 #include "onnx_core/shapes/dispatch_table.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -35,6 +37,7 @@ namespace {
 
 namespace shapes_ns = ONNX_LIGHT_NAMESPACE::core::shapes;
 namespace sym_ns = ONNX_LIGHT_NAMESPACE::core::symbolic;
+namespace rt_ns = ONNX_LIGHT_NAMESPACE::core::runtime;
 
 using shapes_ns::ShapesContext;
 using sym_ns::SymShape;
@@ -1948,7 +1951,7 @@ ComputePeakMemoryGroupQueryAttention(sym_ns::Device, const ONNX_LIGHT_NAMESPACE:
 }
 
 shapes_ns::PeakMemoryEstimate
-ComputePeakMemoryMultiHeadAttention(sym_ns::Device, const ONNX_LIGHT_NAMESPACE::NodeProto &,
+ComputePeakMemoryMultiHeadAttention(sym_ns::Device, const ONNX_LIGHT_NAMESPACE::NodeProto &node,
                                     const std::vector<SymShape> &shapes) {
   if (shapes.size() < 2 || shapes[0].Rank() != 3 ||
       (shapes[1].Rank() != 3 && shapes[1].Rank() != 4))
@@ -1971,11 +1974,61 @@ ComputePeakMemoryMultiHeadAttention(sym_ns::Device, const ONNX_LIGHT_NAMESPACE::
   // dimension is at least the head count, providing a conservative bound.
   if (!shapes[0][2].IsInt())
     return shapes_ns::UnknownPeakMemory(kMicrosoftDomain, "MultiHeadAttention");
-  return ml_cpu_compute::CheckedIndexMultiply(
+  const auto fallback_scratch = ml_cpu_compute::CheckedIndexMultiply(
       ml_cpu_compute::CheckedIndexMultiply(rows, shapes[0][2].AsInt(), "MultiHeadAttention",
                                            "score rows"),
       ml_cpu_compute::CheckedIndexMultiply(total, int64_t{4}, "MultiHeadAttention", "score bytes"),
       "MultiHeadAttention", "score scratch");
+
+  const auto wired = [&node](int slot, bool output = false) {
+    return output ? node.output_size() > slot && !node.output(slot).empty()
+                  : node.input_size() > slot && !node.input(slot).empty();
+  };
+  const bool shared_attention_eligible =
+      shapes[1].Rank() == 3 && !wired(3) && !wired(4) && !wired(5) && !wired(6) && !wired(7) &&
+      !wired(1, true) && !wired(2, true) &&
+      rt_ns::GetAttributeIntOrDefault(node, "unidirectional", 0) == 0;
+  if (!shared_attention_eligible)
+    return fallback_scratch;
+  if (shapes.size() < 3 || shapes[2].Rank() != 3)
+    return shapes_ns::UnknownPeakMemory(kMicrosoftDomain, "MultiHeadAttention");
+
+  const auto &query_width = shapes[0][2];
+  const auto &key_batch = shapes[1][0];
+  const auto &key_width = shapes[1][2];
+  const auto &value_batch = shapes[2][0];
+  const auto &value_length = shapes[2][1];
+  const auto &value_width = shapes[2][2];
+  if (!query_width.IsInt() || !key_batch.IsInt() || !key_width.IsInt() || !value_batch.IsInt() ||
+      !value_length.IsInt() || !value_width.IsInt())
+    return shapes_ns::UnknownPeakMemory(kMicrosoftDomain, "MultiHeadAttention");
+  const auto heads = rt_ns::GetAttributeIntOrDefault(node, "num_heads", 0);
+  if (b.AsInt() < 0 || s.AsInt() < 0 || l.AsInt() < 0 || heads <= 0 || query_width.AsInt() <= 0 ||
+      key_batch.AsInt() < 0 || key_width.AsInt() < 0 || value_batch.AsInt() < 0 ||
+      value_length.AsInt() < 0 || value_width.AsInt() <= 0 || query_width.AsInt() % heads != 0 ||
+      value_width.AsInt() % heads != 0 || key_batch.AsInt() != b.AsInt() ||
+      key_width.AsInt() != query_width.AsInt() || value_batch.AsInt() != b.AsInt() ||
+      value_length.AsInt() != l.AsInt())
+    return fallback_scratch;
+
+  ml_cpu_compute::AttentionDescriptor descriptor;
+  descriptor.q_num_heads = heads;
+  descriptor.kv_num_heads = heads;
+  const std::vector<std::int64_t> query_shape{b.AsInt(), s.AsInt(), query_width.AsInt()};
+  const std::vector<std::int64_t> key_shape{key_batch.AsInt(), l.AsInt(), key_width.AsInt()};
+  const std::vector<std::int64_t> value_shape{value_batch.AsInt(), value_length.AsInt(),
+                                              value_width.AsInt()};
+  const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                           query_shape, key_shape, value_shape, {},
+                                           ml_cpu_compute::AttentionMaskKind::kNone);
+  const auto shared_scratch_bytes = ml_cpu_compute::AttentionPeakMemoryBytes(plan);
+  if (shared_scratch_bytes > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()))
+    throw std::overflow_error("ComputePeakMemoryMultiHeadAttention: scratch-memory size overflow.");
+  // The shared Attention path and the local score-row fallback are mutually
+  // exclusive. AttentionPeakMemoryBytes covers FP32, FP16/BF16 conversion,
+  // tiled packing, and worker scratch; retain the fallback bound for all other
+  // MHA configurations and exceptional values.
+  return std::max(fallback_scratch, static_cast<std::int64_t>(shared_scratch_bytes));
 }
 
 shapes_ns::PeakMemoryEstimate

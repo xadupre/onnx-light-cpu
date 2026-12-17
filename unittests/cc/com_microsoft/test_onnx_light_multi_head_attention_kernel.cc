@@ -77,6 +77,41 @@ TEST(MultiHeadAttentionKernel, NormalizesWeightsBeforeAccumulatingLargeFloatValu
   EXPECT_FLOAT_EQ(actual, 3.e38f);
 }
 
+TEST(MultiHeadAttentionKernel, SingleKeyPreservesExceptionalScoreSemantics) {
+  for (const auto dtype : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
+    for (const float query : {1.e20f, std::numeric_limits<float>::quiet_NaN()}) {
+      SCOPED_TRACE(static_cast<int>(dtype));
+      SCOPED_TRACE(query);
+      const auto make = [dtype](const char *name, float value) {
+        if (dtype == rt::DataType::FLOAT16)
+          return rt::MakeFloat16Tensor(name, {1, 1, 1}, {value});
+        if (dtype == rt::DataType::BFLOAT16)
+          return rt::MakeBfloat16Tensor(name, {1, 1, 1}, {value});
+        return rt::Tensor::FromFloat(name, {1, 1, 1}, {value});
+      };
+      auto node = MakeNode();
+      rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
+      runtime.Set("q", make("q", query));
+      runtime.Set("k", make("k", -1.e20f));
+      runtime.Set("v", make("v", 7.0f));
+      onnx_light_cpu::MultiHeadAttentionKernel kernel(
+          node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
+      kernel.Run(runtime);
+      const auto &output = runtime.Get("out");
+      const float actual = dtype == rt::DataType::FLOAT ? output.AsFloat()[0]
+                           : dtype == rt::DataType::FLOAT16
+                               ? ml_cpu_compute::detail::Float16BitsToFloat(
+                                     reinterpret_cast<const std::uint16_t *>(output.bytes())[0])
+                               : ml_cpu_compute::detail::Bfloat16BitsToFloat(
+                                     reinterpret_cast<const std::uint16_t *>(output.bytes())[0]);
+      if (std::isnan(query))
+        EXPECT_TRUE(std::isnan(actual));
+      else
+        EXPECT_FLOAT_EQ(actual, 0.0f);
+    }
+  }
+}
+
 TEST(MultiHeadAttentionKernel, CausalPrefillExcludesFutureKeys) {
   auto node = MakeNode();
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", std::int64_t{1});
@@ -168,6 +203,69 @@ TEST(MultiHeadAttentionKernel, ZeroQueryLengthProducesEmptyOutput) {
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
   EXPECT_EQ(runtime.Get("out").shape, (rt::Shape{1, 0, 1}));
+}
+
+TEST(MultiHeadAttentionKernel, UnmaskedPrefillUsesSharedOnlineSoftmaxForAllTypes) {
+  constexpr std::int64_t heads = 2, head_dim = 5, value_head_dim = 6;
+  constexpr std::int64_t q_length = 17, kv_length = 33;
+  for (const auto dtype : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
+    SCOPED_TRACE(static_cast<int>(dtype));
+    auto make = [dtype](const char *name, rt::Shape shape, const std::vector<float> &values) {
+      if (dtype == rt::DataType::FLOAT16) {
+        return rt::MakeFloat16Tensor(name, shape, values);
+      }
+      if (dtype == rt::DataType::BFLOAT16) {
+        return rt::MakeBfloat16Tensor(name, shape, values);
+      }
+      return rt::Tensor::FromFloat(name, shape, values);
+    };
+    auto node = MakeNode(false, heads);
+    rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
+    runtime.Set("q", make("q", {1, q_length, heads * head_dim},
+                          std::vector<float>(q_length * heads * head_dim, 0.0f)));
+    runtime.Set("k", make("k", {1, kv_length, heads * head_dim},
+                          std::vector<float>(kv_length * heads * head_dim, 1.0f)));
+    std::vector<float> values(kv_length * heads * value_head_dim);
+    for (std::int64_t pos = 0; pos < kv_length; ++pos) {
+      for (std::int64_t head = 0; head < heads; ++head) {
+        for (std::int64_t feature = 0; feature < value_head_dim; ++feature) {
+          values[(pos * heads + head) * value_head_dim + feature] =
+              static_cast<float>(pos - 16) * 0.05f + static_cast<float>(head) * 0.2f +
+              static_cast<float>(feature) * 0.1f;
+        }
+      }
+    }
+    runtime.Set("v", make("v", {1, kv_length, heads * value_head_dim}, values));
+    onnx_light_cpu::MultiHeadAttentionKernel kernel(
+        node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
+    kernel.Run(runtime);
+
+    const auto &output = runtime.Get("out");
+    ASSERT_EQ(output.shape, (rt::Shape{1, q_length, heads * value_head_dim}));
+    for (std::int64_t query = 0; query < q_length; ++query) {
+      for (std::int64_t head = 0; head < heads; ++head) {
+        for (std::int64_t feature = 0; feature < value_head_dim; ++feature) {
+          float expected = 0.0f;
+          for (std::int64_t pos = 0; pos < kv_length; ++pos)
+            expected += values[(pos * heads + head) * value_head_dim + feature];
+          expected /= static_cast<float>(kv_length);
+          const std::size_t index =
+              static_cast<std::size_t>((query * heads + head) * value_head_dim + feature);
+          float actual;
+          if (dtype == rt::DataType::FLOAT) {
+            actual = output.AsFloat()[index];
+          } else if (dtype == rt::DataType::FLOAT16) {
+            actual = ml_cpu_compute::detail::Float16BitsToFloat(
+                reinterpret_cast<const std::uint16_t *>(output.bytes())[index]);
+          } else {
+            actual = ml_cpu_compute::detail::Bfloat16BitsToFloat(
+                reinterpret_cast<const std::uint16_t *>(output.bytes())[index]);
+          }
+          EXPECT_NEAR(actual, expected, 0.01f);
+        }
+      }
+    }
+  }
 }
 
 TEST(MultiHeadAttentionKernel, LengthMaskAndSinglePresentOutput) {

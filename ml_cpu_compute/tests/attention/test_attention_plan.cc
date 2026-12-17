@@ -28,6 +28,31 @@
 
 namespace {
 
+TEST(AttentionValuesWithinFloat32, ChecksFiniteBoundedValuesAndTails) {
+  std::array<float, 19> values{};
+  values.fill(-1.0f);
+  EXPECT_TRUE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+
+  values.back() = std::nextafter(1.0f, std::numeric_limits<float>::infinity());
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+  values.back() = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+  values.back() = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+
+  const float infinity = std::numeric_limits<float>::infinity();
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    values.fill(std::numeric_limits<float>::max());
+    EXPECT_TRUE(
+        ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), infinity));
+    for (const float special : {infinity, -infinity, std::numeric_limits<float>::quiet_NaN()}) {
+      values[index] = special;
+      EXPECT_FALSE(
+          ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), infinity));
+    }
+  }
+}
+
 TEST(AttentionPeakMemory, MetadataOnlyLongPrefillAndMaterialization) {
   ml_cpu_compute::AttentionDescriptor descriptor;
   descriptor.q_num_heads = 16;
@@ -1422,6 +1447,128 @@ TEST(ComputeAttentionFloat32Streaming, DenseBenchmarkShapesMatchMaterialized) {
     ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
                                                         expected.data());
     ExpectClose(actual, expected, 2.0e-4f);
+  }
+}
+
+TEST(ComputeAttentionFloat32Streaming, Q8Q32Q128Kv257Hd128MatchesMaterialized) {
+  constexpr std::size_t batch = 1, heads = 12, kv_len = 257, head_dim = 128;
+  for (const std::int64_t q_len : {8, 32, 128}) {
+    SCOPED_TRACE(q_len);
+    ml_cpu_compute::AttentionDescriptor descriptor;
+    descriptor.q_num_heads = heads;
+    descriptor.kv_num_heads = heads;
+    const std::vector<std::int64_t> q_shape{batch, q_len, heads * head_dim};
+    const std::vector<std::int64_t> kv_shape{batch, kv_len, heads * head_dim};
+    const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                             q_shape, kv_shape, kv_shape, {},
+                                             ml_cpu_compute::AttentionMaskKind::kNone);
+    const auto q = RandomTensor(batch * static_cast<std::size_t>(q_len) * heads * head_dim,
+                                static_cast<std::uint32_t>(2411 + q_len));
+    const auto k = RandomTensor(batch * kv_len * heads * head_dim, 2412);
+    const auto v = RandomTensor(batch * kv_len * heads * head_dim, 2413);
+    std::vector<float> actual(batch * static_cast<std::size_t>(q_len) * heads * head_dim);
+    std::vector<float> expected(actual.size());
+    ml_cpu_compute::ComputeAttentionFloat32Materialized(plan, q.data(), k.data(), v.data(), nullptr,
+                                                        expected.data());
+    InlineExecutor single_executor;
+    ml_cpu_compute::ExecutionExecutorView single_view{&single_executor, 1, &InlineExecutor::Run};
+    ml_cpu_compute::AttentionExecutionInfo single_info;
+    {
+      ml_cpu_compute::ExecutionExecutorScope scope(&single_view);
+      ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                       actual.data(), nullptr, nullptr, nullptr,
+                                                       &single_info);
+    }
+    ExpectClose(actual, expected, 2.0e-4f);
+
+    if (ml_cpu_compute::DetectSimdLevel() == ml_cpu_compute::SimdLevel::kAVX512) {
+      EXPECT_EQ(single_info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
+      if (q_len == 8) {
+        EXPECT_EQ(single_executor.dispatches, 0);
+      }
+
+      InlineExecutor parallel_executor;
+      ml_cpu_compute::ExecutionExecutorView parallel_view{&parallel_executor, 4,
+                                                          &InlineExecutor::Run};
+      ml_cpu_compute::AttentionExecutionInfo parallel_info;
+      {
+        ml_cpu_compute::ExecutionExecutorScope scope(&parallel_view);
+        ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(),
+                                                         nullptr, actual.data(), nullptr, nullptr,
+                                                         nullptr, &parallel_info);
+      }
+      EXPECT_EQ(parallel_info.path, ml_cpu_compute::AttentionExecutionPath::kTiled);
+      if (q_len == 8) {
+        EXPECT_FALSE(parallel_info.tile_packing);
+      }
+      EXPECT_EQ(parallel_executor.dispatches, 1);
+      EXPECT_EQ(parallel_executor.maximum_blocks, 4);
+      ExpectClose(actual, expected, 2.0e-4f);
+    }
+  }
+}
+
+TEST(ComputeAttentionFloat32Streaming, Q8Kv257SkipsZeroWeightedInfiniteValues) {
+  constexpr std::int64_t q_len = 8, kv_len = 257, dimension = 128;
+  ml_cpu_compute::AttentionDescriptor descriptor;
+  descriptor.q_num_heads = 1;
+  descriptor.kv_num_heads = 1;
+  descriptor.scale = 1.0f;
+  const std::vector<std::int64_t> q_shape{1, q_len, dimension};
+  const std::vector<std::int64_t> kv_shape{1, kv_len, dimension};
+  const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                           q_shape, kv_shape, kv_shape, {},
+                                           ml_cpu_compute::AttentionMaskKind::kNone);
+  std::vector<float> q(q_len * dimension, 0.0f), k(kv_len * dimension, 0.0f);
+  std::vector<float> v(kv_len * dimension, 0.0f), output(q_len * dimension);
+  for (std::int64_t row = 0; row < q_len; ++row)
+    q[row * dimension] = 1.0f;
+  for (std::int64_t row = 1; row < kv_len; ++row)
+    k[row * dimension] = -1000.0f;
+  std::fill_n(v.begin(), dimension, 1.0f);
+  std::fill_n(v.begin() + dimension, dimension, std::numeric_limits<float>::infinity());
+  ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                   output.data());
+  for (const float value : output)
+    EXPECT_FLOAT_EQ(value, 1.0f);
+}
+
+TEST(ComputeAttentionFloat32Streaming, SpecializedSoftmaxPreservesNaNScores) {
+  if (ml_cpu_compute::DetectSimdLevel() != ml_cpu_compute::SimdLevel::kAVX512) {
+    GTEST_SKIP() << "AVX-512 attention is unavailable";
+  }
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float negative_infinity = -std::numeric_limits<float>::infinity();
+  for (const auto &[q_len, kv_len, dimension] :
+       {std::tuple{8, 128, 64}, std::tuple{128, 128, 64}, std::tuple{8, 257, 128}}) {
+    SCOPED_TRACE(::testing::Message() << "q=" << q_len << " kv=" << kv_len);
+    ml_cpu_compute::AttentionDescriptor descriptor;
+    descriptor.q_num_heads = 1;
+    descriptor.kv_num_heads = 1;
+    descriptor.scale = 1.0f;
+    const std::vector<std::int64_t> q_shape{1, q_len, dimension};
+    const std::vector<std::int64_t> kv_shape{1, kv_len, dimension};
+    const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                             q_shape, kv_shape, kv_shape, {},
+                                             ml_cpu_compute::AttentionMaskKind::kNone);
+    std::vector<float> q(q_len * dimension, 0.0f), k(kv_len * dimension, 0.0f);
+    const std::vector<float> v(kv_len * dimension, 1.0f);
+    std::vector<float> output(q_len * dimension);
+    for (int row = 0; row < q_len; ++row)
+      q[row * dimension] = 1.0f;
+    for (const int nan_index : {-1, 0, kv_len - 1, kv_len}) {
+      SCOPED_TRACE(nan_index);
+      for (int key = 0; key < kv_len; ++key)
+        k[key * dimension] = (key == nan_index || nan_index == kv_len) ? nan : negative_infinity;
+      ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                       output.data());
+      for (const float value : output) {
+        if (nan_index < 0)
+          EXPECT_FLOAT_EQ(value, 0.0f);
+        else
+          EXPECT_TRUE(std::isnan(value));
+      }
+    }
   }
 }
 

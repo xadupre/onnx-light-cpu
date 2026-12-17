@@ -341,6 +341,7 @@ jobs:
         run: |
           python -m onnx_light_cpu benchmark \
             --from-pr "${{ github.event.pull_request.html_url }}" \
+            --threads 1 \
             --markdown benchmark.md \
             --onnxruntime \
             --pr-markdown benchmark-pr.md \

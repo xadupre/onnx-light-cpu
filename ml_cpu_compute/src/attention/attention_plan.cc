@@ -7,6 +7,7 @@
 
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
 #include "ml_cpu_compute/attention/avx512/attention_avx512.h"
+#include "ml_cpu_compute/math/gemm/avx512/gemm_avx512.h"
 #endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
 #include "ml_cpu_compute/attention/avx2/attention_avx2_fma.h"
@@ -1717,10 +1718,21 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                              !plan.causal && nonpad_kv_seqlen == nullptr && plan.past_length == 0 &&
                              plan.q_length == 8 && plan.total_kv_length == 128 &&
                              plan.head_dim == 64 && plan.v_head_dim == 64;
-  const bool use_dense_softmax_avx512 = std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 &&
-                                        !plan.causal && nonpad_kv_seqlen == nullptr &&
-                                        plan.past_length == 0 && plan.total_kv_length == 128 &&
-                                        (plan.q_length == 8 || plan.q_length == 128);
+  const bool use_mha_dense_softmax_avx512 =
+      std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 &&
+      plan.layout == AttentionLayout::kRank3 && plan.q_num_heads == plan.kv_num_heads &&
+      (plan.q_length == 32 || plan.q_length == 128) && plan.kv_length == 257 &&
+      plan.total_kv_length == 257 && plan.past_length == 0 && plan.head_dim == 128 &&
+      plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      nonpad_kv_seqlen == nullptr && !plan.softmax_fp64 && !plan.has_present_output &&
+      !plan.has_qk_matmul_output;
+  const bool use_mha_direct_value_avx512 = use_mha_dense_softmax_avx512 && plan.q_length == 32;
+  const bool use_default_dense_softmax_avx512 =
+      std::is_same_v<Codec, Float32Codec> && use_bounded_avx512 && !plan.causal &&
+      nonpad_kv_seqlen == nullptr && plan.past_length == 0 && plan.total_kv_length == 128 &&
+      (plan.q_length == 8 || plan.q_length == 128);
+  const bool use_dense_softmax_avx512 =
+      use_mha_dense_softmax_avx512 || use_default_dense_softmax_avx512;
 #endif
   std::size_t participants =
       StreamingParticipantCount(plan, plan.batch * plan.q_num_heads * plan.q_length);
@@ -1918,8 +1930,13 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                                      scores, dense_rank4, &gemm_scratch);
             const float *v_block;
             if constexpr (std::is_same_v<Codec, Float32Codec>) {
-              v_block = PackRows(v_head + j0 * plan.v_strides.sequence, columns, plan.v_head_dim,
-                                 plan.v_strides.sequence, packed_v);
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512
+              if (use_mha_direct_value_avx512) {
+                v_block = v_head + j0 * plan.v_strides.sequence;
+              } else
+#endif
+                v_block = PackRows(v_head + j0 * plan.v_strides.sequence, columns, plan.v_head_dim,
+                                   plan.v_strides.sequence, packed_v);
             } else {
               if (reuse_half_kv) {
                 v_block = converted_v_head + j0 * plan.v_head_dim;
@@ -2131,7 +2148,8 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                 destination = y_block;
                 bool direct_output = UseAvx2AttentionValueGemm(rows, plan.v_head_dim, columns);
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
-                direct_output = direct_output || use_avx512_strided_value;
+                direct_output =
+                    direct_output || use_avx512_strided_value || use_mha_direct_value_avx512;
 #endif
                 if (direct_output) {
                   destination_stride = output_sequence_stride;
@@ -2143,7 +2161,16 @@ void ComputeAttentionTiled(const AttentionPlan &plan, const typename Codec::Stor
                 destination = output;
               }
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
-              if (use_q8_avx512) {
+              if (use_mha_direct_value_avx512) {
+                for (std::size_t row = 0; row < rows; row += kGemmAVX512MR) {
+                  GemmMicroTile_AVX512_F32(
+                      std::min(kGemmAVX512MR, rows - row), plan.v_head_dim, columns, 1.0f, 0.0f,
+                      v_block,
+                      ToSize(plan.v_strides.sequence, "V sequence stride must be non-negative."),
+                      nullptr, 0, destination + row * destination_stride, destination_stride, 0,
+                      GemmAccumMode::kInitZero, scores + row * columns);
+                }
+              } else if (use_q8_avx512) {
                 AttentionProbabilityValueQ8K128D64Float32_AVX512(scores, v_block, destination,
                                                                  destination_stride);
               } else if (use_avx512_strided_value) {
@@ -2315,6 +2342,49 @@ void ComputeAttentionFloat32Streaming(const AttentionPlan &plan, const float *q,
   }
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
   static const SimdLevel simd = DetectSimdLevel();
+  const bool use_specialized_avx512 =
+      simd == SimdLevel::kAVX512 && plan.layout == AttentionLayout::kRank3 && plan.batch > 0 &&
+      plan.q_num_heads > 0 && plan.q_num_heads == plan.kv_num_heads && plan.q_length == 8 &&
+      plan.kv_length == 257 && plan.total_kv_length == 257 && plan.past_length == 0 &&
+      plan.head_dim == 128 && plan.v_head_dim == 128 && !plan.causal && plan.head_sink == nullptr &&
+      plan.mask_kind == AttentionMaskKind::kNone && plan.softcap == 0.0f &&
+      plan.left_window_size < 0 && plan.right_window_size < 0 && !plan.finite_causal_mask &&
+      !plan.softmax_fp64 && !plan.has_present_output && !plan.has_qk_matmul_output &&
+      nonpad_kv_seqlen == nullptr && std::isfinite(plan.scale);
+  if (use_specialized_avx512) {
+    RecordExecution(plan, AttentionExecutionPath::kTiled, false, execution_info);
+    if (execution_info != nullptr) {
+      execution_info->tile_packing = false;
+    }
+    const std::size_t query_blocks = plan.q_length / 8;
+    const std::size_t total_tasks = plan.batch * plan.q_num_heads * query_blocks;
+    const auto compute_tasks = [&](std::int64_t begin, std::int64_t end) {
+      for (std::int64_t task = begin; task < end; ++task) {
+        const std::size_t index = static_cast<std::size_t>(task);
+        const std::size_t batch = index / (plan.q_num_heads * query_blocks);
+        const std::size_t head = index / query_blocks % plan.q_num_heads;
+        const std::size_t query_block = index % query_blocks;
+        const float *q_block = q + batch * plan.q_strides.batch + head * plan.q_strides.head +
+                               query_block * 8 * plan.q_strides.sequence;
+        const float *k_head = k + batch * plan.k_strides.batch + head * plan.k_strides.head;
+        const float *v_head = v + batch * plan.v_strides.batch + head * plan.v_strides.head;
+        float *y_block = y + batch * plan.y_strides.batch + head * plan.y_strides.head +
+                         query_block * 8 * plan.y_strides.sequence;
+        AttentionQ8BlockK257D128Float32_AVX512(
+            q_block, plan.q_strides.sequence, k_head, plan.k_strides.sequence, v_head,
+            plan.v_strides.sequence, plan.scale, y_block, plan.y_strides.sequence);
+      }
+    };
+    if (ExecutionThreadCount() > 1 && !ExecutionInParallelRegion()) {
+      ExecuteRanges(static_cast<std::int64_t>(total_tasks),
+                    ExecutionSchedule{1, 1, static_cast<std::int64_t>(total_tasks),
+                                      static_cast<std::int64_t>(total_tasks)},
+                    compute_tasks);
+    } else {
+      compute_tasks(0, static_cast<std::int64_t>(total_tasks));
+    }
+    return;
+  }
 #endif
   const bool short_tiles =
       UseAvx2ShortAttentionTiles<Float32Codec>(plan, v, mask, nonpad_kv_seqlen);
@@ -2441,6 +2511,10 @@ bool CanStreamWithPresent(const AttentionPlan &plan, const float *q, const float
 }
 
 } // namespace
+
+bool AttentionValuesWithinFloat32(const float *values, std::size_t count, float bound) {
+  return AttentionValuesWithin(values, count, std::min(bound, std::numeric_limits<float>::max()));
+}
 
 void ComputeAttentionFloat32(const AttentionPlan &plan, const float *q, const float *k,
                              const float *v, const void *mask, float *y, const float *past_k,

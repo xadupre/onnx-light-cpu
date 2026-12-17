@@ -5,6 +5,7 @@
 #include "onnx_light_cpu/kernels/com_microsoft/multi_head_attention_kernel.h"
 #include "onnx_light_cpu/kernels/execution.h"
 
+#include "ml_cpu_compute/attention/attention_plan.h"
 #include "ml_cpu_compute/checked_arithmetic.h"
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/half_conversion.h"
@@ -68,6 +69,22 @@ void Write(Tensor &tensor, std::size_t index, float value) {
   }
 }
 
+bool ValuesWithinLimit(const Tensor &tensor, DataType dtype, std::size_t count, float limit) {
+  if (dtype == DataType::FLOAT) {
+    return ml_cpu_compute::AttentionValuesWithinFloat32(
+        reinterpret_cast<const float *>(tensor.bytes()), count, limit);
+  }
+  std::uint32_t out_of_range = 0;
+  const auto *values = reinterpret_cast<const std::uint16_t *>(tensor.bytes());
+  for (std::size_t index = 0; index < count; ++index) {
+    const float value = dtype == DataType::FLOAT16
+                            ? ml_cpu_compute::detail::Float16BitsToFloat(values[index])
+                            : ml_cpu_compute::detail::Bfloat16BitsToFloat(values[index]);
+    out_of_range |= static_cast<std::uint32_t>(!(std::abs(value) <= limit));
+  }
+  return out_of_range == 0;
+}
+
 std::int64_t AttributeInt(const NodeProto &node, const char *name, std::int64_t fallback) {
   return rt_ns::GetAttributeIntOrDefault(node, name, fallback);
 }
@@ -91,7 +108,7 @@ MultiHeadAttentionKernel::MultiHeadAttentionKernel(const NodeProto &node,
 }
 
 void MultiHeadAttentionKernel::Run(rt_ns::RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   rt.RecordKernelUsage(kName);
   const auto &node = *node_;
   if (!Wired(node, 0) || !Wired(node, 1) || !Wired(node, 2) || !Wired(node, 0, true) ||
@@ -234,6 +251,69 @@ void MultiHeadAttentionKernel::Run(rt_ns::RuntimeContext &rt) {
       rt_ns::SetOutput(node, 1, std::move(present_k), rt);
     if (Wired(node, 2, true))
       rt_ns::SetOutput(node, 2, std::move(present_v), rt);
+    return;
+  }
+  bool use_shared_attention = !cross && bias == nullptr && mask == nullptr &&
+                              attention_bias == nullptr && past_k == nullptr && causal == 0 &&
+                              !Wired(node, 1, true) && !Wired(node, 2, true);
+  if (use_shared_attention && t > 0) {
+    // The shared online accumulator sums unnormalized p*V before dividing by the softmax sum.
+    const float value_limit = std::numeric_limits<float>::max() / (2.0f * static_cast<float>(t));
+    const float qk_limit = static_cast<float>(
+        std::sqrt((std::numeric_limits<float>::max() / 2.0) /
+                  (static_cast<double>(h) * std::max(1.0, std::abs(static_cast<double>(scale))))));
+    const auto query_count = q.shape.product(0, q.shape.size(), "MultiHeadAttention Q");
+    const auto key_count = k.shape.product(0, k.shape.size(), "MultiHeadAttention K");
+    const auto value_count = v.shape.product(0, v.shape.size(), "MultiHeadAttention V");
+    use_shared_attention = ValuesWithinLimit(q, dtype, query_count, qk_limit) &&
+                           ValuesWithinLimit(k, dtype, key_count, qk_limit) &&
+                           ValuesWithinLimit(v, dtype, value_count, value_limit);
+  }
+  if (use_shared_attention) {
+    ml_cpu_compute::AttentionDescriptor descriptor;
+    descriptor.q_num_heads = heads;
+    descriptor.kv_num_heads = heads;
+    descriptor.scale = scale;
+    const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                             q.shape, k.shape, v.shape, {},
+                                             ml_cpu_compute::AttentionMaskKind::kNone);
+    ml_cpu_compute::AttentionExecutionInfo execution_info;
+    if (dtype == DataType::FLOAT) {
+      ml_cpu_compute::ComputeAttentionFloat32(plan, reinterpret_cast<const float *>(q.bytes()),
+                                              reinterpret_cast<const float *>(k.bytes()),
+                                              reinterpret_cast<const float *>(v.bytes()), nullptr,
+                                              reinterpret_cast<float *>(output.mutable_bytes()),
+                                              nullptr, nullptr, nullptr, nullptr, &execution_info);
+    } else if (dtype == DataType::FLOAT16) {
+      ml_cpu_compute::ComputeAttentionFloat16Streaming(
+          plan, reinterpret_cast<const std::uint16_t *>(q.bytes()),
+          reinterpret_cast<const std::uint16_t *>(k.bytes()),
+          reinterpret_cast<const std::uint16_t *>(v.bytes()), nullptr,
+          reinterpret_cast<std::uint16_t *>(output.mutable_bytes()), nullptr, nullptr, nullptr,
+          &execution_info);
+    } else {
+      ml_cpu_compute::ComputeAttentionBFloat16Streaming(
+          plan, reinterpret_cast<const std::uint16_t *>(q.bytes()),
+          reinterpret_cast<const std::uint16_t *>(k.bytes()),
+          reinterpret_cast<const std::uint16_t *>(v.bytes()), nullptr,
+          reinterpret_cast<std::uint16_t *>(output.mutable_bytes()), nullptr, nullptr, nullptr,
+          &execution_info);
+    }
+    switch (execution_info.path) {
+    case ml_cpu_compute::AttentionExecutionPath::kSingleKey:
+      rt.RecordKernelUsage("Attention.single_key");
+      break;
+    case ml_cpu_compute::AttentionExecutionPath::kTiled:
+      rt.RecordKernelUsage("Attention.tiled");
+      break;
+    case ml_cpu_compute::AttentionExecutionPath::kStreaming:
+      rt.RecordKernelUsage("Attention.streaming");
+      break;
+    case ml_cpu_compute::AttentionExecutionPath::kMaterialized:
+      rt.RecordKernelUsage("Attention.materialized");
+      break;
+    }
+    rt_ns::SetOutput(node, 0, std::move(output), rt);
     return;
   }
   const double cost = static_cast<double>(t) * (static_cast<double>(h) + hv);

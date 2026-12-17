@@ -44,4 +44,9 @@ void AttentionScoreQ8K128D64Float32_AVX512(const float *q, const float *k, float
 void AttentionProbabilityValueQ8K128D64Float32_AVX512(const float *probabilities, const float *v,
                                                       float *output, std::ptrdiff_t output_stride);
 
+void AttentionQ8BlockK257D128Float32_AVX512(const float *q, std::ptrdiff_t q_stride, const float *k,
+                                            std::ptrdiff_t k_stride, const float *v,
+                                            std::ptrdiff_t v_stride, float scale, float *y,
+                                            std::ptrdiff_t y_stride);
+
 } // namespace ml_cpu_compute
