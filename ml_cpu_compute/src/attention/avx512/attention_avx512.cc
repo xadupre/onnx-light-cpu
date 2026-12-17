@@ -103,6 +103,12 @@ AttentionSoftmaxBlockResult AttentionSoftmaxBlockFloat32_AVX512(float *scores, s
   const float block_maximum = _mm512_reduce_max_ps(maximum);
   const float new_maximum = std::max(previous_maximum, block_maximum);
   if (new_maximum == negative_infinity) {
+    if (std::any_of(scores, scores + count, [](float value) { return std::isnan(value); })) {
+      const float nan = std::numeric_limits<float>::quiet_NaN();
+      std::fill_n(scores, count, nan);
+      denominator = nan;
+      return {nan, nan};
+    }
     std::fill_n(scores, count, 0.0f);
     return {new_maximum, 1.0f};
   }
@@ -203,8 +209,11 @@ void AttentionSoftmaxRowsFloat32_AVX512(float *scores, float *denominators, std:
     }
     const float row_maximum = _mm512_reduce_max_ps(maximum);
     if (row_maximum == -std::numeric_limits<float>::infinity()) {
-      std::fill_n(values, columns, 0.0f);
-      denominators[row] = 1.0f;
+      const bool has_nan =
+          std::any_of(values, values + columns, [](float value) { return std::isnan(value); });
+      const float result = has_nan ? std::numeric_limits<float>::quiet_NaN() : 0.0f;
+      std::fill_n(values, columns, result);
+      denominators[row] = has_nan ? result : 1.0f;
       continue;
     }
     const __m512 offset = _mm512_set1_ps(row_maximum);

@@ -2513,7 +2513,7 @@ bool CanStreamWithPresent(const AttentionPlan &plan, const float *q, const float
 } // namespace
 
 bool AttentionValuesWithinFloat32(const float *values, std::size_t count, float bound) {
-  return AttentionValuesWithin(values, count, bound);
+  return AttentionValuesWithin(values, count, std::min(bound, std::numeric_limits<float>::max()));
 }
 
 void ComputeAttentionFloat32(const AttentionPlan &plan, const float *q, const float *k,

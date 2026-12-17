@@ -39,6 +39,18 @@ TEST(AttentionValuesWithinFloat32, ChecksFiniteBoundedValuesAndTails) {
   EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
   values.back() = std::numeric_limits<float>::quiet_NaN();
   EXPECT_FALSE(ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), 1.0f));
+
+  const float infinity = std::numeric_limits<float>::infinity();
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    values.fill(std::numeric_limits<float>::max());
+    EXPECT_TRUE(
+        ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), infinity));
+    for (const float special : {infinity, -infinity, std::numeric_limits<float>::quiet_NaN()}) {
+      values[index] = special;
+      EXPECT_FALSE(
+          ml_cpu_compute::AttentionValuesWithinFloat32(values.data(), values.size(), infinity));
+    }
+  }
 }
 
 TEST(AttentionPeakMemory, MetadataOnlyLongPrefillAndMaterialization) {
@@ -1519,6 +1531,45 @@ TEST(ComputeAttentionFloat32Streaming, Q8Kv257SkipsZeroWeightedInfiniteValues) {
                                                    output.data());
   for (const float value : output)
     EXPECT_FLOAT_EQ(value, 1.0f);
+}
+
+TEST(ComputeAttentionFloat32Streaming, SpecializedSoftmaxPreservesNaNScores) {
+  if (ml_cpu_compute::DetectSimdLevel() != ml_cpu_compute::SimdLevel::kAVX512) {
+    GTEST_SKIP() << "AVX-512 attention is unavailable";
+  }
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float negative_infinity = -std::numeric_limits<float>::infinity();
+  for (const auto &[q_len, kv_len, dimension] :
+       {std::tuple{8, 128, 64}, std::tuple{128, 128, 64}, std::tuple{8, 257, 128}}) {
+    SCOPED_TRACE(::testing::Message() << "q=" << q_len << " kv=" << kv_len);
+    ml_cpu_compute::AttentionDescriptor descriptor;
+    descriptor.q_num_heads = 1;
+    descriptor.kv_num_heads = 1;
+    descriptor.scale = 1.0f;
+    const std::vector<std::int64_t> q_shape{1, q_len, dimension};
+    const std::vector<std::int64_t> kv_shape{1, kv_len, dimension};
+    const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                             q_shape, kv_shape, kv_shape, {},
+                                             ml_cpu_compute::AttentionMaskKind::kNone);
+    std::vector<float> q(q_len * dimension, 0.0f), k(kv_len * dimension, 0.0f);
+    const std::vector<float> v(kv_len * dimension, 1.0f);
+    std::vector<float> output(q_len * dimension);
+    for (int row = 0; row < q_len; ++row)
+      q[row * dimension] = 1.0f;
+    for (const int nan_index : {-1, 0, kv_len - 1, kv_len}) {
+      SCOPED_TRACE(nan_index);
+      for (int key = 0; key < kv_len; ++key)
+        k[key * dimension] = (key == nan_index || nan_index == kv_len) ? nan : negative_infinity;
+      ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                       output.data());
+      for (const float value : output) {
+        if (nan_index < 0)
+          EXPECT_FLOAT_EQ(value, 0.0f);
+        else
+          EXPECT_TRUE(std::isnan(value));
+      }
+    }
+  }
 }
 
 class DenseRank4Attention : public ::testing::TestWithParam<std::tuple<int, int, int, int>> {};
