@@ -108,7 +108,7 @@ MultiHeadAttentionKernel::MultiHeadAttentionKernel(const NodeProto &node,
 }
 
 void MultiHeadAttentionKernel::Run(rt_ns::RuntimeContext &rt) {
-  const RuntimeExecutionScope execution_scope;
+  const RuntimeExecutionScope execution_scope(&rt);
   rt.RecordKernelUsage(kName);
   const auto &node = *node_;
   if (!Wired(node, 0) || !Wired(node, 1) || !Wired(node, 2) || !Wired(node, 0, true) ||
@@ -259,8 +259,15 @@ void MultiHeadAttentionKernel::Run(rt_ns::RuntimeContext &rt) {
   if (use_shared_attention && t > 0) {
     // The shared online accumulator sums unnormalized p*V before dividing by the softmax sum.
     const float value_limit = std::numeric_limits<float>::max() / (2.0f * static_cast<float>(t));
+    const float qk_limit = static_cast<float>(
+        std::sqrt((std::numeric_limits<float>::max() / 2.0) /
+                  (static_cast<double>(h) * std::max(1.0, std::abs(static_cast<double>(scale))))));
+    const auto query_count = q.shape.product(0, q.shape.size(), "MultiHeadAttention Q");
+    const auto key_count = k.shape.product(0, k.shape.size(), "MultiHeadAttention K");
     const auto value_count = v.shape.product(0, v.shape.size(), "MultiHeadAttention V");
-    use_shared_attention = ValuesWithinLimit(v, dtype, value_count, value_limit);
+    use_shared_attention = ValuesWithinLimit(q, dtype, query_count, qk_limit) &&
+                           ValuesWithinLimit(k, dtype, key_count, qk_limit) &&
+                           ValuesWithinLimit(v, dtype, value_count, value_limit);
   }
   if (use_shared_attention) {
     ml_cpu_compute::AttentionDescriptor descriptor;

@@ -1496,6 +1496,31 @@ TEST(ComputeAttentionFloat32Streaming, Q8Q32Q128Kv257Hd128MatchesMaterialized) {
   }
 }
 
+TEST(ComputeAttentionFloat32Streaming, Q8Kv257SkipsZeroWeightedInfiniteValues) {
+  constexpr std::int64_t q_len = 8, kv_len = 257, dimension = 128;
+  ml_cpu_compute::AttentionDescriptor descriptor;
+  descriptor.q_num_heads = 1;
+  descriptor.kv_num_heads = 1;
+  descriptor.scale = 1.0f;
+  const std::vector<std::int64_t> q_shape{1, q_len, dimension};
+  const std::vector<std::int64_t> kv_shape{1, kv_len, dimension};
+  const ml_cpu_compute::AttentionPlan plan(descriptor, ml_cpu_compute::AttentionLayout::kRank3,
+                                           q_shape, kv_shape, kv_shape, {},
+                                           ml_cpu_compute::AttentionMaskKind::kNone);
+  std::vector<float> q(q_len * dimension, 0.0f), k(kv_len * dimension, 0.0f);
+  std::vector<float> v(kv_len * dimension, 0.0f), output(q_len * dimension);
+  for (std::int64_t row = 0; row < q_len; ++row)
+    q[row * dimension] = 1.0f;
+  for (std::int64_t row = 1; row < kv_len; ++row)
+    k[row * dimension] = -1000.0f;
+  std::fill_n(v.begin(), dimension, 1.0f);
+  std::fill_n(v.begin() + dimension, dimension, std::numeric_limits<float>::infinity());
+  ml_cpu_compute::ComputeAttentionFloat32Streaming(plan, q.data(), k.data(), v.data(), nullptr,
+                                                   output.data());
+  for (const float value : output)
+    EXPECT_FLOAT_EQ(value, 1.0f);
+}
+
 class DenseRank4Attention : public ::testing::TestWithParam<std::tuple<int, int, int, int>> {};
 
 TEST_P(DenseRank4Attention, MatchesMaterialized) {

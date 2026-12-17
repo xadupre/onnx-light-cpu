@@ -77,6 +77,41 @@ TEST(MultiHeadAttentionKernel, NormalizesWeightsBeforeAccumulatingLargeFloatValu
   EXPECT_FLOAT_EQ(actual, 3.e38f);
 }
 
+TEST(MultiHeadAttentionKernel, SingleKeyPreservesExceptionalScoreSemantics) {
+  for (const auto dtype : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
+    for (const float query : {1.e20f, std::numeric_limits<float>::quiet_NaN()}) {
+      SCOPED_TRACE(static_cast<int>(dtype));
+      SCOPED_TRACE(query);
+      const auto make = [dtype](const char *name, float value) {
+        if (dtype == rt::DataType::FLOAT16)
+          return rt::MakeFloat16Tensor(name, {1, 1, 1}, {value});
+        if (dtype == rt::DataType::BFLOAT16)
+          return rt::MakeBfloat16Tensor(name, {1, 1, 1}, {value});
+        return rt::Tensor::FromFloat(name, {1, 1, 1}, {value});
+      };
+      auto node = MakeNode();
+      rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
+      runtime.Set("q", make("q", query));
+      runtime.Set("k", make("k", -1.e20f));
+      runtime.Set("v", make("v", 7.0f));
+      onnx_light_cpu::MultiHeadAttentionKernel kernel(
+          node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
+      kernel.Run(runtime);
+      const auto &output = runtime.Get("out");
+      const float actual = dtype == rt::DataType::FLOAT ? output.AsFloat()[0]
+                           : dtype == rt::DataType::FLOAT16
+                               ? ml_cpu_compute::detail::Float16BitsToFloat(
+                                     reinterpret_cast<const std::uint16_t *>(output.bytes())[0])
+                               : ml_cpu_compute::detail::Bfloat16BitsToFloat(
+                                     reinterpret_cast<const std::uint16_t *>(output.bytes())[0]);
+      if (std::isnan(query))
+        EXPECT_TRUE(std::isnan(actual));
+      else
+        EXPECT_FLOAT_EQ(actual, 0.0f);
+    }
+  }
+}
+
 TEST(MultiHeadAttentionKernel, CausalPrefillExcludesFutureKeys) {
   auto node = MakeNode();
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", std::int64_t{1});

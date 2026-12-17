@@ -376,8 +376,10 @@ void AttentionQ8BlockK257D128Float32_AVX512(const float *q, std::ptrdiff_t q_str
     for (std::size_t key = 0; key < kv_rows; ++key) {
       const __m512 values = _mm512_loadu_ps(v + key * v_stride + chunk * 16);
       for (std::size_t query = 0; query < q_rows; ++query) {
-        sums[query] =
-            _mm512_fmadd_ps(_mm512_set1_ps(scores[query * kv_rows + key]), values, sums[query]);
+        const float weight = scores[query * kv_rows + key];
+        if (weight != 0.0f) {
+          sums[query] = _mm512_fmadd_ps(_mm512_set1_ps(weight), values, sums[query]);
+        }
       }
     }
     for (std::size_t query = 0; query < q_rows; ++query) {
