@@ -6,31 +6,69 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
+- Updated the Python dependency pin to `onnx-light==0.2.15`
+  ([#1224](https://github.com/xadupre/onnx-light-cpu/pull/1224)).
+- Moved `ScatterND` to `ml_cpu_compute` and parallelized `add`, `mul`, `min`, and
+  `max` reductions without changing the order of updates to duplicate indices
+  ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
+- Sped up AVX2 INT4 `MatMulNBits` prefill and decode with shared weight packing
+  and specialized single-row and multi-row kernels; also widened long causal
+  attention tiles and parallelized large KV cache copies
+  ([#1211](https://github.com/xadupre/onnx-light-cpu/pull/1211)).
+- Used runtime value slots to read inputs on the INT4 generation path, avoiding
+  repeated synchronization of the tensor lookup table
+  ([#1214](https://github.com/xadupre/onnx-light-cpu/pull/1214)).
+- Routed eligible unmasked rank-3 `com.microsoft::MultiHeadAttention` through
+  the shared tiled attention engine and optimized eligible FP32 AVX-512 cases
+  ([#1218](https://github.com/xadupre/onnx-light-cpu/pull/1218)).
 - Added AVX-512 FP32 `com.microsoft::Gelu`, FP64 skinny-N `Gemm`/`MatMul`, and
   specialized FP32 channels-first `CausalConvWithState`; reused exact integer
-  divisors in INT32 broadcast division.
-- Added AVX-512BW acceleration for contiguous INT16 `Greater` comparisons.
-- Updated the Python dependency pin to `onnx-light==0.2.15`.
+  divisors in INT32 broadcast division
+  ([#1216](https://github.com/xadupre/onnx-light-cpu/pull/1216)).
+- Added AVX-512BW acceleration for contiguous INT16 `Greater` comparisons
+  ([#1217](https://github.com/xadupre/onnx-light-cpu/pull/1217)).
+
+### Benchmarking
+
 - Renamed the development tools package to `tools_ol_cpu`, renamed the model
   benchmark scripts and tests, and made the generation benchmark use the model's
   native dtype. Both scripts use a local ONNX model without downloading one;
-  `benchmark_model.py` now reports progress by default.
+  `benchmark_model.py` now reports progress by default
+  ([#1208](https://github.com/xadupre/onnx-light-cpu/pull/1208)).
+- Improved generation benchmark progress and state reuse, supported models without
+  `position_ids`, and rejected stale staged model links
+  ([#1209](https://github.com/xadupre/onnx-light-cpu/pull/1209),
+  [#1210](https://github.com/xadupre/onnx-light-cpu/pull/1210),
+  [#1215](https://github.com/xadupre/onnx-light-cpu/pull/1215)).
 
-## [0.2.13] – Unreleased
+## [0.2.13] – 2026-12-08
 
 ### Improvements
 
-- Moved ScatterND to `ml_cpu_compute` with exact, parallel `add`, `mul`, `min` and `max` reductions ([#1204](https://github.com/xadupre/onnx-light-cpu/pull/1204)).
-- Updated the Python dependency pin to `onnx-light==0.2.13`.
+- Updated the Python dependency pin to `onnx-light==0.2.13`
+  ([#1202](https://github.com/xadupre/onnx-light-cpu/pull/1202)).
 
 ## [0.2.12] – 2026-12-07
 
-## [0.2.11] – 2026-12-05
+### Packaging
 
-## [0.2.9] – Unreleased
+- Enabled onnx-light integration in prebuilt C++ release archives and added a
+  standalone inference smoke test against the extracted SDKs
+  ([#1195](https://github.com/xadupre/onnx-light-cpu/pull/1195)).
+- After release, corrected the wheel dependency to `onnx-light==0.2.12` on the
+  development branch, added a wheel dependency check, and documented how to
+  rebuild the affected release artifacts
+  ([#1201](https://github.com/xadupre/onnx-light-cpu/pull/1201)).
+
+## [0.2.11] – 2026-12-05
 
 ### Improvements
 
+- Updated the Python dependency pin to `onnx-light==0.2.11`
+  ([#1191](https://github.com/xadupre/onnx-light-cpu/pull/1191)).
+- Added a standalone C++ example that uses the installed `ml_cpu_compute` package
+  without the onnx-light runtime
+  ([#1187](https://github.com/xadupre/onnx-light-cpu/pull/1187)).
 - `MatMulNBits` implements FLOAT16 accumulation for `accuracy_level=2` and BFLOAT16 operands with FLOAT32 accumulation for `accuracy_level=3` ([#1164](https://github.com/xadupre/onnx-light-cpu/pull/1164)).
 - `MatMul` and `Gemm` prepack constant `B` initializers for FLOAT, DOUBLE, FLOAT16 and BFLOAT16 into shared session panels; small-M and transposed-weight products avoid per-call packing. AVX2/FMA constant-weight `MatMul` reuses paired panels for attention, feed-forward and logits projections, writing FLOAT16/BFLOAT16 results directly from FP32 accumulators ([#1172](https://github.com/xadupre/onnx-light-cpu/pull/1172)).
 - Improved LLM prefill and decode with compact FLOAT16 weight panels at all reduction depths, dynamic GEMM work scheduling, and less AVX2 register spilling ([#1173](https://github.com/xadupre/onnx-light-cpu/pull/1173), [#1176](https://github.com/xadupre/onnx-light-cpu/pull/1176)).
