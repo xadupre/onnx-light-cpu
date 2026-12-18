@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Improvements
 
-- Added an `ai.onnx::Tile` kernel that copies contiguous blocks, doubles repeated ones and uses the runtime executor, replacing the per-element built-in kernel; the grouped-query KV-cache expansion of a Qwen2 decode step drops from 6.1 ms to 18 µs.
+- Added an `ai.onnx::Tile` kernel that copies contiguous blocks, doubles repeated ones and uses the runtime executor, replacing the per-element built-in kernel; the grouped-query KV-cache expansion of a Qwen2 decode step drops from 6.1 ms to 18 µs ([#1230](https://github.com/xadupre/onnx-light-cpu/pull/1230)).
 
 ### Documentation
 
