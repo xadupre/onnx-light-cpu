@@ -9,13 +9,16 @@ import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
 from onnx_light.onnx import TensorProto, helper, numpy_helper, save
 
+from tools_ol_cpu._model_generation import generated_model_path
 from tools_ol_cpu.benchmark_model import _measure_backend, _prepare_inputs, main
 
 PAST_KEY = "past_key_values.0.key"
 PAST_VALUE = "past_key_values.0.value"
 
 
-def _make_model(path, external_data=False, dtype="float32", layers=1, *, position_ids=True):
+def _make_model(
+    path, external_data=False, dtype="float32", layers=1, *, position_ids=True, bindings=False
+):
     rng = np.random.default_rng(0)
     fp_type = TensorProto.FLOAT16 if dtype == "float16" else TensorProto.FLOAT
     inputs = [
@@ -58,6 +61,12 @@ def _make_model(path, external_data=False, dtype="float32", layers=1, *, positio
         opset_imports=[helper.make_opsetid("", 18)],
         ir_version=10,
     )
+    if bindings:
+        for layer in range(layers):
+            for kind in ("key", "value"):
+                binding = model.graph.persistent_bindings.add()
+                binding.input_name = f"past_key_values.{layer}.{kind}"
+                binding.output_name = f"present.{layer}.{kind}"
     save(model, str(path), save_as_external_data=external_data, size_threshold=64)
 
 
@@ -287,6 +296,57 @@ class TestBenchmarkModel(ExtTestCase):
                 with self.assertRaises(SystemExit) as raised:
                     main(["unused.onnx", *options])
                 self.assertEqual(raised.exception.code, 2)
+
+    def test_model_source_options(self):
+        for options, message in (
+            ([], "either a local model or --model-id"),
+            (["unused.onnx", "--model-id", "org/model"], "either a local model or --model-id"),
+            (["unused.onnx", "--num-hidden-layers", "4"], "--num-hidden-layers requires"),
+            (["unused.onnx", "--no-pretrained"], "--pretrained requires --model-id"),
+            (["--model-id", "org/model", "--num-hidden-layers", "0"], "positive or -1"),
+        ):
+            with (
+                self.subTest(options=options),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main(options)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(message, stderr.getvalue())
+
+    def test_help_shows_four_layer_qwen2_example(self):
+        with contextlib.redirect_stdout(io.StringIO()) as stdout, self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("--model-id Qwen/Qwen2.5-0.5B-Instruct", stdout.getvalue())
+        self.assertIn("--num-hidden-layers 4", stdout.getvalue())
+
+    def test_existing_generated_model_is_not_regenerated(self):
+        with TemporaryDirectory() as workdir:
+            # The model ID does not exist, generating it would fail.
+            model = generated_model_path("missing/model", False, 2, "float32", workdir)
+            model.parent.mkdir(parents=True)
+            _make_model(model)
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                main(
+                    [
+                        "--model-id",
+                        "missing/model",
+                        "--num-hidden-layers",
+                        "2",
+                        "--model-cache",
+                        workdir,
+                        "--prompt-length",
+                        "3",
+                        "--threads",
+                        "1",
+                        "--warmup",
+                        "0",
+                        "--repeat",
+                        "1",
+                        "--quiet",
+                    ]
+                )
+            self.assertIn("Speedup float32", stdout.getvalue())
 
 
 if __name__ == "__main__":

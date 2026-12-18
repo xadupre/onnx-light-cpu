@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compare LLM prefill and one-token decode on two CPU runtimes using a local model.
+"""Compare LLM prefill and one-token decode on two CPU runtimes.
+
+The model is a local ONNX file or is generated from a Hugging Face model ID
+with the yobx block builder.
 
 FP32 exports can be converted to FLOAT16 or BFLOAT16 when requested. Native
 FP16 exports are used unchanged. Every run uses the prompt and all KV caches
@@ -21,6 +24,11 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
+
+try:
+    from ._model_generation import add_model_arguments, help_example, resolve_model
+except ImportError:
+    from _model_generation import add_model_arguments, help_example, resolve_model
 
 DTYPES = ("float32", "float16", "bfloat16")
 # Tolerances cover the accumulated rounding of each precision.
@@ -346,10 +354,8 @@ def _measure_backend(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "model", type=Path, help="Local FP32 or FP16 ONNX LLM with past/present KV caches"
-    )
+    parser = argparse.ArgumentParser(description=__doc__, epilog=help_example("benchmark_model"))
+    add_model_arguments(parser)
     parser.add_argument("--prompt-length", type=int, default=256)
     parser.add_argument(
         "--threads",
@@ -398,7 +404,7 @@ def main(argv=None):
 
     thread_counts = list(dict.fromkeys(args.threads))
     thread_summary = ", ".join(map(str, thread_counts))
-    model = args.model.resolve(strict=True)
+    model = resolve_model(args, parser, lambda message: _progress(args.verbose, message))
     _progress(args.verbose, f"Reading model {model}")
     source_dtype = _source_dtype(model)
     dtypes = args.dtype or [source_dtype]

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compare generation from a local model with onnxruntime-genai and onnx-light-cpu.
+"""Compare generation with onnxruntime-genai and onnx-light-cpu.
+
+The model is a local ONNX file or is generated from a Hugging Face model ID
+with the yobx block builder.
 
 Both runtimes generate a few greedy tokens from the same random prompt with
 their native generation loop: ``og.Generator`` for onnxruntime-genai and the
@@ -29,8 +32,10 @@ from time import perf_counter
 import numpy as np
 
 try:
+    from ._model_generation import add_model_arguments, help_example, resolve_model
     from .benchmark_model import CACHE_INPUT, _numpy_dtype, _source_dtype
 except ImportError:
+    from _model_generation import add_model_arguments, help_example, resolve_model
     from benchmark_model import CACHE_INPUT, _numpy_dtype, _source_dtype
 
 BACKENDS = ("onnxruntime-genai", "onnx-light-cpu", "onnx-light-pipeline")
@@ -116,6 +121,7 @@ def _genai_directory(model_path, directory, info, threads, total_length):
     folder.mkdir(exist_ok=True)
     for name in [model_path.name, *info["external_data"]]:
         link = folder / name
+        link.parent.mkdir(parents=True, exist_ok=True)
         target = (model_path.parent / name).resolve(strict=True)
         if link.is_symlink():
             if link.resolve() != target:
@@ -246,7 +252,13 @@ class _OnnxLightRunner:
         for value in model.graph.output:
             if value.name in declared:
                 value.type.CopyFrom(declared[value.name])
+        # Block exports already declare their cache bindings.
+        existing = {b.input_name: b.output_name for b in model.graph.persistent_bindings}
         for past, present in bindings.items():
+            if past in existing:
+                if existing[past] != present:
+                    raise ValueError(f"{past} is bound to {existing[past]}, expected {present}.")
+                continue
             binding = model.graph.persistent_bindings.add()
             binding.input_name = past
             binding.output_name = present
@@ -361,10 +373,10 @@ def _measure_backend(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "model", type=Path, help="FP32 or FP16 ONNX LLM with past/present KV caches"
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=help_example("benchmark_model_generate")
     )
+    add_model_arguments(parser)
     parser.add_argument("--prompt-length", type=int, default=256)
     parser.add_argument(
         "--new-tokens",
@@ -409,7 +421,7 @@ def main(argv=None):
         parser.error("--warmup must be nonnegative")
 
     thread_counts = list(dict.fromkeys(args.threads))
-    model = args.model.resolve(strict=True)
+    model = resolve_model(args, parser, lambda message: _progress(args.verbose, message))
     _progress(args.verbose, f"Reading model {model}")
     vocab_size = _model_info(model)["vocab_size"]
     with TemporaryDirectory(prefix="onnx-light-cpu-benchmark-model-generate-") as workdir:

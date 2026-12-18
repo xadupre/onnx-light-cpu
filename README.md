@@ -153,13 +153,28 @@ feature-masked CPU, rather than merely limiting dispatch on a modern host.
 ## Model CPU benchmark
 
 Compare ONNX Runtime and onnx-light-cpu on a local ONNX LLM export with
-past/present KV caches. Neither benchmark script downloads models.
-Keep any external weight files next to the model and install `onnxruntime`
-in addition to onnx-light-cpu:
+past/present KV caches. Keep any external weight files next to the model and
+install `onnxruntime` in addition to onnx-light-cpu:
 
 ```bash
 python -m tools_ol_cpu.benchmark_model path/to/model.onnx \
     --prompt-length 256 --threads 1 2 4 8 --warmup 10 --repeat 50
+```
+
+Both benchmark scripts can instead generate the model from a Hugging Face
+model ID with the block builder of a sibling
+[yet-another-onnx-builder](https://github.com/xadupre/yet-another-onnx-builder)
+checkout (`../yet-another-onnx-builder`), which requires `torch` and
+`transformers`. `--pretrained` downloads the trained weights (random weights by
+default), `--model-dtype` selects `float32` or `float16`, and
+`--num-hidden-layers` sets the number of decoder layers (`-1`, the default,
+keeps the architecture). Generated models are stored under `--model-cache`
+(default `~/.cache/onnx-light-cpu/benchmark-models`) and reused when they
+already exist. `--help` shows this example with a four-layer Qwen2 model:
+
+```bash
+python -m tools_ol_cpu.benchmark_model --model-id Qwen/Qwen2.5-0.5B-Instruct \
+    --no-pretrained --model-dtype float32 --num-hidden-layers 4
 ```
 
 Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
@@ -186,8 +201,8 @@ order bias.
 ### Generation benchmark
 
 `tools_ol_cpu/benchmark_model_generate.py` compares onnxruntime-genai with onnx-light's
-native `Generate` loop and onnx-light-cpu kernels. It uses the local model
-unchanged at its native precision, with no `--dtype` option.
+native `Generate` loop and onnx-light-cpu kernels. It uses the local or
+generated model unchanged at its native precision, with no `--dtype` option.
 Install `onnxruntime-genai`; the script writes the `genai_config.json`
 next to links to the model files, and onnx-light keeps the KV caches in
 persistent bindings after its standard graph optimization:

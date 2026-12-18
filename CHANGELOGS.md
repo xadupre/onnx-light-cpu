@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [0.2.16] – Unreleased
 
+### Improvements
+
+- `benchmark_model.py` and `benchmark_model_generate.py` generate their model from a Hugging Face model ID with the block builder of `../yet-another-onnx-builder`, with pretrained or random weights, a selected dtype and number of layers, and reuse a model already generated.
+
 ### Documentation
 
 - Simplified the changelog by removing version-only entries and unnecessary line wraps.
