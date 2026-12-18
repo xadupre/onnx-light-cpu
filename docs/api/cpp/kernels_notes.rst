@@ -265,6 +265,16 @@ supported for the same fixed-width data types as Gather. Outputs own their
 storage, including last-axis QKV partitions across multiple tokens.
 Large copies use the runtime executor; small splits remain serial.
 
+Tile
+^^^^
+
+Tile accepts an ``INT64`` repeats tensor with one non-negative value per input
+dimension, including empty inputs and zero repeats, for the same fixed-width
+data types as Gather. Trailing dimensions that are not repeated are copied as
+one contiguous block. Consecutive copies of a block double the bytes already
+written instead of mapping each output element back to the input. Large
+outputs use the runtime executor; small ones remain serial.
+
 RotaryEmbedding
 ^^^^^^^^^^^^^^^
 

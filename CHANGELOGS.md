@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [0.2.16] – Unreleased
 
+### Improvements
+
+- Added an `ai.onnx::Tile` kernel that copies contiguous blocks, doubles repeated ones and uses the runtime executor, replacing the per-element built-in kernel; the grouped-query KV-cache expansion of a Qwen2 decode step drops from 6.1 ms to 18 µs.
+
 ### Documentation
 
 - Simplified the changelog by removing version-only entries and unnecessary line wraps.

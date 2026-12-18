@@ -15,7 +15,7 @@ void CollectCpuTensorTestCases(std::vector<TestCase> &registry, const std::strin
       {"Gather", &RegisterCpuGatherCases},       {"Slice", &RegisterCpuSliceCases},
       {"Concat", &RegisterCpuConcatCases},       {"Split", &RegisterCpuSplitCases},
       {"Cast", &RegisterCpuCastCases},           {"NonZero", &RegisterCpuNonZeroCases},
-      {"ScatterND", &RegisterCpuScatterNDCases},
+      {"ScatterND", &RegisterCpuScatterNDCases}, {"Tile", &RegisterCpuTileCases},
   };
   DispatchRegisterByOpType(registry, op_type, kEntries, mode);
 }

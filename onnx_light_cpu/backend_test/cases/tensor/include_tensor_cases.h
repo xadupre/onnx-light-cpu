@@ -22,6 +22,7 @@ void RegisterCpuSliceCases(std::vector<TestCase> &registry, TestMode mode);
 void RegisterCpuConcatCases(std::vector<TestCase> &registry, TestMode mode);
 void RegisterCpuSplitCases(std::vector<TestCase> &registry, TestMode mode);
 void RegisterCpuCastCases(std::vector<TestCase> &registry, TestMode mode);
+void RegisterCpuTileCases(std::vector<TestCase> &registry, TestMode mode);
 
 void CollectCpuTensorTestCases(std::vector<TestCase> &registry, const std::string &op_type = "",
                                TestMode mode = TestMode::TEST);
