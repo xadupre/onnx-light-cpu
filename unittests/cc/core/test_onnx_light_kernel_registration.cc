@@ -331,7 +331,7 @@ TEST(KernelRegistration, CollectionReportsEveryActualRegistration) {
         rt_ns::DataType::FLOAT8E4M3FNUZ, rt_ns::DataType::FLOAT8E5M2,
         rt_ns::DataType::FLOAT8E5M2FNUZ, rt_ns::DataType::FLOAT8E8M0,
         rt_ns::DataType::COMPLEX64,      rt_ns::DataType::COMPLEX128},
-       std::nullopt,
+       6,
        std::nullopt},
       {"ai.onnx",
        "Gemm",
