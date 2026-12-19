@@ -195,6 +195,7 @@ void RegisterTileKernel() {
   KernelRegistration info;
   info.domain = "";
   info.op_type = "Tile";
+  info.since_version = 6;
   info.device = ONNX_LIGHT_NAMESPACE::core::symbolic::Device::kCPU;
   info.kernel_name = TileKernel::kName;
   info.types = {DataType::FLOAT,      DataType::DOUBLE,         DataType::FLOAT16,
