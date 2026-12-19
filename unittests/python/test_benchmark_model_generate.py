@@ -17,7 +17,7 @@ from tools_ol_cpu.benchmark_model_generate import (
     _model_info,
     main,
 )
-from unittests.python.test_benchmark_model import _make_model
+from test_benchmark_model import _make_model
 
 
 class TestBenchmarkModelGenerate(ExtTestCase):
@@ -45,6 +45,25 @@ class TestBenchmarkModelGenerate(ExtTestCase):
             folder = _genai_directory(model, moved, info, 4, 16)
             for name in ("model.onnx", "weights.bin"):
                 self.assertEqual((folder / name).resolve(), (model.parent / name).resolve())
+
+    def test_genai_links_external_data_in_subfolder(self):
+        with TemporaryDirectory() as workdir:
+            root = Path(workdir)
+            model = root / "export" / "model.onnx"
+            (model.parent / "checkpoint").mkdir(parents=True)
+            model.touch()
+            (model.parent / "checkpoint" / "model.safetensors").touch()
+            info = {
+                "external_data": ["checkpoint/model.safetensors"],
+                "heads": 2,
+                "head_size": 4,
+                "kv_heads": 1,
+                "layers": 1,
+                "vocab_size": 16,
+            }
+            folder = _genai_directory(model, root, info, 4, 16)
+            link = folder / "checkpoint" / "model.safetensors"
+            self.assertEqual(link.resolve(), (model.parent / link.relative_to(folder)).resolve())
 
     def test_genai_rejects_existing_non_symlink(self):
         for name in ("model.onnx", "weights.bin"):
@@ -97,11 +116,11 @@ class TestBenchmarkModelGenerate(ExtTestCase):
                 _genai_directory(models[1], root, info, 4, 16)
             self.assertEqual((directory / "model.onnx").resolve(), models[0].resolve())
 
-    def _measure(self, backend, dtype="float32"):
+    def _measure(self, backend, dtype="float32", bindings=False):
         with TemporaryDirectory() as workdir:
             directory = Path(workdir)
             model = directory / "model.onnx"
-            _make_model(model, external_data=True, layers=2, dtype=dtype)
+            _make_model(model, external_data=True, layers=2, dtype=dtype, bindings=bindings)
             prompt = np.array([[1, 5, 2]], dtype=np.int64)
             np.save(directory / "prompt.npy", prompt)
             return _measure_backend(backend, model, directory, 1, 3, 4, 2, 1, 0)
@@ -184,6 +203,12 @@ class TestBenchmarkModelGenerate(ExtTestCase):
         self.assertEqual(len(result["tokens"]), 4)
         self.assertGreater(result["prefill"], 0)
         self.assertGreater(result["decode"], 0)
+
+    def test_declared_persistent_bindings_are_reused(self):
+        self.assertEqual(
+            self._measure("onnx-light-cpu", bindings=True)["tokens"],
+            self._measure("onnx-light-cpu")["tokens"],
+        )
 
     def test_warmup_preserves_prepacked_weights_and_restarts_the_prompt(self):
         from onnx_light_cpu import (

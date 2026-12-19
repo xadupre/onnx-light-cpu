@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Compare LLM prefill and one-token decode on two CPU runtimes using a local model.
+"""Compare LLM prefill and one-token decode on two CPU runtimes.
 
-FP32 exports can be converted to FLOAT16 or BFLOAT16 when requested. Native
+The model is a local ONNX file or is generated from a Hugging Face model ID
+with the yobx block builder.
+
+FP32 local models can be converted to FLOAT16 or BFLOAT16 when requested.
+Generated models are exported directly at each requested precision. Native
 FP16 exports are used unchanged. Every run uses the prompt and all KV caches
 from the ONNX Runtime reference at the source precision. Both runtimes optimize
 their graph first: ONNX Runtime by default, onnx-light with its standard patterns.
@@ -21,6 +25,21 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
+
+try:
+    from ._model_generation import (
+        add_model_arguments,
+        help_example,
+        resolve_model,
+        resolve_model_precisions,
+    )
+except ImportError:
+    from _model_generation import (
+        add_model_arguments,
+        help_example,
+        resolve_model,
+        resolve_model_precisions,
+    )
 
 DTYPES = ("float32", "float16", "bfloat16")
 # Tolerances cover the accumulated rounding of each precision.
@@ -58,7 +77,9 @@ def _source_dtype(model):
     raise ValueError("The source model must have a FLOAT or FLOAT16 logits output.")
 
 
-def _model_path(model, directory, dtype, source_dtype="float32"):
+def _model_path(model, directory, dtype, source_dtype="float32", precision_models=None):
+    if precision_models and dtype in precision_models:
+        return precision_models[dtype]
     return model if dtype == source_dtype else directory / f"model-{dtype}.onnx"
 
 
@@ -154,9 +175,10 @@ def _prepare_inputs(
     dtypes=("float32",),
     source_dtype="float32",
     verbose=0,
+    precision_models=None,
 ):
     for dtype in dtypes:
-        if dtype != source_dtype:
+        if dtype != source_dtype and dtype not in (precision_models or {}):
             _progress(verbose, f"Converting model from {source_dtype} to {dtype}")
             started = perf_counter()
             destination = _model_path(model, directory, dtype, source_dtype)
@@ -243,13 +265,17 @@ def _measure_backend(
     source_dtype="float32",
     allow_mismatch=False,
     verbose=0,
+    precision_models=None,
 ):
     run_label = f"{backend} {dtype}, {threads} threads"
     started = perf_counter()
     _progress(verbose, f"{run_label}: initializing session")
     try:
         session = _session(
-            backend, _model_path(model, directory, dtype, source_dtype), threads, verbose
+            backend,
+            _model_path(model, directory, dtype, source_dtype, precision_models),
+            threads,
+            verbose,
         )
     except Exception as error:
         if backend != "onnxruntime" or dtype == source_dtype:
@@ -346,10 +372,8 @@ def _measure_backend(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "model", type=Path, help="Local FP32 or FP16 ONNX LLM with past/present KV caches"
-    )
+    parser = argparse.ArgumentParser(description=__doc__, epilog=help_example("benchmark_model"))
+    add_model_arguments(parser)
     parser.add_argument("--prompt-length", type=int, default=256)
     parser.add_argument(
         "--threads",
@@ -398,12 +422,19 @@ def main(argv=None):
 
     thread_counts = list(dict.fromkeys(args.threads))
     thread_summary = ", ".join(map(str, thread_counts))
-    model = args.model.resolve(strict=True)
+    model = resolve_model(args, parser, lambda message: _progress(args.verbose, message))
     _progress(args.verbose, f"Reading model {model}")
     source_dtype = _source_dtype(model)
     dtypes = args.dtype or [source_dtype]
     if source_dtype == "float16" and any(dtype != source_dtype for dtype in dtypes):
         parser.error("A native FP16 model can only be benchmarked with --dtype float16.")
+    precision_models = {}
+    if args.model_id and source_dtype == "float32":
+        precision_models = resolve_model_precisions(
+            model,
+            (dtype for dtype in dict.fromkeys(dtypes) if dtype != source_dtype),
+            lambda message: _progress(args.verbose, message),
+        )
     _progress(
         args.verbose,
         f"Source: {source_dtype}; testing {', '.join(dtypes)} with {thread_summary} threads, "
@@ -425,6 +456,7 @@ def main(argv=None):
                 dtypes,
                 source_dtype,
                 args.verbose,
+                precision_models,
             ).result()
         _progress(args.verbose, f"Reference ready in {perf_counter() - started:.2f} s")
         input_shapes = {}
@@ -455,6 +487,7 @@ def main(argv=None):
                             source_dtype,
                             args.allow_mismatch,
                             args.verbose,
+                            precision_models,
                         ).result()
                     timings[threads, dtype, backend] = result
                     if "unsupported" in result:
