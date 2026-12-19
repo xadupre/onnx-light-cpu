@@ -16,6 +16,14 @@
   "components": [
     {
       "type": "library",
+      "name": "onnx-light",
+      "bom-ref": "pkg:pypi/onnx-light@0.2.15",
+      "version": "0.2.15",
+      "purl": "pkg:pypi/onnx-light@0.2.15",
+      "description": "External Python runtime dependency, not bundled in the wheel"
+    },
+    {
+      "type": "library",
       "name": "ml_cpu_compute",
       "bom-ref": "ml_cpu_compute",
       "description": "First-party C++ CPU compute library",

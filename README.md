@@ -67,7 +67,8 @@ pixi run --locked -e dev test-python
 
 After changing `pixi.toml`, run `pixi lock` and commit the updated `pixi.lock`.
 When bumping the `onnx-light` pin in `pyproject.toml`, also update both release
-wheel URLs in `pixi.toml` and the dependency reference in `sbom.cdx.json`.
+wheel URLs in `pixi.toml` and the component version, PURL, and dependency
+references in `sbom.cdx.json`.
 
 ### setup.py with C++ tests
 

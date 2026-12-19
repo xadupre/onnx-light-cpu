@@ -21,8 +21,15 @@ def test_inventory_tracks_external_onnx_light_pin():
     inventory = json.loads(_INVENTORY.read_text(encoding="utf-8"))
     root_ref = inventory["metadata"]["component"]["bom-ref"]
     root_dependencies = next(dep for dep in inventory["dependencies"] if dep["ref"] == root_ref)
-    assert f"pkg:pypi/onnx-light@{pin}" in root_dependencies["dependsOn"]
-    assert "onnx-light" not in {component["name"] for component in inventory["components"]}
+    purl = f"pkg:pypi/onnx-light@{pin}"
+    assert purl in root_dependencies["dependsOn"]
+    external = next(c for c in inventory["components"] if c["name"] == "onnx-light")
+    assert (external["bom-ref"], external["version"], external["purl"]) == (purl, pin, purl)
+    refs = [root_ref] + [component["bom-ref"] for component in inventory["components"]]
+    assert len(refs) == len(set(refs))
+    for dependency in inventory["dependencies"]:
+        assert dependency["ref"] in refs
+        assert set(dependency.get("dependsOn", [])) <= set(refs)
 
 
 def test_embed_and_check_full_wheel_identity(tmp_path):
