@@ -72,13 +72,15 @@ def test_documentation_failures_open_an_issue_with_a_run_link():
     assert '--body "The documentation build failed. See ${DOCS_RUN_URL} for logs."' in report_job
 
 
-def test_pixi_environment_cache_requires_an_existing_lockfile():
+def test_pixi_ci_uses_locked_environments():
     setup = _PIXI_WORKFLOW.split("      - name: Set up pixi", 1)[1].split(
         "      - name: Show pixi info", 1
     )[0]
     assert "uses: prefix-dev/setup-pixi@" in setup
     assert "environments: ${{ matrix.environment }}" in setup
-    assert "cache: ${{ hashFiles('pixi.lock') != '' }}" in setup
+    assert "locked: true" in setup
+    for command in re.findall(r"run: (pixi run .*)", _PIXI_WORKFLOW):
+        assert "--locked" in shlex.split(command), command
 
 
 def test_documentation_builds_onnx_light_main():

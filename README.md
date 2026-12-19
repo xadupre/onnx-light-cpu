@@ -55,10 +55,12 @@ pip install .
 ### Pixi environment
 
 ```bash
-pixi install
-pixi run install
-pixi run test-python
+pixi install --locked -e dev
+pixi run --locked -e dev test-python
 ```
+
+After changing `pixi.toml`, run `pixi lock` and commit the updated `pixi.lock`.
+When bumping the `onnx-light` pin in `pyproject.toml`, also update both release wheel URLs in `pixi.toml`.
 
 ### setup.py with C++ tests
 
