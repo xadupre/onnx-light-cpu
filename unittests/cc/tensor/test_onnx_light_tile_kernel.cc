@@ -212,7 +212,7 @@ TEST(OnnxLightTileKernel, SmallLargeAndNestedScheduling) {
   Compare(Payload(DataType::FLOAT, {17, 9}), {2, 3});
   EXPECT_EQ(executor.dispatches, 0);
   // Grouped-query attention cache expansion: one block repeated per KV head.
-  Compare(Payload(DataType::FLOAT, {1, 2, 1, 257, 64}), {1, 1, 7, 1, 1});
+  Compare(Payload(DataType::FLOAT, {1, 2, 1, 513, 64}), {1, 1, 7, 1, 1});
   EXPECT_GT(executor.dispatches, 0);
   EXPECT_GT(executor.blocks, 1);
   EXPECT_LE(executor.blocks, view.effective_threads);
