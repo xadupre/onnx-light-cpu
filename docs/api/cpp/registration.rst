@@ -39,6 +39,9 @@ runtime builds find this library next to the selected core library;
 .. doxygenfunction:: onnx_light_cpu::RegisterSplitKernel
    :project: onnx_light_cpu
 
+.. doxygenfunction:: onnx_light_cpu::RegisterTileKernel
+   :project: onnx_light_cpu
+
 .. doxygenfunction:: onnx_light_cpu::RegisterNotKernel
    :project: onnx_light_cpu
 

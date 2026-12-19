@@ -874,6 +874,7 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
              _test_name STREQUAL "test_onnx_light_slice_kernel" OR
              _test_name STREQUAL "test_onnx_light_concat_kernel" OR
              _test_name STREQUAL "test_onnx_light_split_kernel" OR
+             _test_name STREQUAL "test_onnx_light_tile_kernel" OR
              _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_kernel" OR
              _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_support")
         if(TARGET onnx_light::lib_onnx_kernels)

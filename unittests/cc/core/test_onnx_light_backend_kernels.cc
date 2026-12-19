@@ -759,6 +759,11 @@ TEST(OnnxLightBackendKernels, SliceRunsThroughRuntime) { CheckTensorRegularCases
 
 TEST(OnnxLightBackendKernels, ConcatRunsThroughRuntime) { CheckTensorRegularCases("Concat"); }
 
+TEST(OnnxLightBackendKernels, TileRunsThroughRuntime) {
+  EXPECT_EQ(CollectCpuCases("Tile", core::backend_test::TestMode::TEST).size(), 72u);
+  CheckTensorRegularCases("Tile");
+}
+
 TEST(OnnxLightBackendKernels, SplitRunsThroughRuntime) {
   EXPECT_EQ(CollectCpuCases("Split", core::backend_test::TestMode::TEST).size(), 177u);
   CheckTensorRegularCases("Split");
@@ -1413,6 +1418,13 @@ TEST(OnnxLightBackendKernels, SliceBenchmarksCoverTypesLayoutsAndLazyOutputs) {
                          "outer_stride", "reverse_outer", "multi_axis", "tail", "small",
                          "reverse_vector"},
                         {"params32", "params64"});
+}
+
+TEST(OnnxLightBackendKernels, TileBenchmarksCoverTypesLayoutsAndLazyOutputs) {
+  CheckTensorBenchmarks(
+      "Tile",
+      {"gqa_decode", "gqa_prefill", "outer", "inner", "all_axes", "small_unit", "tail", "small"},
+      {""});
 }
 
 TEST(OnnxLightBackendKernels, ConcatBenchmarksCoverTypesLayoutsAndLazyOutputs) {
