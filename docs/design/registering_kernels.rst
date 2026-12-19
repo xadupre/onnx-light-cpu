@@ -155,6 +155,7 @@ the default ONNX domain (the empty string is equivalent); ``ai.onnx.ml`` and
    "RegisterScatterNDKernel", "ai.onnx", "ScatterND"
    "RegisterSliceKernel", "ai.onnx", "Slice"
    "RegisterSplitKernel", "ai.onnx", "Split"
+   "RegisterTileKernel", "ai.onnx", "Tile"
    "RegisterMatMulKernel", "ai.onnx", "MatMul"
    "RegisterIntegerMatMulKernels", "ai.onnx", "MatMulInteger, QLinearMatMul"
    "RegisterNotKernel", "ai.onnx", "Not"

@@ -916,6 +916,8 @@ class TestBackendCases(ExtTestCase):
                 assert record.since_version == 9
             elif record.op_type == "ScatterND":
                 assert record.since_version == 11
+            elif record.op_type == "Tile":
+                assert record.since_version == 6
             else:
                 assert record.since_version is None
             if record.until_version is not None:

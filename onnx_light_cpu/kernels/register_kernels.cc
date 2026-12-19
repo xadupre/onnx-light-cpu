@@ -50,6 +50,7 @@
 #include "onnx_light_cpu/kernels/tensor/scatter_nd_kernel.h"
 #include "onnx_light_cpu/kernels/tensor/slice_kernel.h"
 #include "onnx_light_cpu/kernels/tensor/split_kernel.h"
+#include "onnx_light_cpu/kernels/tensor/tile_kernel.h"
 #include "onnx_light_cpu/kernels/traditionalml/tree_ensemble_kernel.h"
 
 #include "onnx_proto/onnx_helper.h"
@@ -218,6 +219,7 @@ void RegisterAllKernels(MicrosoftKernelImplementation implementation) {
   RegisterScatterNDKernel();
   RegisterSliceKernel();
   RegisterSplitKernel();
+  RegisterTileKernel();
   RegisterMatMulKernel();
   RegisterIntegerMatMulKernels();
   RegisterNotKernel();
