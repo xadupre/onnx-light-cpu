@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -96,8 +99,54 @@ def generated_model_path(model_id, pretrained, num_hidden_layers, dtype, cache):
     )
 
 
+@contextmanager
+def _cache_lock(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".generation.lock").open("a+b") as lock:
+        if sys.platform == "win32":
+            import msvcrt
+
+            if lock.seek(0, 2) == 0:
+                lock.write(b"\0")
+                lock.flush()
+            while True:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    time.sleep(0.1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if sys.platform == "win32":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _ensure_generated(destination, generate):
+    with _cache_lock(destination.parent):
+        if not destination.exists():
+            generate()
+
+
 def _export_model(model_id, destination, pretrained, num_hidden_layers, dtype):
     """Saves a Transformers checkpoint in ``dtype`` then exports it with the block builder."""
+    _ensure_generated(
+        destination,
+        lambda: _build_model(model_id, destination, pretrained, num_hidden_layers, dtype),
+    )
+
+
+def _build_model(model_id, destination, pretrained, num_hidden_layers, dtype):
     if YOBX_DIRECTORY.is_dir() and str(YOBX_DIRECTORY) not in sys.path:
         sys.path.insert(0, str(YOBX_DIRECTORY))
     import torch
@@ -137,9 +186,10 @@ def resolve_model(args, parser, progress):
         args.model_dtype,
         args.model_cache,
     ).resolve()
-    if destination.exists():
-        progress(f"Reusing generated model {destination}")
-        return destination
+    with _cache_lock(destination.parent):
+        if destination.exists():
+            progress(f"Reusing generated model {destination}")
+            return destination
     progress(f"Generating {destination} from {args.model_id} with the yobx block builder")
     # Torch stays out of the benchmark process.
     with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
