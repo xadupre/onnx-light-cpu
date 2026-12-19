@@ -321,7 +321,12 @@ def test_release_wheels_build_and_test_session_registration_before_upload():
         else:
             assert f"{test_command}\n" in body
             assert "CIBW_REPAIR_WHEEL_COMMAND_MACOS" not in body
-        assert body.index("CIBW_TEST_COMMAND:") < body.index("Attach wheels to GitHub Release")
+        assert (
+            body.index("CIBW_TEST_COMMAND:")
+            < body.index("uses: ./.github/actions/check-wheel-sboms")
+            < body.index("name: Upload artifacts")
+            < body.index("Attach wheels to GitHub Release")
+        )
 
 
 def test_macos_release_can_be_recovered_without_rebuilding_other_platforms():
