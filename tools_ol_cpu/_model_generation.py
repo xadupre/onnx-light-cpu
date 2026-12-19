@@ -202,3 +202,23 @@ def resolve_model(args, parser, progress):
             args.model_dtype,
         ).result()
     return destination
+
+
+def resolve_model_precisions(model, dtypes, progress):
+    """Exports requested precisions from the generated model's original checkpoint."""
+    models = {}
+    checkpoint = model.parent / "checkpoint"
+    for dtype in dtypes:
+        destination = model.parent / f"precision-{dtype}" / "model.onnx"
+        with _cache_lock(destination.parent):
+            exists = destination.exists()
+        if not exists:
+            if not checkpoint.is_dir():
+                raise FileNotFoundError(f"Generated model checkpoint not found: {checkpoint}")
+            progress(f"Generating {dtype} model from {checkpoint}")
+            with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
+                pool.submit(_export_model, str(checkpoint), destination, True, -1, dtype).result()
+        else:
+            progress(f"Reusing generated model {destination}")
+        models[dtype] = destination
+    return models

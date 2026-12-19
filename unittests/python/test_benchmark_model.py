@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper, save
+from onnx_light.onnx import TensorProto, helper, load, numpy_helper, save
 
-from tools_ol_cpu._model_generation import generated_model_path
+from tools_ol_cpu._model_generation import generated_model_path, resolve_model_precisions
 from tools_ol_cpu.benchmark_model import _measure_backend, _prepare_inputs, main
 
 PAST_KEY = "past_key_values.0.key"
@@ -17,10 +17,25 @@ PAST_VALUE = "past_key_values.0.value"
 
 
 def _make_model(
-    path, external_data=False, dtype="float32", layers=1, *, position_ids=True, bindings=False
+    path,
+    external_data=False,
+    dtype="float32",
+    layers=1,
+    *,
+    position_ids=True,
+    bindings=False,
+    rotary=False,
 ):
     rng = np.random.default_rng(0)
-    fp_type = TensorProto.FLOAT16 if dtype == "float16" else TensorProto.FLOAT
+    fp_type = {
+        "float32": TensorProto.FLOAT,
+        "float16": TensorProto.FLOAT16,
+        "bfloat16": TensorProto.BFLOAT16,
+    }[dtype]
+    if dtype == "bfloat16":
+        import ml_dtypes
+
+        dtype = ml_dtypes.bfloat16
     inputs = [
         helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
         helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
@@ -30,11 +45,21 @@ def _make_model(
             helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"])
         )
     outputs = [helper.make_tensor_value_info("logits", fp_type, [1, "sequence", 7])]
+    activation = "rotary_hidden" if rotary else "hidden"
     nodes = [
         helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
-        helper.make_node("MatMul", ["hidden", "weight"], ["logits"]),
-        helper.make_node("Unsqueeze", ["hidden", "axes"], ["cache"]),
+        helper.make_node("MatMul", [activation, "weight"], ["logits"]),
+        helper.make_node("Unsqueeze", [activation, "axes"], ["cache"]),
     ]
+    if rotary:
+        nodes[1:1] = [
+            helper.make_node("Cast", ["position_ids"], ["positions_float"], to=TensorProto.FLOAT),
+            helper.make_node("Mul", ["positions_float", "rotary.inv_freq"], ["freqs"]),
+            helper.make_node("Cos", ["freqs"], ["cos_float"]),
+            helper.make_node("Cast", ["cos_float"], ["cos"], to=fp_type),
+            helper.make_node("Unsqueeze", ["cos", "last_axis"], ["cos_expanded"]),
+            helper.make_node("Add", ["hidden", "cos_expanded"], ["rotary_hidden"]),
+        ]
     for layer in range(layers):
         cache = "cache" if layer == 0 else "negative_cache"
         if layer == 1:
@@ -61,6 +86,13 @@ def _make_model(
         opset_imports=[helper.make_opsetid("", 18)],
         ir_version=10,
     )
+    if rotary:
+        model.graph.initializer.extend(
+            [
+                numpy_helper.from_array(np.array(0.01, dtype=np.float32), name="rotary.inv_freq"),
+                numpy_helper.from_array(np.array([-1], dtype=np.int64), name="last_axis"),
+            ]
+        )
     if bindings:
         for layer in range(layers):
             for kind in ("key", "value"):
@@ -261,6 +293,46 @@ class TestBenchmarkModel(ExtTestCase):
                 self.assertGreater(result["decode"], 0)
                 self.assertGreaterEqual(result["prefill_error"], 0)
                 self.assertGreaterEqual(result["decode_error"], 0)
+
+    def test_generated_rotary_precisions_use_direct_exports(self):
+        with TemporaryDirectory() as workdir:
+            directory = Path(workdir)
+            model = directory / "model.onnx"
+            _make_model(model, rotary=True)
+            for dtype in ("float16", "bfloat16"):
+                destination = directory / f"precision-{dtype}" / "model.onnx"
+                destination.parent.mkdir()
+                _make_model(destination, dtype=dtype, rotary=True)
+                graph = load(str(destination)).graph
+                self.assertEqual(
+                    next(t for t in graph.initializer if t.name == "rotary.inv_freq").data_type,
+                    TensorProto.FLOAT,
+                )
+            precision_models = resolve_model_precisions(
+                model, ("float16", "bfloat16"), lambda message: None
+            )
+            _prepare_inputs(
+                model,
+                directory,
+                prompt_length=3,
+                threads=1,
+                dtypes=tuple(precision_models),
+                precision_models=precision_models,
+            )
+            for dtype in precision_models:
+                self.assertFalse((directory / f"model-{dtype}.onnx").exists())
+                result = _measure_backend(
+                    "onnx-light-cpu",
+                    model,
+                    directory,
+                    1,
+                    repeat=1,
+                    warmup=0,
+                    dtype=dtype,
+                    precision_models=precision_models,
+                )
+                self.assertGreater(result["prefill"], 0)
+                self.assertGreater(result["decode"], 0)
 
     def test_native_fp16_multi_layer_uses_all_reference_caches(self):
         with TemporaryDirectory() as workdir:

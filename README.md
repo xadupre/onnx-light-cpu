@@ -177,8 +177,9 @@ python -m tools_ol_cpu.benchmark_model --model-id Qwen/Qwen2.5-0.5B-Instruct \
     --no-pretrained --model-dtype float32 --num-hidden-layers 4
 ```
 
-Use `--dtype float32 float16 bfloat16` to compare all three precisions. The
-half-precision models are converted from the FP32 model; ONNX Runtime CPU may
+Use `--dtype float32 float16 bfloat16` to compare all three precisions. Local
+FP32 models are converted; generated models are exported at each precision
+from the original checkpoint and cached separately. ONNX Runtime CPU may
 report a precision as unsupported when it has no matching kernel.
 For a native FP16 model with the same input naming convention, use
 `--dtype float16`. The original model is used unchanged, and the benchmark
