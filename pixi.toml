@@ -5,7 +5,8 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "win-64"]
 
 [dependencies]
-python = ">=3.12"
+# The onnx-light release wheels below are CPython 3.14-specific.
+python = "3.14.*"
 numpy = ">=2.1"
 cmake = ">=4"
 ninja = "*"
@@ -13,6 +14,12 @@ cxx-compiler = "*"
 scikit-build-core = ">=0.8"
 nanobind = ">=3.0"
 pip = "*"
+
+[target.linux-64.pypi-dependencies]
+onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.2.15/onnx_light-0.2.15-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
+
+[target.win-64.pypi-dependencies]
+onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.2.15/onnx_light-0.2.15-cp314-cp314-win_amd64.whl" }
 
 [feature.dev.dependencies]
 pytest = ">=7"
