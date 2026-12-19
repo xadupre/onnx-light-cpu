@@ -571,6 +571,18 @@ if(ONNX_LIGHT_CPU_BUILD_PYTHON)
   list(APPEND CMAKE_PREFIX_PATH "${NB_DIR}")
   find_package(nanobind CONFIG REQUIRED)
 
+  if(SKBUILD)
+    set(_wheel_sbom "${CMAKE_CURRENT_BINARY_DIR}/sbom.cdx.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/sbom.cdx.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wheel_sbom.py")
+    execute_process(
+        COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wheel_sbom.py"
+                "${SKBUILD_PROJECT_VERSION_FULL}" "${nanobind_VERSION}" "${_wheel_sbom}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    install(FILES "${_wheel_sbom}" DESTINATION "${SKBUILD_METADATA_DIR}/sboms")
+  endif()
+
   if(TARGET lib_onnx_light_cpu_kernels AND _cpu_lib_type STREQUAL "SHARED"
       AND TARGET onnx_light::lib_onnx_core)
     # lib_onnx_light_cpu_kernels links onnx-light's lib_onnx_core (and

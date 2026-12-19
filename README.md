@@ -36,6 +36,12 @@ The Python package pins `onnx-light==0.2.15` in `pyproject.toml`. GitHub release
 wheel downloads use the same pin. Development source builds can still use
 onnx-light **main**.
 
+Python wheels embed the [CycloneDX inventory](sbom.cdx.json) under
+`.dist-info/sboms/`, with the distribution name and full package version from
+the wheel metadata. The inventory lists the required `onnx-light` version as
+an external dependency, not as bundled code. Release builds validate each
+wheel's SBOM before upload.
+
 ## Build from source
 
 ### Prerequisites
@@ -60,7 +66,8 @@ pixi run --locked -e dev test-python
 ```
 
 After changing `pixi.toml`, run `pixi lock` and commit the updated `pixi.lock`.
-When bumping the `onnx-light` pin in `pyproject.toml`, also update both release wheel URLs in `pixi.toml`.
+When bumping the `onnx-light` pin in `pyproject.toml`, also update both release
+wheel URLs in `pixi.toml` and the dependency reference in `sbom.cdx.json`.
 
 ### setup.py with C++ tests
 

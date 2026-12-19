@@ -1,0 +1,50 @@
+{
+  "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "lifecycles": [{"phase": "build"}],
+    "component": {
+      "type": "library",
+      "name": "onnx-light-cpu",
+      "bom-ref": "onnx-light-cpu",
+      "purl": "pkg:pypi/onnx-light-cpu",
+      "licenses": [{"license": {"id": "Apache-2.0"}}]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "ml_cpu_compute",
+      "bom-ref": "ml_cpu_compute",
+      "description": "First-party C++ CPU compute library",
+      "licenses": [{"license": {"id": "Apache-2.0"}}]
+    },
+    {
+      "type": "library",
+      "name": "nanobind",
+      "bom-ref": "nanobind",
+      "purl": "pkg:pypi/nanobind",
+      "externalReferences": [{"type": "vcs", "url": "https://github.com/wjakob/nanobind.git"}],
+      "licenses": [{"license": {"id": "BSD-3-Clause"}}]
+    },
+    {
+      "type": "library",
+      "name": "robin-map",
+      "bom-ref": "robin-map",
+      "description": "Header-only hash map used by nanobind",
+      "externalReferences": [{"type": "vcs", "url": "https://github.com/Tessil/robin-map.git"}],
+      "licenses": [{"license": {"id": "MIT"}}]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "onnx-light-cpu",
+      "dependsOn": ["ml_cpu_compute", "nanobind", "pkg:pypi/onnx-light@0.2.15"]
+    },
+    {"ref": "ml_cpu_compute"},
+    {"ref": "nanobind", "dependsOn": ["robin-map"]},
+    {"ref": "robin-map"}
+  ]
+}
