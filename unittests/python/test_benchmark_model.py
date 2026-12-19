@@ -1,7 +1,11 @@
+import argparse
 import contextlib
+import importlib.util
 import io
+import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,7 +13,13 @@ import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
 from onnx_light.onnx import TensorProto, helper, load, numpy_helper, save
 
-from tools_ol_cpu._model_generation import generated_model_path, resolve_model_precisions
+from tools_ol_cpu._model_generation import (
+    YOBX_DIRECTORY,
+    add_model_arguments,
+    generated_model_path,
+    resolve_model,
+    resolve_model_precisions,
+)
 from tools_ol_cpu.benchmark_model import _measure_backend, _prepare_inputs, main
 
 PAST_KEY = "past_key_values.0.key"
@@ -420,8 +430,115 @@ class TestBenchmarkModel(ExtTestCase):
                 )
             self.assertIn("Speedup float32", stdout.getvalue())
 
+    @unittest.skipUnless(
+        all(
+            importlib.util.find_spec(name) is not None
+            for name in ("torch", "transformers", "safetensors")
+        )
+        and (YOBX_DIRECTORY.is_dir() or importlib.util.find_spec("yobx") is not None),
+        "torch, transformers and yobx are required",
+    )
+    def test_fresh_checkpoint_export_and_precision_cache(self):
+        import torch
+        from safetensors import safe_open
+        from transformers import AutoConfig, LlamaConfig, LlamaForCausalLM
+
+        old_offline = os.environ.get("HF_HUB_OFFLINE")
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        if old_offline is None:
+            self.addCleanup(os.environ.pop, "HF_HUB_OFFLINE", None)
+        else:
+            self.addCleanup(os.environ.__setitem__, "HF_HUB_OFFLINE", old_offline)
+        with TemporaryDirectory() as workdir:
+            root = Path(workdir)
+            source = root / "source"
+            config = LlamaConfig(
+                vocab_size=16,
+                hidden_size=32,
+                intermediate_size=64,
+                num_hidden_layers=3,
+                num_attention_heads=2,
+                num_key_value_heads=1,
+            )
+            original = LlamaForCausalLM(config).eval()
+            with torch.no_grad():
+                original.model.embed_tokens.weight.fill_(0.125)
+            original.save_pretrained(source)
+
+            parser = argparse.ArgumentParser()
+            add_model_arguments(parser)
+            args = parser.parse_args(
+                [
+                    "--model-id",
+                    Path(os.path.relpath(source)).as_posix(),
+                    "--pretrained",
+                    "--model-dtype",
+                    "float32",
+                    "--num-hidden-layers",
+                    "2",
+                    "--model-cache",
+                    str(root / "cache"),
+                ]
+            )
+            messages = []
+            model = resolve_model(args, parser, messages.append)
+            precision = resolve_model_precisions(model, ("float16",), messages.append)["float16"]
+            self.assertEqual(len([m for m in messages if m.startswith("Generating ")]), 2)
+
+            for path, torch_dtype, onnx_dtype in (
+                (model, torch.float32, TensorProto.FLOAT),
+                (precision, torch.float16, TensorProto.FLOAT16),
+            ):
+                with self.subTest(path=path):
+                    checkpoint = path.parent / "checkpoint"
+                    self.assertEqual(AutoConfig.from_pretrained(checkpoint).num_hidden_layers, 2)
+                    with safe_open(checkpoint / "model.safetensors", framework="pt") as weights:
+                        embedding = weights.get_tensor("model.embed_tokens.weight")
+                        self.assertEqual(embedding.dtype, torch_dtype)
+                        self.assertTrue(torch.all(embedding == 0.125).item())
+                    graph = load(str(path), load_external_data=False).graph
+                    cache_inputs = {
+                        i.name for i in graph.input if i.name.startswith("past_key_values.")
+                    }
+                    self.assertEqual(
+                        cache_inputs,
+                        {
+                            f"past_key_values.{i}.{kind}"
+                            for i in range(2)
+                            for kind in ("key", "value")
+                        },
+                    )
+                    self.assertEqual(
+                        next(
+                            i for i in graph.input if i.name == PAST_KEY
+                        ).type.tensor_type.elem_type,
+                        onnx_dtype,
+                    )
+                    external = [
+                        t for t in graph.initializer if t.data_location == TensorProto.EXTERNAL
+                    ]
+                    self.assertTrue(external)
+                    for tensor in external:
+                        self.assertEqual(tensor.data_type, onnx_dtype)
+                        location = next(
+                            e.value for e in tensor.external_data if e.key == "location"
+                        )
+                        self.assertTrue((path.parent / location).is_file())
+                        self.assertTrue(
+                            (path.parent / location).resolve().is_relative_to(checkpoint)
+                        )
+
+            source.rename(root / "unavailable-source")
+            for path in (model, precision):
+                (path.parent / "checkpoint").rename(path.parent / "unavailable-checkpoint")
+            messages.clear()
+            self.assertEqual(resolve_model(args, parser, messages.append), model)
+            self.assertEqual(
+                resolve_model_precisions(model, ("float16",), messages.append)["float16"],
+                precision,
+            )
+            self.assertEqual(len([m for m in messages if m.startswith("Reusing ")]), 2)
+
 
 if __name__ == "__main__":
-    import unittest
-
     unittest.main()
