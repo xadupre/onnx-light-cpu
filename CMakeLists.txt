@@ -820,7 +820,7 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
   if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
     file(GLOB _test_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/unittests/cc/*/test_*.cc")
-    add_executable(onnx_light_cpu_tests)
+    add_executable(onnx_light_cpu_tests ml_cpu_compute/tests/heap_allocation_tracker.cc)
     target_include_directories(onnx_light_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     set(_test_libraries lib_onnx_light_cpu_kernels GTest::gtest_main)
     foreach(_test_src IN LISTS _test_sources)
