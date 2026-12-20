@@ -126,8 +126,10 @@ void SplitCopyOutputs(const void *data, std::span<void *const> outputs, int64_t 
         const std::size_t offset = position - output_begin;
         const std::size_t count =
             std::min(output_row_bytes[output] - offset, static_cast<std::size_t>(end) - position);
-        std::memcpy(static_cast<uint8_t *>(outputs[output]) + offset,
-                    static_cast<const uint8_t *>(data) + position, count);
+        if (count != 0) {
+          std::memcpy(static_cast<uint8_t *>(outputs[output]) + offset,
+                      static_cast<const uint8_t *>(data) + position, count);
+        }
         position += count;
         if (position == output_begin + output_row_bytes[output] && output + 1 < outputs.size()) {
           output_begin += output_row_bytes[output++];
@@ -143,9 +145,11 @@ void SplitCopyOutputs(const void *data, std::span<void *const> outputs, int64_t 
     } else {
       std::size_t offset = 0;
       for (std::size_t output = 0; output < outputs.size(); ++output) {
-        std::memcpy(outputs[output], static_cast<const uint8_t *>(data) + offset,
-                    output_row_bytes[output]);
-        offset += output_row_bytes[output];
+        const std::size_t width = output_row_bytes[output];
+        if (width != 0) {
+          std::memcpy(outputs[output], static_cast<const uint8_t *>(data) + offset, width);
+        }
+        offset += width;
       }
     }
     return;
