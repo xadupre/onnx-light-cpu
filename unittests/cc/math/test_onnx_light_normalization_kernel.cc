@@ -922,6 +922,23 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationRunHandlesOmittedBiasAndOut
   EXPECT_EQ(rt.Get("InvStdDev").shape, (rt_ns::Shape{2, 1}));
 }
 
+TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsEmptyNormalizedRegion) {
+  const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {0}, {});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {3, 0}, {});
+  const onnx_light_cpu::LayerNormalizationResult result = kernel(x, scale);
+  EXPECT_EQ(result.y.shape, (rt_ns::Shape{3, 0}));
+  // Statistics of an empty region are undefined for non-empty rows.
+  EXPECT_THROW(kernel(x, scale, nullptr, -1, 1.0e-5F, 1, true, false), std::invalid_argument);
+
+  const rt_ns::Tensor empty = rt_ns::Tensor::FromFloat("", {0, 0}, {});
+  const onnx_light_cpu::LayerNormalizationResult stats =
+      kernel(empty, scale, nullptr, -1, 1.0e-5F, 1, true, true);
+  EXPECT_EQ(stats.y.shape, (rt_ns::Shape{0, 0}));
+  ASSERT_TRUE(stats.mean);
+  EXPECT_EQ(stats.mean->shape, (rt_ns::Shape{0, 1}));
+}
+
 TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsFullInputAffineShape) {
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
   const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {2, 2}, {1.0F, 3.0F, 2.0F, 6.0F});

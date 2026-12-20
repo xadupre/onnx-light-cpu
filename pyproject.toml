@@ -64,8 +64,9 @@ build-dir = "build/{wheel_tag}"
 testpaths = ["unittests"]
 
 [tool.codespell]
+# kInf: infinity constant in fuzz/fuzz_common.h.
 # SME: Arm Scalable Matrix Extension.
-ignore-words-list = "sme"
+ignore-words-list = "kinf,sme"
 
 [tool.mypy]
 ignore_missing_imports = true

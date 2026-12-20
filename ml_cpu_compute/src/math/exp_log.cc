@@ -325,6 +325,15 @@ __m128d LogPd(__m128d x) {
 #endif // ML_CPU_COMPUTE_X86
 } // namespace
 
+#ifdef ML_CPU_COMPUTE_FUZZING
+void FuzzExpFloat32Scalar(const float *input, float *output, std::size_t count) {
+  ExpFloat32_Scalar(input, output, count);
+}
+void FuzzLogFloat32Scalar(const float *input, float *output, std::size_t count) {
+  LogFloat32_Scalar(input, output, count);
+}
+#endif
+
 #if ML_CPU_COMPUTE_X86
 void ExpFloat32_SSE2(const float *input, float *output, std::size_t count) {
   std::size_t i = 0;

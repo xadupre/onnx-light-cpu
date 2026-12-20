@@ -90,6 +90,17 @@ void AbsFloat32_SSE2(const float *input, float *output, std::size_t count) {
 
 } // namespace
 
+#ifdef ML_CPU_COMPUTE_FUZZING
+void FuzzAbsFloat32Scalar(const float *input, float *output, std::size_t count) {
+  AbsFloat32_Scalar(input, output, count);
+}
+#if ML_CPU_COMPUTE_X86
+void FuzzAbsFloat32SSE2(const float *input, float *output, std::size_t count) {
+  AbsFloat32_SSE2(input, output, count);
+}
+#endif
+#endif
+
 namespace {
 using AbsFloat32Fn = void (*)(const float *, float *, std::size_t);
 
@@ -379,6 +390,17 @@ void AbsInt8_SSE2(const int8_t *input, int8_t *output, std::size_t count) {
 
 } // namespace
 
+#ifdef ML_CPU_COMPUTE_FUZZING
+void FuzzAbsInt8Scalar(const int8_t *input, int8_t *output, std::size_t count) {
+  AbsInt8_Scalar(input, output, count);
+}
+#if ML_CPU_COMPUTE_X86
+void FuzzAbsInt8SSE2(const int8_t *input, int8_t *output, std::size_t count) {
+  AbsInt8_SSE2(input, output, count);
+}
+#endif
+#endif
+
 namespace {
 void AbsInt8_Dispatch(const int8_t *input, int8_t *output, std::size_t count) {
 #if ML_CPU_COMPUTE_X86
@@ -484,6 +506,17 @@ void AbsInt16_Dispatch(const int16_t *input, int16_t *output, std::size_t count)
 }
 
 } // namespace
+
+#ifdef ML_CPU_COMPUTE_FUZZING
+void FuzzAbsInt16Scalar(const int16_t *input, int16_t *output, std::size_t count) {
+  AbsInt16_Scalar(input, output, count);
+}
+#if ML_CPU_COMPUTE_X86
+void FuzzAbsInt16SSE2(const int16_t *input, int16_t *output, std::size_t count) {
+  AbsInt16_SSE2(input, output, count);
+}
+#endif
+#endif
 
 void AbsInt16(const int16_t *input, int16_t *output, std::size_t count) {
   AbsInt16WithTuning(input, output, count, kDefaultAbsInt16ExecutionTuning);

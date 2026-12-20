@@ -1,0 +1,116 @@
+name: acq - fuzz
+
+on:
+  pull_request:
+    paths:
+      - "fuzz/**"
+      - "onnx_light_cpu/kernels/**"
+      - "ml_cpu_compute/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/cq_fuzz.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "fuzz/**"
+      - "onnx_light_cpu/kernels/**"
+      - "ml_cpu_compute/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/cq_fuzz.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz_smoke:
+    name: fuzz smoke (ubuntu-latest, clang+libFuzzer+ASan+UBSan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      CC: clang
+      CXX: clang++
+      INSTALL_PREFIX: ${{ github.workspace }}/install
+      # onnx-light and libstdc++ are not instrumented, so container-overflow
+      # annotations would report false positives.
+      ASAN_OPTIONS: detect_leaks=1:detect_container_overflow=0:abort_on_error=1:symbolize=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:abort_on_error=1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm ninja-build
+          python -m pip install "cmake>=4"
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$(nproc)" >> "$GITHUB_ENV"
+          grep -o -w 'sse2\|ssse3\|avx\|avx2\|fma\|avx512f\|avx512bw' /proc/cpuinfo | sort -u | tr '\n' ' '
+
+      - name: Build and install onnx-light
+        run: |
+          git clone --depth 1 --branch main https://github.com/xadupre/onnx-light.git "${RUNNER_TEMP}/onnx-light"
+          cmake -S "${RUNNER_TEMP}/onnx-light" -B "${RUNNER_TEMP}/build-onnx-light" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
+            -DONNX_LIGHT_BUILD_PYTHON=OFF \
+            -DONNX_LIGHT_BUILD_TESTS=OFF
+          cmake --build "${RUNNER_TEMP}/build-onnx-light"
+          cmake --install "${RUNNER_TEMP}/build-onnx-light"
+
+      - name: Configure fuzz build (instrumented kernels and harnesses)
+        env:
+          CXXFLAGS: -fno-omit-frame-pointer -fsanitize=fuzzer-no-link,address,undefined
+          LDFLAGS: -fsanitize=address,undefined
+        run: |
+          cmake -S . -B build-fuzz -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_PREFIX_PATH="${INSTALL_PREFIX}" \
+            -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=ON \
+            -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
+            -DONNX_LIGHT_CPU_INSTALL=OFF \
+            -DONNX_LIGHT_CPU_BUILD_FUZZERS=ON
+
+      - name: Build fuzz harnesses
+        run: cmake --build build-fuzz --target fuzz_kernels fuzz_compute_isa make_fuzz_seeds test_fuzz_harness
+
+      - name: Test fuzz harness invariants
+        run: ./build-fuzz/test_fuzz_harness
+
+      - name: Generate seed corpora
+        run: |
+          mkdir -p crashes/kernels crashes/compute_isa
+          ./build-fuzz/make_fuzz_seeds corpus/kernels corpus/compute_isa
+
+      - name: Run fuzz_kernels (smoke)
+        run: |
+          ./build-fuzz/fuzz_kernels corpus/kernels -runs=20000 -max_len=512 -timeout=25 \
+            -artifact_prefix=crashes/kernels/
+
+      - name: Run fuzz_compute_isa (smoke)
+        run: |
+          ./build-fuzz/fuzz_compute_isa corpus/compute_isa -runs=20000 -max_len=512 -timeout=25 \
+            -artifact_prefix=crashes/compute_isa/
+
+      - name: Print backtraces for crashes
+        if: failure()
+        run: |
+          for crash in crashes/*/*; do
+            [ -f "$crash" ] || continue
+            harness="./build-fuzz/fuzz_$(basename "$(dirname "$crash")")"
+            echo "::group::$crash ($harness)"
+            "$harness" -timeout=25 "$crash" || true
+            echo "::endgroup::"
+          done
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes
+          path: crashes/
+          if-no-files-found: ignore
