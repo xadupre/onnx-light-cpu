@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #define ML_CPU_COMPUTE_BINARY_X86 1
@@ -756,40 +757,33 @@ bool BinarySquareInt64(const std::int64_t *input, std::int64_t *output, std::siz
   return BinarySquare_Scalar<std::int64_t, 3037000499>(input, output, count);
 }
 
-template <typename T, bool Left>
-void BinaryBitShiftContiguous(const T *left, const T *right, T *out, std::size_t count) {
+template <typename T, bool Left, ShiftInputMode Mode>
+static void DispatchBitShift(const T *left, const T *right, T *out, std::size_t count) {
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2
-  static const bool use_avx2 = DetectSimdLevel() >= SimdLevel::kAVX2;
-  if (use_avx2) {
-    BinaryBitShift_AVX2<T, Left, ShiftInputMode::kContiguous>(left, right, out, count);
-    return;
+  if constexpr (std::is_unsigned_v<T>) {
+    static const bool use_avx2 = DetectSimdLevel() >= SimdLevel::kAVX2;
+    if (use_avx2) {
+      BinaryBitShift_AVX2<T, Left, Mode>(left, right, out, count);
+      return;
+    }
   }
 #endif
-  BinaryBitShift_Scalar<T, Left, ShiftInputMode::kContiguous>(left, right, out, count);
+  BinaryBitShift_Scalar<T, Left, Mode>(left, right, out, count);
+}
+
+template <typename T, bool Left>
+void BinaryBitShiftContiguous(const T *left, const T *right, T *out, std::size_t count) {
+  DispatchBitShift<T, Left, ShiftInputMode::kContiguous>(left, right, out, count);
 }
 
 template <typename T, bool Left>
 void BinaryBitShiftLeftScalar(T left, const T *right, T *out, std::size_t count) {
-#ifdef ML_CPU_COMPUTE_HAVE_AVX2
-  static const bool use_avx2 = DetectSimdLevel() >= SimdLevel::kAVX2;
-  if (use_avx2) {
-    BinaryBitShift_AVX2<T, Left, ShiftInputMode::kLeftScalar>(&left, right, out, count);
-    return;
-  }
-#endif
-  BinaryBitShift_Scalar<T, Left, ShiftInputMode::kLeftScalar>(&left, right, out, count);
+  DispatchBitShift<T, Left, ShiftInputMode::kLeftScalar>(&left, right, out, count);
 }
 
 template <typename T, bool Left>
 void BinaryBitShiftRightScalar(const T *left, T right, T *out, std::size_t count) {
-#ifdef ML_CPU_COMPUTE_HAVE_AVX2
-  static const bool use_avx2 = DetectSimdLevel() >= SimdLevel::kAVX2;
-  if (use_avx2) {
-    BinaryBitShift_AVX2<T, Left, ShiftInputMode::kRightScalar>(left, &right, out, count);
-    return;
-  }
-#endif
-  BinaryBitShift_Scalar<T, Left, ShiftInputMode::kRightScalar>(left, &right, out, count);
+  DispatchBitShift<T, Left, ShiftInputMode::kRightScalar>(left, &right, out, count);
 }
 
 template <typename T> bool BinaryBitShiftHasInvalidAmount(const T *shifts, std::size_t count) {
@@ -839,14 +833,22 @@ template <typename T> bool BinaryBitShiftHasInvalidAmount(const T *shifts, std::
   template void BinaryBitShiftLeftScalar<T, true>(T, const T *, T *, std::size_t);                 \
   template void BinaryBitShiftLeftScalar<T, false>(T, const T *, T *, std::size_t);                \
   template void BinaryBitShiftRightScalar<T, true>(const T *, T, T *, std::size_t);                \
-  template void BinaryBitShiftRightScalar<T, false>(const T *, T, T *, std::size_t);               \
-  template bool BinaryBitShiftHasInvalidAmount<T>(const T *, std::size_t);
+  template void BinaryBitShiftRightScalar<T, false>(const T *, T, T *, std::size_t);
 
+ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::int8_t)
+ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::int16_t)
+ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::int32_t)
+ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::int64_t)
 ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::uint8_t)
 ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::uint16_t)
 ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::uint32_t)
 ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT(std::uint64_t)
 
 #undef ML_CPU_COMPUTE_INSTANTIATE_BITSHIFT
+
+template bool BinaryBitShiftHasInvalidAmount<std::uint8_t>(const std::uint8_t *, std::size_t);
+template bool BinaryBitShiftHasInvalidAmount<std::uint16_t>(const std::uint16_t *, std::size_t);
+template bool BinaryBitShiftHasInvalidAmount<std::uint32_t>(const std::uint32_t *, std::size_t);
+template bool BinaryBitShiftHasInvalidAmount<std::uint64_t>(const std::uint64_t *, std::size_t);
 
 } // namespace ml_cpu_compute

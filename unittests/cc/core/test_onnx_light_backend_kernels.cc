@@ -956,6 +956,26 @@ TEST(OnnxLightBackendKernels, BinaryElementwiseRunsThroughRuntime) {
   EXPECT_TRUE(failures.empty()) << Describe(failures);
 }
 
+TEST(OnnxLightBackendKernels, SignedBitShift28RunsUpstreamCases) {
+  onnx_kernels::RegisterKernelFunctions();
+  onnx_light_cpu::RegisterAllKernels();
+  auto cases = CollectTestCases("BitShift", false, core::backend_test::TestMode::TEST);
+  for (const std::string_view name :
+       {"test_bitshift_left_int16", "test_bitshift_left_int8_overflow",
+        "test_bitshift_right_int32_negative_input", "test_bitshift_right_int8_negative_shift"}) {
+    SCOPED_TRACE(name);
+    const auto found = std::find_if(cases.begin(), cases.end(),
+                                    [name](const TestCase &tc) { return tc.name == name; });
+    ASSERT_NE(found, cases.end());
+    TestCaseUnloadGuard unload_guard(*found);
+    std::vector<std::string> failures;
+    std::vector<std::string> used;
+    RunCaseThroughRuntime(*found, true, failures, &used);
+    EXPECT_TRUE(failures.empty()) << Describe(failures);
+    EXPECT_NE(std::find(used.begin(), used.end(), "onnx_light_cpu::BitShift"), used.end());
+  }
+}
+
 TEST(OnnxLightBackendKernels, BinaryElementwiseCorpusCoversTypesShapesAndSwapCases) {
   for (const auto &entry : ml_cpu_compute::GetBinaryManifest()) {
     const std::vector<TestCase> cases =

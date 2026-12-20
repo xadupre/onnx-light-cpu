@@ -6,6 +6,7 @@
 
 #include "ml_cpu_compute/logical/logical.h"
 #include "ml_cpu_compute/math/binary/binary_arithmetic.h"
+#include "ml_cpu_compute/math/binary/binary_bitshift.h"
 #include "ml_cpu_compute/math/binary/binary_comparison.h"
 #include "ml_cpu_compute/math/binary/binary_integer_arithmetic.h"
 #include "ml_cpu_compute/math/half_conversion.h"
@@ -1115,20 +1116,15 @@ template <typename T> void ComputeBitwiseXor(const void *left, const void *right
   WriteTyped<T>(out, static_cast<T>(ReadTyped<T>(left) ^ ReadTyped<T>(right)));
 }
 
-template <typename T> void ComputeBitShiftLeft(const void *left, const void *right, void *out) {
+template <typename T, bool Left>
+void ComputeBitShift(const void *left, const void *right, void *out) {
   const T shift = ReadTyped<T>(right);
-  if (shift >= static_cast<T>(sizeof(T) * 8)) {
-    throw std::invalid_argument("ml_cpu_compute::BitShift: shift amount is out of range.");
+  if constexpr (std::is_unsigned_v<T>) {
+    if (shift >= static_cast<T>(sizeof(T) * 8)) {
+      throw std::invalid_argument("ml_cpu_compute::BitShift: shift amount is out of range.");
+    }
   }
-  WriteTyped<T>(out, static_cast<T>(ReadTyped<T>(left) << static_cast<unsigned>(shift)));
-}
-
-template <typename T> void ComputeBitShiftRight(const void *left, const void *right, void *out) {
-  const T shift = ReadTyped<T>(right);
-  if (shift >= static_cast<T>(sizeof(T) * 8)) {
-    throw std::invalid_argument("ml_cpu_compute::BitShift: shift amount is out of range.");
-  }
-  WriteTyped<T>(out, static_cast<T>(ReadTyped<T>(left) >> static_cast<unsigned>(shift)));
+  WriteTyped<T>(out, detail::BitShiftValue<T, Left>(ReadTyped<T>(left), shift));
 }
 
 template <typename T> void ValidateBitShift(const void *, const void *right) {
@@ -2125,33 +2121,24 @@ BinaryOperationDescriptor::Adapter::ScalarFn SelectScalar(BinaryOperator op, DT 
     }
     break;
   case BinaryOperator::kBitShift:
-    if (attributes.bitshift_direction == Attrs::BitShiftDirection::kLeft) {
-      switch (left) {
-      case DT::UINT8:
-        return &ComputeBitShiftLeft<std::uint8_t>;
-      case DT::UINT16:
-        return &ComputeBitShiftLeft<std::uint16_t>;
-      case DT::UINT32:
-        return &ComputeBitShiftLeft<std::uint32_t>;
-      case DT::UINT64:
-        return &ComputeBitShiftLeft<std::uint64_t>;
-      default:
-        break;
-      }
-    } else {
-      switch (left) {
-      case DT::UINT8:
-        return &ComputeBitShiftRight<std::uint8_t>;
-      case DT::UINT16:
-        return &ComputeBitShiftRight<std::uint16_t>;
-      case DT::UINT32:
-        return &ComputeBitShiftRight<std::uint32_t>;
-      case DT::UINT64:
-        return &ComputeBitShiftRight<std::uint64_t>;
-      default:
-        break;
-      }
+#define ML_CPU_COMPUTE_SHIFT_SCALAR(TYPE, CPP_TYPE)                                                \
+  case DT::TYPE:                                                                                   \
+    return attributes.bitshift_direction == Attrs::BitShiftDirection::kLeft                        \
+               ? &ComputeBitShift<CPP_TYPE, true>                                                  \
+               : &ComputeBitShift<CPP_TYPE, false>;
+    switch (left) {
+      ML_CPU_COMPUTE_SHIFT_SCALAR(INT8, std::int8_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(INT16, std::int16_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(INT32, std::int32_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(INT64, std::int64_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(UINT8, std::uint8_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(UINT16, std::uint16_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(UINT32, std::uint32_t)
+      ML_CPU_COMPUTE_SHIFT_SCALAR(UINT64, std::uint64_t)
+    default:
+      break;
     }
+#undef ML_CPU_COMPUTE_SHIFT_SCALAR
     break;
   case BinaryOperator::kPRelu:
     switch (left) {
@@ -2190,7 +2177,9 @@ BinaryOperationDescriptor::Adapter::ValidateFn SelectValidator(BinaryOperator op
       return &ValidateDivOverflow<CPP_TYPE>;                                                       \
     if (op == BinaryOperator::kMod)                                                                \
       return &ValidateMod<CPP_TYPE>;                                                               \
-    return &ValidateBitShift<CPP_TYPE>;
+    if constexpr (std::is_unsigned_v<CPP_TYPE>)                                                    \
+      return &ValidateBitShift<CPP_TYPE>;                                                          \
+    return nullptr;
   switch (left) {
     ML_CPU_COMPUTE_INTEGER_VALIDATOR(INT8, std::int8_t)
     ML_CPU_COMPUTE_INTEGER_VALIDATOR(INT16, std::int16_t)
@@ -2682,6 +2671,10 @@ void SelectAdditionalBulk(BinaryOperator op, DT left, DT right, const Attrs &att
     }                                                                                              \
     break;
     switch (left) {
+      ML_CPU_COMPUTE_BIND_SHIFT_CASE(INT8, std::int8_t)
+      ML_CPU_COMPUTE_BIND_SHIFT_CASE(INT16, std::int16_t)
+      ML_CPU_COMPUTE_BIND_SHIFT_CASE(INT32, std::int32_t)
+      ML_CPU_COMPUTE_BIND_SHIFT_CASE(INT64, std::int64_t)
       ML_CPU_COMPUTE_BIND_SHIFT_CASE(UINT8, std::uint8_t)
       ML_CPU_COMPUTE_BIND_SHIFT_CASE(UINT16, std::uint16_t)
       ML_CPU_COMPUTE_BIND_SHIFT_CASE(UINT32, std::uint32_t)
