@@ -63,6 +63,10 @@ build-dir = "build/{wheel_tag}"
 [tool.pytest.ini_options]
 testpaths = ["unittests"]
 
+[tool.codespell]
+# kInf: infinity constant in fuzz/fuzz_common.h.
+ignore-words-list = "kinf"
+
 [tool.mypy]
 ignore_missing_imports = true
 
