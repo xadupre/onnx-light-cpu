@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for explicit Sphinx-Gallery thumbnails."""
+"""Tests for the Sphinx-Gallery benchmark examples and explicit thumbnails."""
 
 import pathlib
 import re
@@ -14,6 +14,14 @@ _THUMBNAIL_RE = re.compile(r'^# sphinx_gallery_thumbnail_path = "([^"]+)"$', re.
 _THUMBNAIL_BY_EXAMPLE = {
     "kernels/plot_custom_operators.py": "custom_operators.png",
 }
+
+
+def test_benchmark_gallery_examples():
+    assert {path.name for path in (_DOCS / "examples" / "benchmarks").glob("plot_*.py")} == {
+        "plot_backend_cases_benchmark.py",
+        "plot_gather_block_quantized_benchmark.py",
+        "plot_tree_ensemble_benchmark.py",
+    }
 
 
 def test_explicit_gallery_thumbnail_selection():

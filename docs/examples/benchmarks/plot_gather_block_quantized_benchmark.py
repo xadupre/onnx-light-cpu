@@ -3,15 +3,18 @@ Packed embedding gather against ONNX Runtime
 ============================================
 
 Compare ``com.microsoft::GatherBlockQuantized`` on packed 2-, 4-, and 8-bit
-embedding tables. The C++ backend fixtures retain packed weights: neither
-runtime receives an expanded floating-point checkpoint. Check numerical parity
-before timing, and feed backend tensors directly to onnx-light-cpu.
+embedding tables with 32,768 rows and 1,024 features, gathering 256 token IDs
+per call. The single-threaded comparison uses C++ backend fixtures that retain
+packed weights: neither runtime receives an expanded floating-point checkpoint.
+Check numerical parity before timing, and feed backend tensors directly to
+onnx-light-cpu.
 """
 
 import os
 import statistics
 import time
 
+import matplotlib.pyplot as plt
 import numpy as np
 import onnxruntime
 
@@ -49,6 +52,9 @@ cases = collect_test_cases_by_name(
     generate_benchmark_expected_outputs=False,
 )
 assert cases, "GatherBlockQuantized backend benchmark fixtures must be built."
+labels = []
+cpu_times = []
+ort_times = []
 for case in cases:
     names = [value.name for value in case.model.graph.input]
     cpu_feeds = dict(zip(names, case.data_sets[0].inputs, strict=True))
@@ -62,7 +68,25 @@ for case in cases:
         case.model.SerializeToString(), options, providers=["CPUExecutionProvider"]
     )
     np.testing.assert_array_equal(cpu.run(None, cpu_feeds)[0], ort.run(None, ort_feeds)[0])
+    bits = next(attr.i for attr in case.model.graph.node[0].attribute if attr.name == "bits")
+    labels.append(f"{bits}-bit weights\n{ort_feeds['scales'].dtype} scales")
+    cpu_times.append(measure(cpu, cpu_feeds, repeat) * 1e6)
+    ort_times.append(measure(ort, ort_feeds, repeat) * 1e6)
     print(
-        f"{case.name}: onnx-light-cpu={measure(cpu, cpu_feeds, repeat) * 1e6:.1f} us, "
-        f"ORT={measure(ort, ort_feeds, repeat) * 1e6:.1f} us"
+        f"{case.name}: onnx-light-cpu={cpu_times[-1]:.1f} us, ONNX Runtime={ort_times[-1]:.1f} us"
     )
+
+# %%
+# Compare median latency
+# ----------------------
+
+x = np.arange(len(labels))
+fig, ax = plt.subplots(layout="constrained")
+ax.bar(x - 0.2, cpu_times, width=0.4, label="onnx-light-cpu")
+ax.bar(x + 0.2, ort_times, width=0.4, label="ONNX Runtime")
+ax.set_xticks(x, labels)
+ax.set_ylabel("Median latency (µs)")
+ax.set_title("GatherBlockQuantized: 256 IDs from a 32,768 by 1,024 table\nOne thread per runtime")
+ax.legend()
+fig.savefig("plot_gather_block_quantized_benchmark.png")
+plt.show()
