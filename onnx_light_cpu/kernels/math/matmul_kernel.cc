@@ -85,6 +85,30 @@ Tensor ComputeFloating(const Tensor &a, const Tensor &b, RuntimeContext *rt,
   return y;
 }
 
+template <typename T>
+Tensor ComputeInteger(const Tensor &a, const Tensor &b, RuntimeContext *rt,
+                      std::span<const std::size_t> a_shape, std::span<const std::size_t> b_shape) {
+  const ml_cpu_compute::IntegerMatMulPlan plan(a_shape, b_shape);
+  const Shape output_shape = OutputShape(plan.output_shape());
+  const auto byte_count = [](const Shape &shape, const char *name) {
+    constexpr const char *routine = "MatMulKernel";
+    const auto count = ml_cpu_compute::CheckedShapeIndexProduct(shape, routine, name);
+    return ml_cpu_compute::CheckedByteSize(ml_cpu_compute::CheckedDimension(count, routine, name),
+                                           sizeof(T), routine, name);
+  };
+  if (a.size_bytes() != byte_count(a.shape, "input A") ||
+      b.size_bytes() != byte_count(b.shape, "input B")) {
+    throw std::invalid_argument("onnx_light_cpu::MatMulKernel: invalid integer input size.");
+  }
+  const auto bytes = byte_count(output_shape, "output");
+  Tensor y = rt != nullptr ? rt->MakeOutputTensor(0, a.data_type, output_shape, bytes)
+                           : rt_ns::MakeOutputTensor(a.data_type, output_shape, bytes, nullptr);
+  // Signed and unsigned inputs use the same bit patterns modulo 2^32 or 2^64.
+  plan.Execute(reinterpret_cast<const T *>(a.bytes()), reinterpret_cast<const T *>(b.bytes()),
+               reinterpret_cast<T *>(y.mutable_bytes()));
+  return y;
+}
+
 Tensor ComputeHalf(const Tensor &a, const Tensor &b, RuntimeContext *rt, bool bfloat16,
                    const ml_cpu_compute::MatMulPlan<float> &plan) {
   const auto *a_bits = reinterpret_cast<const std::uint16_t *>(a.bytes());
@@ -259,6 +283,12 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
   const auto a_shape = ShapeAsSize(a.shape);
   const auto b_shape = ShapeAsSize(b.shape);
   switch (static_cast<DataType>(a.data_type)) {
+  case DataType::INT32:
+  case DataType::UINT32:
+    return ComputeInteger<std::uint32_t>(a, b, rt, a_shape, b_shape);
+  case DataType::INT64:
+  case DataType::UINT64:
+    return ComputeInteger<std::uint64_t>(a, b, rt, a_shape, b_shape);
   case DataType::FLOAT: {
     std::optional<ml_cpu_compute::MatMulPlan<float>> transient;
     const ml_cpu_compute::MatMulPlan<float> *plan;
@@ -305,8 +335,8 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
   }
   default:
     throw std::invalid_argument(
-        "onnx_light_cpu::MatMulKernel: unsupported data type; expected FLOAT, DOUBLE, FLOAT16 or "
-        "BFLOAT16.");
+        "onnx_light_cpu::MatMulKernel: unsupported data type; expected FLOAT, DOUBLE, FLOAT16, "
+        "BFLOAT16, INT32, INT64, UINT32 or UINT64.");
   }
 }
 
@@ -338,7 +368,8 @@ void RegisterMatMulKernel() {
   info.op_type = "MatMul";
   info.device = sym_ns::Device::kCPU;
   info.kernel_name = MatMulKernel::kName;
-  info.types = {DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16, DataType::BFLOAT16};
+  info.types = {DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16, DataType::BFLOAT16,
+                DataType::INT32, DataType::INT64,  DataType::UINT32,  DataType::UINT64};
   RegisterKernel(std::move(info), std::move(matmul));
 }
 

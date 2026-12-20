@@ -17,7 +17,17 @@ namespace ml_cpu_compute {
 
 namespace detail {
 
-struct MatMulDimensions;
+struct MatMulDimensions {
+  std::vector<std::size_t> output_shape;
+  std::vector<std::size_t> batch_shape;
+  std::vector<std::size_t> a_batch_strides;
+  std::vector<std::size_t> b_batch_strides;
+  std::size_t m = 0;
+  std::size_t n = 0;
+  std::size_t k = 0;
+  std::size_t batch_count = 0;
+  std::size_t b_element_count = 0;
+};
 
 } // namespace detail
 
@@ -230,6 +240,20 @@ private:
   bool has_constant_b_;
   std::vector<T> constant_b_;
   GemmPlan<T> gemm_plan_;
+};
+
+/// ONNX MatMul on 32- or 64-bit integer bit patterns, with modular arithmetic.
+class IntegerMatMulPlan {
+public:
+  IntegerMatMulPlan(std::span<const std::size_t> a_shape, std::span<const std::size_t> b_shape);
+
+  std::span<const std::size_t> output_shape() const noexcept { return dimensions_.output_shape; }
+  void Execute(const std::uint32_t *a, const std::uint32_t *b, std::uint32_t *y) const;
+  void Execute(const std::uint64_t *a, const std::uint64_t *b, std::uint64_t *y) const;
+
+private:
+  template <typename T> void ExecuteTyped(const T *a, const T *b, T *y) const;
+  detail::MatMulDimensions dimensions_;
 };
 
 /// Executes equally-shaped products whose matrix starts are separated by

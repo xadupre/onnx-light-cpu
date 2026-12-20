@@ -421,7 +421,7 @@ def _cpu_backend(model, *inputs):
 
 TestCpuBackend = make_test_class(
     _cpu_backend,
-    include_regex=["^test_cpu_"],
+    include_regex=["^test_cpu_", "^test_cc_supported_dtype_MatMul_(?:U?INT(?:32|64))$"],
     exclude_regex=["^test_cpu_treeensemble(?:classifier|regressor)_"],
 )
 

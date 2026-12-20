@@ -1216,6 +1216,54 @@ TEST(MatMulPlan, BroadcastsBatchesFromEitherInput) {
                std::array<float, 12>{3, 7, 4, 10, 7, 15, 11, 15, 16, 22, 23, 31});
 }
 
+TEST(IntegerMatMulPlan, BroadcastsBatchesAndSchedulesDisjointRows) {
+  const std::array<std::size_t, 4> a_shape{2, 1, 2, 2};
+  const std::array<std::size_t, 4> b_shape{1, 3, 2, 1};
+  const ml_cpu_compute::IntegerMatMulPlan plan(a_shape, b_shape);
+  const std::array<std::uint32_t, 8> a{1, 2, 3, 4, 5, 6, 7, 8};
+  const std::array<std::uint32_t, 6> b{1, 1, 2, 1, 1, 3};
+  std::array<std::uint32_t, 12> y{};
+  InlineExecutor executor;
+  ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineExecutor::Run};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&view);
+
+  plan.Execute(a.data(), b.data(), y.data());
+
+  ExpectShape(plan.output_shape(), std::array<std::size_t, 4>{2, 3, 2, 1});
+  EXPECT_EQ(y, (std::array<std::uint32_t, 12>{3, 7, 4, 10, 7, 15, 11, 15, 16, 22, 23, 31}));
+  EXPECT_EQ(executor.multi_block_dispatches, 1);
+}
+
+TEST(IntegerMatMulPlan, WrapsVectorDotAtBothIntegerWidths) {
+  const std::array<std::size_t, 1> shape{2};
+  const ml_cpu_compute::IntegerMatMulPlan plan(shape, shape);
+  const auto check = [&]<typename T>(T max) {
+    const std::array<T, 2> a{max, max};
+    const std::array<T, 2> b{2, max};
+    T y = 0;
+    plan.Execute(a.data(), b.data(), &y);
+    EXPECT_EQ(y, max);
+  };
+  EXPECT_TRUE(plan.output_shape().empty());
+  check(std::numeric_limits<std::uint32_t>::max());
+  check(std::numeric_limits<std::uint64_t>::max());
+}
+
+TEST(IntegerMatMulPlan, HandlesEmptyOutputAndReduction) {
+  const std::array<std::size_t, 3> empty_a{0, 2, 3};
+  const std::array<std::size_t, 2> b_shape{3, 4};
+  const ml_cpu_compute::IntegerMatMulPlan empty_output(empty_a, b_shape);
+  ExpectShape(empty_output.output_shape(), std::array<std::size_t, 3>{0, 2, 4});
+  EXPECT_NO_THROW(
+      empty_output.Execute(static_cast<const std::uint32_t *>(nullptr), nullptr, nullptr));
+
+  const std::array<std::size_t, 2> empty_k_a{2, 0}, empty_k_b{0, 3};
+  const ml_cpu_compute::IntegerMatMulPlan empty_k(empty_k_a, empty_k_b);
+  std::array<std::uint64_t, 6> y{1, 1, 1, 1, 1, 1};
+  empty_k.Execute(nullptr, nullptr, y.data());
+  EXPECT_EQ(y, (std::array<std::uint64_t, 6>{}));
+}
+
 TEST(MatMulPlan, ExecutesBroadcastHalfPlan) {
   const std::array<std::size_t, 4> a_shape = {2, 1, 2, 2};
   const std::array<std::size_t, 4> b_shape = {1, 3, 2, 1};

@@ -22,22 +22,6 @@
 
 namespace ml_cpu_compute {
 
-namespace detail {
-
-struct MatMulDimensions {
-  std::vector<std::size_t> output_shape;
-  std::vector<std::size_t> batch_shape;
-  std::vector<std::size_t> a_batch_strides;
-  std::vector<std::size_t> b_batch_strides;
-  std::size_t m = 0;
-  std::size_t n = 0;
-  std::size_t k = 0;
-  std::size_t batch_count = 0;
-  std::size_t b_element_count = 0;
-};
-
-} // namespace detail
-
 namespace {
 
 std::size_t CheckedProduct(std::size_t left, std::size_t right, const char *name) {
@@ -506,6 +490,17 @@ detail::MatMulDimensions PrepareRankTwoMatMulDimensions(std::size_t m, std::size
   return PrepareMatMulDimensions(a_shape, b_shape, trans_a, trans_b);
 }
 
+std::size_t MatMulBatchOffset(std::size_t batch, std::span<const std::size_t> shape,
+                              std::span<const std::size_t> strides) {
+  std::size_t offset = 0;
+  for (std::size_t axis = shape.size(); axis-- > 0;) {
+    const std::size_t coordinate = batch % shape[axis];
+    batch /= shape[axis];
+    offset += coordinate * strides[axis];
+  }
+  return offset;
+}
+
 } // namespace
 
 namespace detail {
@@ -860,13 +855,60 @@ MatMulPlan<T>::MatMulPlan(detail::MatMulDimensions dimensions, bool trans_a, boo
 template <typename T>
 std::size_t MatMulPlan<T>::BatchOffset(std::size_t batch,
                                        std::span<const std::size_t> strides) const {
-  std::size_t offset = 0;
-  for (std::size_t axis = batch_shape_.size(); axis-- > 0;) {
-    const std::size_t coordinate = batch % batch_shape_[axis];
-    batch /= batch_shape_[axis];
-    offset += coordinate * strides[axis];
+  return MatMulBatchOffset(batch, batch_shape_, strides);
+}
+
+IntegerMatMulPlan::IntegerMatMulPlan(std::span<const std::size_t> a_shape,
+                                     std::span<const std::size_t> b_shape)
+    : dimensions_(PrepareMatMulDimensions(a_shape, b_shape, false, false)) {}
+
+template <typename T> void IntegerMatMulPlan::ExecuteTyped(const T *a, const T *b, T *y) const {
+  const auto &dim = dimensions_;
+  const auto m = dim.m, n = dim.n, k = dim.k;
+  if (dim.batch_count == 0 || m == 0 || n == 0) {
+    return;
   }
-  return offset;
+  if (y == nullptr || (k != 0 && (a == nullptr || b == nullptr))) {
+    throw std::invalid_argument("ml_cpu_compute::IntegerMatMulPlan: null matrix buffer.");
+  }
+  const auto rows = CheckedProduct(dim.batch_count, m, "MatMul rows");
+  if (rows > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    throw std::overflow_error("ml_cpu_compute::IntegerMatMulPlan: too many output rows.");
+  }
+  const double work = static_cast<double>(k) * static_cast<double>(n);
+  const ExecutionWorkCost cost{(work + static_cast<double>(k)) * sizeof(T),
+                               static_cast<double>(n) * sizeof(T), work};
+  ExecuteCostedRanges(
+      static_cast<std::int64_t>(rows), cost, ExecutionSchedule{2, 1, ExecutionThreadCount()}, 1,
+      [&](std::int64_t begin, std::int64_t end) {
+        for (auto index = begin; index < end; ++index) {
+          const auto row = static_cast<std::size_t>(index);
+          T *out = y + row * n;
+          std::fill_n(out, n, T{0});
+          if (k == 0) {
+            continue;
+          }
+          const auto batch = row / m;
+          const T *left =
+              a + MatMulBatchOffset(batch, dim.batch_shape, dim.a_batch_strides) + (row % m) * k;
+          const T *right = b + MatMulBatchOffset(batch, dim.batch_shape, dim.b_batch_strides);
+          for (std::size_t depth = 0; depth < k; ++depth) {
+            for (std::size_t col = 0; col < n; ++col) {
+              out[col] += left[depth] * right[depth * n + col];
+            }
+          }
+        }
+      });
+}
+
+void IntegerMatMulPlan::Execute(const std::uint32_t *a, const std::uint32_t *b,
+                                std::uint32_t *y) const {
+  ExecuteTyped(a, b, y);
+}
+
+void IntegerMatMulPlan::Execute(const std::uint64_t *a, const std::uint64_t *b,
+                                std::uint64_t *y) const {
+  ExecuteTyped(a, b, y);
 }
 
 template <typename T> void MatMulPlan<T>::Execute(const T *a, const T *b, T *y) const {
