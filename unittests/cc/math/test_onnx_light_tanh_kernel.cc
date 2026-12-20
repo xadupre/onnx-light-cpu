@@ -18,7 +18,8 @@ namespace rt = ONNX_LIGHT_NAMESPACE::core::runtime;
 TEST(OnnxLightTanhKernel, PreservesShapeAndTypeIncludingScalarAndEmpty) {
   const rt::KernelContext context{rt::DefaultOpset(13)};
   const onnx_light_cpu::TanhKernel kernel{context};
-  for (const auto type : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
+  for (const auto type :
+       {rt::DataType::FLOAT, rt::DataType::DOUBLE, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
     for (const rt::Shape shape : {rt::Shape{}, rt::Shape{2, 3}, rt::Shape{2, 0, 3}}) {
       const auto count = static_cast<std::size_t>(shape.product(0, shape.size(), "Tanh test"));
       auto input =
@@ -44,7 +45,7 @@ TEST(OnnxLightTanhKernel, RejectsWrongOutputMetadataAndUnsupportedTypes) {
   auto wrong_type = rt::Tensor::FromDouble("", {2}, {0, 0});
   EXPECT_THROW(kernel(input, wrong_shape), std::invalid_argument);
   EXPECT_THROW(kernel(input, wrong_type), std::invalid_argument);
-  EXPECT_THROW(kernel(wrong_type), std::invalid_argument);
+  EXPECT_THROW(kernel(rt::Tensor::FromInt32("", {2}, {0, 0})), std::invalid_argument);
 }
 
 TEST(OnnxLightTanhKernel, RejectsUndersizedBuffers) {

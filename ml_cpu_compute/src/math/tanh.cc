@@ -18,6 +18,7 @@ using TanhRange = void (*)(const float *, float *, std::size_t);
 constexpr UnaryExecutionTuning kTanhFloat32Tuning{256 * 1024, 128 * 1024, 32, false};
 constexpr UnaryExecutionTuning kTanhFloat32SmallTuning{128 * 1024, 64 * 1024, 4, false};
 constexpr UnaryExecutionTuning kTanhFloat32Avx512Tuning{128 * 1024, 64 * 1024, 32, false};
+constexpr UnaryExecutionTuning kTanhFloat64Tuning{256 * 1024, 128 * 1024, 32, false};
 constexpr UnaryExecutionTuning kTanhHalfTuning{128 * 1024, 64 * 1024, 32, false};
 
 TanhRange GetTanhRange() {
@@ -124,6 +125,15 @@ void TanhFloat32(const float *input, float *output, std::size_t count) {
         }
         function(input + begin, output + begin, static_cast<std::size_t>(end - begin));
       });
+}
+
+void TanhFloat64(const double *input, double *output, std::size_t count) {
+  ExecuteUnaryRanges<double>(count, kTanhFloat64Tuning,
+                             [input, output](std::int64_t begin, std::int64_t end) {
+                               for (auto i = begin; i < end; ++i) {
+                                 output[i] = std::tanh(input[i]);
+                               }
+                             });
 }
 
 void TanhFloat16(const std::uint16_t *input, std::uint16_t *output, std::size_t count) {
