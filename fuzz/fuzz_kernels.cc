@@ -422,10 +422,7 @@ Case ReduceSum(Reader &reader) {
   const bool with_axes = reader.Byte() % 4 != 0;
   c.node = MakeNode("ReduceSum", with_axes ? 2 : 1);
   c.opset = 13;
-  const DataType type =
-      PickType(reader, "ReduceSum",
-               std::array<DataType, 6>{DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16,
-                                       DataType::BFLOAT16, DataType::INT32, DataType::INT64});
+  const DataType type = PickType(reader, "ReduceSum", std::array<DataType, 1>{DataType::INT64});
   const Dims dims = AnyDims(reader, 5);
   AddInt(c.node, "keepdims", reader.Bool() ? 1 : 0);
   if (reader.Bool()) {
@@ -433,9 +430,6 @@ Case ReduceSum(Reader &reader) {
   }
   const auto axes = RandomAxes(reader, static_cast<int64_t>(dims.size()), c, true);
   c.tolerance = {1.0e-6, 1.0e-5 * static_cast<double>(Product(dims) + 1)};
-  if (type == DataType::FLOAT16 || type == DataType::BFLOAT16) {
-    c.tolerance.atol = 1.0e-1 * static_cast<double>(Product(dims) + 1);
-  }
   AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-8.0, 8.0, true, false}, 1000));
   if (with_axes) {
     AddInput(c, MakeInt64("", {static_cast<int64_t>(axes.size())}, axes));

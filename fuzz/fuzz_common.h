@@ -557,6 +557,12 @@ inline void CompareOutputs(const Case &c, const Outcome &actual, const Outcome &
 inline void CheckCase(const Case &c) {
   const Outcome expected = Execute(c, false);
   const Outcome actual = Execute(c, true);
+  if (actual.ok) {
+    const std::string kernel = "onnx_light_cpu::" + c.node.op_type();
+    if (std::find(actual.usage.begin(), actual.usage.end(), kernel) == actual.usage.end()) {
+      Fail(c, "optimized run did not dispatch to " + kernel);
+    }
+  }
   if (!expected.ok) {
     // Expected validation error. The optimized kernel may accept a superset,
     // but must not crash, which the sanitizers check.

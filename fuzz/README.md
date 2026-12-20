@@ -37,7 +37,8 @@ report or write outside an output buffer aborts.
 `InstanceNormalization`, `GroupNormalization`, `LpNormalization`,
 `MeanVarianceNormalization`, `Softmax`, `MatMul`, `Gemm`, `ReduceSum`,
 `Gather`, `Concat`, `Split`, `Slice`, `Tile`, `Cast`, `NonZero` and
-`ScatterND`.
+`ScatterND`. `ReduceSum` inputs are INT64 because its other types delegate to
+the built-in kernel.
 
 `fuzz_compute_isa` covers float32 `Exp`, `Log`, `Tanh`, `Sigmoid` and `Abs`,
 int8 and int16 `Abs`, and `CastConvert` between all fixed-width numeric types.

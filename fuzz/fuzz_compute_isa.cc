@@ -89,10 +89,11 @@ void CompareVariant(const Case &c, const char *variant, const std::vector<T> &ac
   if (static_cast<int64_t>(actual.size()) != expected.element_count()) {
     Fail(c, std::string(variant) + ": element count differs");
   }
-  Tensor wrapped("actual", static_cast<int32_t>(type), expected.shape,
-                 std::vector<uint8_t>(reinterpret_cast<const uint8_t *>(actual.data()),
-                                      reinterpret_cast<const uint8_t *>(actual.data()) +
-                                          actual.size() * sizeof(T)));
+  std::vector<uint8_t> bytes(actual.size() * sizeof(T));
+  if (!bytes.empty()) {
+    std::memcpy(bytes.data(), actual.data(), bytes.size());
+  }
+  Tensor wrapped("actual", static_cast<int32_t>(type), expected.shape, std::move(bytes));
   Outcome a, e;
   a.outputs.push_back(std::move(wrapped));
   e.outputs.push_back(expected);
