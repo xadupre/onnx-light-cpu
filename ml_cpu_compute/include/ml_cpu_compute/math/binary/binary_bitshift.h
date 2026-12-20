@@ -23,9 +23,15 @@ template <typename T, bool Left> T BitShiftValue(T value, T amount) {
       return !Left && value < 0 ? T(-1) : T(0);
     }
   }
-  // C++20 defines arithmetic right shift and modulo left shift/narrowing.
+  // C++20 defines arithmetic right shift. Left shift uses unsigned arithmetic
+  // so signed values, including negative values, have modulo-width semantics.
   if constexpr (Left) {
-    return static_cast<T>(value << amount);
+    if constexpr (std::is_signed_v<T>) {
+      using U = std::make_unsigned_t<T>;
+      return static_cast<T>(static_cast<U>(value) << static_cast<U>(amount));
+    } else {
+      return static_cast<T>(value << amount);
+    }
   } else {
     return static_cast<T>(value >> amount);
   }
