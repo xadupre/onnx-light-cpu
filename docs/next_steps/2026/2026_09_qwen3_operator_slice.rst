@@ -2,9 +2,9 @@ Qwen3 Non-MatMulNBits Operator Slice
 ====================================
 
 :Date: 2026-09
-:Updated: 2026-09-05
+:Updated: 2026-12-20
 
-**planned** (prerequisite compute kernels are partially implemented)
+**in progress** (individual CPU kernels delivered; block validation open)
 
 Objective
 ---------
@@ -100,9 +100,9 @@ the operators and shared primitives already registered:
 Explicit exclusions
 -------------------
 
-``com.microsoft::MatMulNBits`` is not part of this roadmap. Its packed-weight
-validation, preparation, decode GEMV, small-M and prefill GEMM work remains
-Qwen PR02--PR03 in the parent Qwen3 roadmap.
+``com.microsoft::MatMulNBits`` is not part of this roadmap. Its prepared
+decode and prefill paths and their remaining acceptance work are tracked in
+the :doc:`missing-kernel plan <2026_09_qwen3_missing_kernels>`.
 
 ``com.microsoft::GroupQueryAttention`` is also not new work here: `#494
 <https://github.com/xadupre/onnx-light-cpu/pull/494>`_ and `#507
@@ -133,12 +133,12 @@ alone suggests:
 * ``Mul`` and ``Sub`` already use the registered binary engine and need
   Qwen-shaped model coverage rather than new kernels.
 
-The operator slice itself is not complete. The deterministic block fixture,
-prepared metadata/view ownership, the audited ``Cast``/``Gather``/
-``ReduceSum``/``Split`` execution contracts, and both normalization
-compatibility adapters remain pending. References to ``Gather``, ``Cast``,
-``Expand``, ``Reshape``, ``Transpose`` or ``Where`` in graph construction and
-gradient code do not establish native execution coverage for this roadmap.
+``Cast``, ``Gather``, INT64 ``ReduceSum``, materialized ``Split``, and both
+normalization adapters now have registered CPU implementations. That does
+not establish whole-block coverage or zero-copy layout. The next step is
+the deterministic FP32-projection block: verify metadata/view ownership,
+assert the execution path of every node, and compare the block with ONNX
+Runtime. The audited INT4 graph is a separate parent-roadmap gate.
 
 Ownership and architecture
 --------------------------
@@ -242,10 +242,9 @@ intermediate and output with ONNX Runtime. Record per-node timings for the ten
 surfaces in this roadmap so projection latency is not attributed to the
 non-projection slice.
 
-Executing the audited native graph is a parent-roadmap integration follow-up
-after ``MatMulNBits`` becomes available. It must require no contract change in
-the operators delivered here, but it is not a completion criterion for this
-independent plan.
+Executing the audited native INT4 graph is a parent-roadmap integration
+follow-up. It must require no contract change in the operators delivered
+here, but it is not a completion criterion for this independent plan.
 
 Profile node latency, allocations, copied bytes and peak memory. Optimize only
 measured bottlenecks. Metadata operators must disappear from timed compute;
