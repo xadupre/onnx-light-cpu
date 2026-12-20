@@ -25,6 +25,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from onnx_light.ext_test_case import ExtTestCase
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +61,33 @@ def _argument_default_expression(path, option):
 
 
 class TestDocumentationExamples(ExtTestCase):
+    def test_abs_simd_without_cpu_kernels(self):
+        example = _EXAMPLES_DIR / "kernels" / "plot_abs_simd.py"
+        # Exercise the source-only import path even when the extension is built.
+        code = (
+            "import runpy, sys\n"
+            "sys.modules['onnx_light_cpu.onnx_py._cpukernels'] = None\n"
+            "runpy.run_path(sys.argv[1])\n"
+        )
+        with TemporaryDirectory() as workdir:
+            proc = subprocess.run(
+                [sys.executable, "-c", code, str(example)],
+                cwd=workdir,
+                env={
+                    **os.environ,
+                    "MPLBACKEND": "Agg",
+                    "PYTHONPATH": os.pathsep.join(
+                        filter(None, [str(_ROOT), os.environ.get("PYTHONPATH")])
+                    ),
+                },
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            assert proc.returncode == 0, proc.stderr
+            assert "CPU kernels unavailable, SIMD level not detected" in proc.stdout
+            assert (Path(workdir) / "plot_abs_simd.png").is_file()
+
     def test_backend_case_benchmark_defaults_bound_aggregate_runtime(self):
         assert (
             _argument_default_expression(_BACKEND_CASES_EXAMPLE, "--repeat")
