@@ -133,6 +133,20 @@ TEST(OnnxLightRmsNormalizationKernel, RejectsUnsupportedShapeAndStashType) {
   EXPECT_THROW(kernel(x, scale, -1, 1.0e-5f, 0), std::invalid_argument);
 }
 
+TEST(OnnxLightRmsNormalizationKernel, EmptyNormalizedDimensionsYieldEmptyOutput) {
+  const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
+  for (const rt_ns::Shape &shape : {rt_ns::Shape{0}, rt_ns::Shape{3, 0}, rt_ns::Shape{0, 4}}) {
+    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
+        "x", shape, std::vector<float>(static_cast<std::size_t>(shape.product()), 1.0f));
+    const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat(
+        "scale", {shape[shape.size() - 1]},
+        std::vector<float>(static_cast<std::size_t>(shape[shape.size() - 1]), 1.0f));
+    const rt_ns::Tensor y = kernel(x, scale, -1, 1.0e-5f, 1);
+    EXPECT_EQ(y.shape, shape);
+    EXPECT_EQ(y.element_count(), 0);
+  }
+}
+
 TEST(OnnxLightRmsNormalizationKernel, Float16FusedPathHandlesVectorTails) {
   constexpr std::size_t kRows = 3;
   constexpr std::size_t kWidth = 13;

@@ -1162,7 +1162,9 @@ LayerNormalizationResult LayerNormalizationKernel::operator()(
                       : std::nullopt;
   const std::size_t outer = norm::Product(x.shape, 0, normalized_axis, kLayerOp);
   const std::size_t inner = norm::Product(x.shape, normalized_axis, x.shape.size(), kLayerOp);
-  if (inner == 0) {
+  // An empty normalized region yields an empty Y, but its statistics would be
+  // undefined for every non-empty outer position.
+  if (inner == 0 && outer != 0 && (output_mean || output_inv_std_dev)) {
     throw std::invalid_argument(std::string(kLayerOp) +
                                 ": the normalized region must contain elements.");
   }
@@ -1179,6 +1181,9 @@ LayerNormalizationResult LayerNormalizationKernel::operator()(
         norm::AllocateOutput(static_cast<std::int32_t>(DataType::FLOAT), reduced_shape, 2, rt));
   }
 
+  if (inner == 0 || outer == 0) {
+    return result;
+  }
   float *mean_output =
       result.mean ? reinterpret_cast<float *>(result.mean->mutable_bytes()) : nullptr;
   float *inv_output =

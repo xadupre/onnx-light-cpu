@@ -37,6 +37,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(ONNX_LIGHT_CPU_BUILD_TESTS "Build C++ unit tests." OFF)
 option(ONNX_LIGHT_CPU_BUILD_BENCHMARKS
        "Build the isolated C++ throughput benchmarks (not run by ctest)." OFF)
+option(ONNX_LIGHT_CPU_BUILD_FUZZERS
+       "Build the libFuzzer kernel harnesses under fuzz/ (requires Clang and onnx-light)." OFF)
 option(ONNX_LIGHT_CPU_BUILD_PYTHON "Build Python extension." ON)
 option(ONNX_LIGHT_CPU_PYTHON_STABLE_ABI
        "Build Python extensions with CPython's stable ABI." ON)
@@ -919,6 +921,53 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
     set_tests_properties(MatMulNBitsThroughput.DefaultBitsGeneric PROPERTIES
         TIMEOUT 30 PASS_REGULAR_EXPRESSION "1,32,9,4,float32,1,.*generic")
   endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# libFuzzer harnesses (fuzz/fuzz_*.cc)
+# ---------------------------------------------------------------------------
+# Each harness compares registered kernels or per-ISA compute routines with the
+# onnx-light built-in kernels. make_fuzz_seeds is a plain executable writing
+# the seed corpora. Instrument the libraries too by passing the sanitizer flags
+# in CMAKE_CXX_FLAGS; ONNX_LIGHT_CPU_FUZZER_SANITIZERS only applies to harnesses.
+if(ONNX_LIGHT_CPU_BUILD_FUZZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR
+        "ONNX_LIGHT_CPU_BUILD_FUZZERS=ON requires Clang (got '${CMAKE_CXX_COMPILER_ID}').")
+  endif()
+  if(NOT ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
+    message(FATAL_ERROR "ONNX_LIGHT_CPU_BUILD_FUZZERS=ON requires ONNX_LIGHT_CPU_WITH_ONNX_LIGHT=ON.")
+  endif()
+  set(ONNX_LIGHT_CPU_FUZZER_SANITIZERS "address,undefined" CACHE STRING
+      "Comma-separated sanitizers added to 'fuzzer' for the fuzz harnesses.")
+  file(GLOB _fuzz_sources CONFIGURE_DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_*.cc")
+  foreach(_fuzz_source IN LISTS _fuzz_sources)
+    get_filename_component(_fuzz_target "${_fuzz_source}" NAME_WE)
+    add_executable(${_fuzz_target} "${_fuzz_source}")
+    target_include_directories(${_fuzz_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fuzz")
+    target_link_libraries(${_fuzz_target} PRIVATE
+        lib_onnx_light_cpu_kernels onnx_light::lib_onnx_kernels)
+    target_compile_options(${_fuzz_target} PRIVATE
+        "-fsanitize=fuzzer-no-link,${ONNX_LIGHT_CPU_FUZZER_SANITIZERS}")
+    target_link_options(${_fuzz_target} PRIVATE
+        "-fsanitize=fuzzer,${ONNX_LIGHT_CPU_FUZZER_SANITIZERS}")
+    # The per-ISA harness declares the entry points compiled into the library.
+    foreach(_isa IN ITEMS SSSE3 AVX2_FMA AVX512)
+      set(_flag ML_CPU_COMPUTE_HAVE_${_isa}_FLAG)
+      if(_isa STREQUAL "AVX512")
+        set(_flag ML_CPU_COMPUTE_HAVE_AVX512F_FLAG)
+      endif()
+      if(${_flag})
+        target_compile_definitions(${_fuzz_target} PRIVATE ML_CPU_COMPUTE_HAVE_${_isa}=1)
+      endif()
+    endforeach()
+    if(ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR)
+      set_target_properties(${_fuzz_target} PROPERTIES
+          BUILD_RPATH "${ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR}")
+    endif()
+  endforeach()
+  add_executable(make_fuzz_seeds "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/make_fuzz_seeds.cc")
 endif()
 
 # ---------------------------------------------------------------------------

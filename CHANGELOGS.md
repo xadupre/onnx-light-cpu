@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format is b
 
 - `benchmark_model.py` and `benchmark_model_generate.py` generate their model from a Hugging Face model ID with the block builder of `../yet-another-onnx-builder`, with pretrained or random weights, a selected dtype and number of layers, and reuse a model already generated ([#1229](https://github.com/xadupre/onnx-light-cpu/pull/1229)).
 - Added an `ai.onnx::Tile` kernel that copies contiguous blocks, doubles repeated ones and uses the runtime executor, replacing the per-element built-in kernel; the grouped-query KV-cache expansion of a Qwen2 decode step drops from 6.1 ms to 18 µs ([#1230](https://github.com/xadupre/onnx-light-cpu/pull/1230)).
+- Added structured libFuzzer harnesses comparing the registered kernels and every per-ISA compute routine available on the host with the onnx-light built-in kernels under ASan and UBSan, with a CI smoke run ([#1236](https://github.com/xadupre/onnx-light-cpu/pull/1236)).
+
+### Fixes
+
+- `LayerNormalization` and `RMSNormalization` return an empty output for an empty normalized region instead of raising, as onnx-light does ([#1236](https://github.com/xadupre/onnx-light-cpu/pull/1236)).
 
 ### Documentation
 

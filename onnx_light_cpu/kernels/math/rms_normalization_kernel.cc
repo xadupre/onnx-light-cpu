@@ -174,12 +174,11 @@ Tensor RmsNormalizationKernel::operator()(const Tensor &x, const Tensor &scale, 
                  x.shape.begin() + static_cast<std::ptrdiff_t>(normalized_axis));
   const std::size_t outer = normalization::Product(x.shape, 0, normalized_axis, kName);
   const std::size_t inner = normalization::Product(x.shape, normalized_axis, x.shape.size(), kName);
-  if (inner == 0) {
-    throw std::invalid_argument(
-        "onnx_light_cpu::RMSNormalization: normalized dimensions must contain elements.");
-  }
   Tensor output = normalization::AllocateOutput(scale.data_type, x.shape, 0, rt);
-  Normalize(x, scale, output, scale_index, outer, inner, epsilon, scale_by_inner);
+  // Empty normalized dimensions leave nothing to normalize; Y is empty too.
+  if (inner != 0 && outer != 0) {
+    Normalize(x, scale, output, scale_index, outer, inner, epsilon, scale_by_inner);
+  }
   return output;
 }
 
