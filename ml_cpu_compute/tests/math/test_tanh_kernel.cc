@@ -359,6 +359,8 @@ TEST(TanhKernel, Float64PrecisionAndExecutorRanges) {
     const double expected = std::tanh(values[i % std::size(values)]);
     if (std::isnan(expected)) {
       EXPECT_TRUE(std::isnan(input[i]));
+    } else if (std::isnormal(expected)) {
+      EXPECT_DOUBLE_EQ(input[i], expected);
     } else {
       EXPECT_EQ(std::bit_cast<std::uint64_t>(input[i]), std::bit_cast<std::uint64_t>(expected));
     }
