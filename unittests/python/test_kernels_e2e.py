@@ -196,6 +196,21 @@ def _warm_builtin_session(model, feeds):
     return session
 
 
+def _collect_integer_matmul_builtin_sessions():
+    cases = collect_test_cases_by_name(
+        "^test_cc_supported_dtype_MatMul_(?:U?INT(?:32|64))$", mode=TestMode.TEST
+    )
+    sessions = {}
+    for case in cases:
+        inputs = [_to_numpy(tensor) for tensor in case.data_sets[0].inputs]
+        feeds = dict(zip((vi.name for vi in case.model.graph.input), inputs, strict=True))
+        sessions[case.name] = (case, _warm_builtin_session(case.model, feeds))
+    return sessions
+
+
+_INTEGER_MATMUL_BUILTIN_SESSIONS = _collect_integer_matmul_builtin_sessions()
+
+
 def _make_float_oracle_model(model):
     """Clones a single-node model with FLOAT inputs and outputs."""
     float_model = type(model)()
@@ -421,7 +436,7 @@ def _cpu_backend(model, *inputs):
 
 TestCpuBackend = make_test_class(
     _cpu_backend,
-    include_regex=["^test_cpu_"],
+    include_regex=["^test_cpu_", "^test_cc_supported_dtype_MatMul_(?:U?INT(?:32|64))$"],
     exclude_regex=["^test_cpu_treeensemble(?:classifier|regressor)_"],
 )
 
@@ -632,6 +647,43 @@ class TestBackendCases(ExtTestCase):
 
     def setUp(self):
         register_kernels()
+
+    def test_integer_matmul_exact_parity(self):
+        names = {
+            f"test_cc_supported_dtype_MatMul_{dtype}"
+            for dtype in (
+                "INT32",
+                "INT64",
+                "UINT32",
+                "UINT64",
+            )
+        }
+        self.assertEqual(set(_INTEGER_MATMUL_BUILTIN_SESSIONS), names)
+        for name, (case, builtin_session) in _INTEGER_MATMUL_BUILTIN_SESSIONS.items():
+            with self.subTest(case=name):
+                for data_set in case.data_sets:
+                    inputs = [_to_numpy(tensor) for tensor in data_set.inputs]
+                    expected = [_to_numpy(tensor) for tensor in data_set.outputs]
+                    feeds = dict(zip(builtin_session.input_names, inputs, strict=True))
+                    builtin = builtin_session.run(None, feeds)
+                    actual = _cpu_backend(case.model, *inputs)
+                    for got, reference, stored in zip(actual, builtin, expected, strict=True):
+                        np.testing.assert_array_equal(got, reference)
+                        np.testing.assert_array_equal(got, stored)
+
+                if name.endswith("INT64"):
+                    dtype = np.uint64 if name.endswith("UINT64") else np.int64
+                    base = 2**63 if dtype == np.uint64 else 2**53
+                    inputs = [
+                        np.array([[base + 1, base + 3, 0], [base + 5, base + 7, 0]], dtype=dtype),
+                        np.array([[1, 0], [0, 1], [0, 0]], dtype=dtype),
+                    ]
+                    feeds = dict(zip(builtin_session.input_names, inputs, strict=True))
+                    builtin = builtin_session.run(None, feeds)
+                    actual = _cpu_backend(case.model, *inputs)
+                    for got, reference in zip(actual, builtin, strict=True):
+                        self.assertTrue(np.all(reference > 2**53))
+                        np.testing.assert_array_equal(got, reference)
 
     def test_bias_gelu_benchmark_matches_onnx_runtime(self):
         from tools_ol_cpu.benchmark_bias_gelu_parity import parse_args, run

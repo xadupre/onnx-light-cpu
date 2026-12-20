@@ -254,6 +254,12 @@ register tiles, then reduce ``MC``/``NC`` when necessary to expose enough work
 for the available threads. The selected values and ``useful_threads`` estimate
 drive execution rather than being descriptive metadata.
 
+For ONNX MatMul on ``INT32``, ``INT64``, ``UINT32``, and ``UINT64``,
+``IntegerMatMulExecutionPlan`` reuses the same shape and broadcasting rules. It
+schedules independent output rows and computes directly at the input bit
+width (modulo 2\ :sup:`32` or 2\ :sup:`64`), without floating-point conversion
+or prepared weights.
+
 A shape is *skinny* when one output dimension is smaller than the SIMD tile,
 so the ordinary 2D micro-kernel would leave most of its vector lanes idle:
 **skinny-M** means few rows (``m <= register_rows``, e.g. an ``M == 1`` matvec)
