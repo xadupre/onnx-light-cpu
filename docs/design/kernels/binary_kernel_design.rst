@@ -45,6 +45,11 @@ The manifest covers arithmetic (``Add``, ``Sub``, ``Mul``, ``Div``, ``Mod``,
 ``Pow``), comparisons, logical operators, bitwise operators, ``BitShift``, and
 ``PRelu``. It is the source of truth for registered type signatures.
 
+``BitShift`` supports unsigned integers from opset 11 and signed integers from
+opset 28. Signed left shifts truncate to the input width, and signed right
+shifts extend the sign bit. A negative or too-large signed shift count produces
+zero, except that a right shift of a negative value produces -1.
+
 ``Mod`` tracks schema version 28 while retaining minimum opset 10 compatibility.
 Starting at opset 28, floating-point ``fmod=0`` uses floor-remainder semantics:
 nonzero results and exact zeros take the divisor's sign. The implementation

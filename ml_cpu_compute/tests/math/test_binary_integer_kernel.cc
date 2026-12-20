@@ -262,6 +262,53 @@ TEST(BinaryIntegerKernel, WrapsSignedOverflowByBitPattern) {
   check.template operator()<std::int64_t>();
 }
 
+TEST(BinaryIntegerKernel, SignedBitShiftRequiresOpset28) {
+  const BinaryOperationDescriptor legacy("BitShift", 11, {});
+  const BinaryOperationDescriptor before_signed("BitShift", 27, {});
+  for (const auto type : {BinaryDataType::INT8, BinaryDataType::INT16, BinaryDataType::INT32,
+                          BinaryDataType::INT64}) {
+    EXPECT_THROW(legacy.ResolveOutputType(type, type), std::invalid_argument);
+    EXPECT_THROW(before_signed.ResolveOutputType(type, type), std::invalid_argument);
+  }
+}
+
+TEST(BinaryIntegerKernel, ShiftsSignedValuesWithTruncationAndSignExtension) {
+  const auto check = []<typename T>() {
+    using Direction = BinaryOperationDescriptor::Attributes::BitShiftDirection;
+    constexpr auto type = DataTypeOf<T>();
+    constexpr T width = std::numeric_limits<T>::digits + 1;
+    const std::vector<T> left{T(-3), std::numeric_limits<T>::max(), T(-3), T(-3), T(3), T(-3),
+                              T(1)};
+    const std::vector<T> right{T(1), T(1), T(0), T(-1), width, width, T(width - 1)};
+    const std::vector<std::int64_t> shape{static_cast<std::int64_t>(left.size())};
+    for (const auto direction : {Direction::kLeft, Direction::kRight}) {
+      BinaryOperationDescriptor::Attributes attributes;
+      attributes.bitshift_direction = direction;
+      const BinaryOperationDescriptor descriptor("BitShift", 28, attributes);
+      ASSERT_EQ(descriptor.ResolveOutputType(type, type), type);
+      const BinaryBroadcastPlan plan(descriptor, type, type, type, shape, shape);
+      std::vector<T> output(left.size());
+      plan.Execute(left.data(), right.data(), output.data());
+      const std::vector<T> expected =
+          direction == Direction::kLeft
+              ? std::vector<T>{T(-6), T(-2), T(-3), T(0), T(0), T(0), std::numeric_limits<T>::min()}
+              : std::vector<T>{T(-2), std::numeric_limits<T>::max() / 2, T(-3), T(-1), T(0), T(-1),
+                               T(0)};
+      EXPECT_EQ(output, expected);
+
+      const BinaryBroadcastPlan broadcast(descriptor, type, type, type, shape, {});
+      broadcast.Execute(left.data(), &width, output.data());
+      EXPECT_EQ(output, direction == Direction::kLeft
+                            ? std::vector<T>(left.size(), T(0))
+                            : (std::vector<T>{T(-1), T(0), T(-1), T(-1), T(0), T(-1), T(0)}));
+    }
+  };
+  check.template operator()<std::int8_t>();
+  check.template operator()<std::int16_t>();
+  check.template operator()<std::int32_t>();
+  check.template operator()<std::int64_t>();
+}
+
 TEST(BinaryIntegerKernel, RejectsUndefinedInputsBeforeWritingOutput) {
   CheckValidationFailures<std::int8_t>();
   CheckValidationFailures<std::int16_t>();

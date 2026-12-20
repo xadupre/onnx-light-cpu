@@ -67,10 +67,14 @@ constexpr std::array<Signature, 8> kBitwiseSignatures = {{{DT::INT8, DT::INT8, D
                                                           {DT::UINT32, DT::UINT32, DT::UINT32},
                                                           {DT::UINT64, DT::UINT64, DT::UINT64}}};
 
-constexpr std::array<Signature, 4> kBitShiftSignatures = {{{DT::UINT8, DT::UINT8, DT::UINT8},
+constexpr std::array<Signature, 8> kBitShiftSignatures = {{{DT::UINT8, DT::UINT8, DT::UINT8},
                                                            {DT::UINT16, DT::UINT16, DT::UINT16},
                                                            {DT::UINT32, DT::UINT32, DT::UINT32},
-                                                           {DT::UINT64, DT::UINT64, DT::UINT64}}};
+                                                           {DT::UINT64, DT::UINT64, DT::UINT64},
+                                                           {DT::INT8, DT::INT8, DT::INT8, 28},
+                                                           {DT::INT16, DT::INT16, DT::INT16, 28},
+                                                           {DT::INT32, DT::INT32, DT::INT32, 28},
+                                                           {DT::INT64, DT::INT64, DT::INT64, 28}}};
 
 constexpr std::array<Signature, 8> kPReluSignatures = {{{DT::FLOAT, DT::FLOAT, DT::FLOAT},
                                                         {DT::DOUBLE, DT::DOUBLE, DT::DOUBLE},
