@@ -201,7 +201,7 @@ TEST(OnnxLightReduceSumKernel, EmptyAxisNoopAndZeroSizedReduction) {
 TEST(OnnxLightReduceSumKernel, DelegatesOtherTypesAndRejectsInvalidAxes) {
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromFloat("data", {2, 2}, {1.0f, 2.0f, 3.0f, 4.0f}));
+    runtime.Set("data", rt_ns::Tensor::FromUint32("data", {2, 2}, {1, 2, 3, 4}));
     runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
 
@@ -209,8 +209,9 @@ TEST(OnnxLightReduceSumKernel, DelegatesOtherTypesAndRejectsInvalidAxes) {
 
     const auto &output = runtime.Get("y");
     EXPECT_EQ(output.shape, (rt_ns::Shape{2, 1}));
-    EXPECT_EQ(std::vector<float>(output.AsFloat(), output.AsFloat() + 2),
-              (std::vector<float>{3.0f, 7.0f}));
+    EXPECT_EQ(output.data_type, rt_ns::DataType::UINT32);
+    EXPECT_EQ(std::vector<uint32_t>(output.AsUint32(), output.AsUint32() + 2),
+              (std::vector<uint32_t>{3, 7}));
     EXPECT_TRUE(runtime.GetKernelUsage().empty());
   }
   {

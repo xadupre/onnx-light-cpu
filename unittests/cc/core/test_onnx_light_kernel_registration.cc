@@ -441,7 +441,7 @@ TEST(KernelRegistration, CollectionReportsEveryActualRegistration) {
        "ReduceSum",
        sym_ns::Device::kCPU,
        "onnx_light_cpu::ReduceSum",
-       {rt_ns::DataType::INT64},
+       {rt_ns::DataType::FLOAT, rt_ns::DataType::DOUBLE, rt_ns::DataType::INT64},
        1,
        std::nullopt},
       {"ai.onnx",

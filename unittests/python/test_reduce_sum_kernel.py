@@ -49,7 +49,7 @@ class TestReduceSumKernel(ExtTestCase):
     def test_int64_reduce_sum_with_cpu_kernels(self):
         register_kernels()
         reduce_sum = next(r for r in registered_kernels() if r.op_type == "ReduceSum")
-        self.assertEqual(reduce_sum.types, ("INT64",))
+        self.assertEqual(reduce_sum.types, ("FLOAT", "DOUBLE", "INT64"))
         session = ReferenceEvaluator(_MODEL)
         set_kernel_usage_recording(session, True)
 

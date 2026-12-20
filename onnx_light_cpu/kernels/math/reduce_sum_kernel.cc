@@ -19,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -35,9 +36,9 @@ namespace {
   throw std::invalid_argument(std::string("onnx_light_cpu::ReduceSum: ") + message);
 }
 
-std::size_t Bytes(int64_t count) {
+template <typename T> std::size_t Bytes(int64_t count) {
   int64_t bytes;
-  if (ONNX_LIGHT_NAMESPACE::checked_mul_overflow(count, int64_t{sizeof(int64_t)}, &bytes)) {
+  if (ONNX_LIGHT_NAMESPACE::checked_mul_overflow(count, int64_t{sizeof(T)}, &bytes)) {
     Invalid("tensor byte size overflow.");
   }
   return ONNX_LIGHT_NAMESPACE::safe_cast_to_size(bytes, Invalid);
@@ -55,14 +56,11 @@ ReduceSumKernel::ReduceSumKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
   set_node(node);
 }
 
+template <typename T>
 Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool keepdims,
                                 bool noop_with_empty_axes, rt_ns::RuntimeContext &rt) const {
-  if (data.data_type != DataType::INT64) {
-    throw std::invalid_argument("onnx_light_cpu::ReduceSum: data must be INT64.");
-  }
-
   const int64_t input_count = ElementCount(data.shape);
-  const std::size_t input_bytes = Bytes(input_count);
+  const std::size_t input_bytes = Bytes<T>(input_count);
   if (data.size_bytes() != input_bytes || (input_bytes != 0 && data.bytes() == nullptr)) {
     Invalid("data buffer size does not match shape.");
   }
@@ -74,7 +72,7 @@ Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool kee
       Invalid("axes must be a scalar or 1-D INT64 tensor.");
     }
     axis_count = ElementCount(axes->shape);
-    const std::size_t axes_bytes = Bytes(axis_count);
+    const std::size_t axes_bytes = Bytes<int64_t>(axis_count);
     if (axes->size_bytes() != axes_bytes || (axes_bytes != 0 && axes->bytes() == nullptr)) {
       Invalid("axes buffer size does not match shape.");
     }
@@ -103,8 +101,8 @@ Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool kee
     }
   }
   const int64_t output_count = ElementCount(output_shape);
-  const std::size_t output_bytes = Bytes(output_count);
-  Tensor output = rt.MakeOutputTensor(0, DataType::INT64, output_shape, output_bytes);
+  const std::size_t output_bytes = Bytes<T>(output_count);
+  Tensor output = rt.MakeOutputTensor(0, data.data_type, output_shape, output_bytes);
 
   if ((axes == nullptr || axis_count == 0) && noop_with_empty_axes) {
     if (input_bytes != 0) {
@@ -135,7 +133,7 @@ Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool kee
     }
   }
 
-  const int64_t *input = data.AsInt64();
+  const T *input = data.As<T>();
   uint8_t *output_bytes_ptr = output.mutable_bytes();
   ml_cpu_compute::ExecuteRanges(
       output_count, static_cast<double>(reduction_count), [&](int64_t begin, int64_t end) {
@@ -151,7 +149,9 @@ Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool kee
             }
           }
 
-          uint64_t sum = 0;
+          // Use unsigned accumulation for INT64 to preserve modulo-2^64 sums.
+          using Accumulator = std::conditional_t<std::is_same_v<T, int64_t>, uint64_t, T>;
+          Accumulator sum = 0;
           for (int64_t reduction_index = 0; reduction_index < reduction_count; ++reduction_index) {
             int64_t remaining_reduction = reduction_index;
             int64_t input_index = input_base;
@@ -163,11 +163,9 @@ Tensor ReduceSumKernel::Compute(const Tensor &data, const Tensor *axes, bool kee
                 input_index += coordinate * input_strides[dim];
               }
             }
-            sum += static_cast<uint64_t>(input[input_index]);
+            sum += static_cast<Accumulator>(input[input_index]);
           }
 
-          // Unsigned accumulation gives modulo-2^64 sums without invoking
-          // signed-overflow undefined behavior.
           std::memcpy(output_bytes_ptr + static_cast<std::size_t>(output_index) * sizeof(sum), &sum,
                       sizeof(sum));
         }
@@ -185,7 +183,8 @@ void ReduceSumKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::RequireOutputCount(node, 1);
 
   const Tensor &data = rt_ns::GetInput(node, 0, rt);
-  if (data.data_type != DataType::INT64) {
+  if (data.data_type != DataType::FLOAT && data.data_type != DataType::DOUBLE &&
+      data.data_type != DataType::INT64) {
     BuiltinReduceSum reference(ctx_);
     reference.set_node(node);
     reference.Run(rt);
@@ -197,15 +196,19 @@ void ReduceSumKernel::Run(rt_ns::RuntimeContext &rt) {
   const bool noop_with_empty_axes =
       rt_ns::GetAttributeIntOrDefault(node, "noop_with_empty_axes", 0) != 0;
   const std::vector<int64_t> axes_attribute = rt_ns::GetAttributeIntsOrDefault(node, "axes", {});
-  const Tensor *axes_input = rt_ns::GetOptionalInput(node, 1, rt);
-  if (axes_input != nullptr) {
-    rt_ns::SetOutput(node, 0, Compute(data, axes_input, keepdims, noop_with_empty_axes, rt), rt);
-  } else if (!axes_attribute.empty()) {
-    const Tensor axes =
+  const Tensor *axes = rt_ns::GetOptionalInput(node, 1, rt);
+  Tensor legacy_axes;
+  if (axes == nullptr && !axes_attribute.empty()) {
+    legacy_axes =
         Tensor::FromInt64("", {static_cast<int64_t>(axes_attribute.size())}, axes_attribute);
-    rt_ns::SetOutput(node, 0, Compute(data, &axes, keepdims, noop_with_empty_axes, rt), rt);
+    axes = &legacy_axes;
+  }
+  if (data.data_type == DataType::FLOAT) {
+    rt_ns::SetOutput(node, 0, Compute<float>(data, axes, keepdims, noop_with_empty_axes, rt), rt);
+  } else if (data.data_type == DataType::DOUBLE) {
+    rt_ns::SetOutput(node, 0, Compute<double>(data, axes, keepdims, noop_with_empty_axes, rt), rt);
   } else {
-    rt_ns::SetOutput(node, 0, Compute(data, nullptr, keepdims, noop_with_empty_axes, rt), rt);
+    rt_ns::SetOutput(node, 0, Compute<int64_t>(data, axes, keepdims, noop_with_empty_axes, rt), rt);
   }
 }
 
@@ -219,7 +222,7 @@ void RegisterReduceSumKernel() {
   info.domain = "";
   info.op_type = "ReduceSum";
   info.kernel_name = ReduceSumKernel::kName;
-  info.types = {DataType::INT64};
+  info.types = {DataType::FLOAT, DataType::DOUBLE, DataType::INT64};
   info.since_version = 1;
   RegisterKernel(std::move(info), std::move(factory));
 }
