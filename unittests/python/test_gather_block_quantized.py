@@ -115,6 +115,13 @@ class TestGatherBlockQuantized(ExtTestCase):
         self.assertEqual(len(cases), 3)
         for case in cases:
             self.assertEqual(_case_dtype(case.name), "uint8")
+            bits = next(
+                attr.i for attr in case.model.graph.node[0].attribute if attr.name == "bits"
+            )
+            data, indices, scales = case.data_sets[0].inputs
+            self.assertEqual(tuple(data.shape), (32768, 1024 * bits // 8))
+            self.assertEqual(tuple(indices.shape), (256,))
+            self.assertEqual(tuple(scales.shape), (32768, 8))
 
     def test_ort_parity(self):
         for bits in (2, 4, 8):
