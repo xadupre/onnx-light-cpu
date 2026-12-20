@@ -188,9 +188,10 @@ Reproduce the diagnostic from the repository root:
       -DCMAKE_BUILD_TYPE=Release -DONNX_LIGHT_CPU_MAX_SIMD_LEVEL=AVX2 \
       -DONNX_LIGHT_CPU_BUILD_TESTS=ON -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
       -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=OFF -DONNX_LIGHT_CPU_BUILD_BENCHMARKS=ON
-    cmake --build build --target test_abs_kernel abs_throughput \
+    cmake --build build --target ml_cpu_compute_tests abs_throughput \
       --parallel "$(nproc)"
-    build/test_abs_kernel
+    build/ml_cpu_compute/tests/ml_cpu_compute_tests \
+      --gtest_filter='SimdDetection.*:AbsSsse3.*:AbsFloat*.*:AbsInt*.*:AbsParallel.*'
     taskset -c 0 build/abs_throughput 4194304 1001 default
     taskset -c 0 build/abs_throughput 4194304 1001 cached
     taskset -c 0 build/abs_throughput 4194304 1001 streaming

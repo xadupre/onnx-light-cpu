@@ -243,7 +243,7 @@ Reproduce the focused registered-kernel campaign with:
      --repeat 100 --warmup 20 --max-repeat-time 0.25 \
      --output attention-parity.json
 
-For native attribution, configure the existing ``test_attention_plan`` target
+For native attribution, configure the ``ml_cpu_compute_tests`` target
 with ``-DCMAKE_CXX_FLAGS=-pg -DCMAKE_EXE_LINKER_FLAGS=-pg`` and an AVX2 ceiling,
 then profile tiled and streaming test filters separately using ``gprof``.
 Hardware ``perf`` counters were unavailable on this host.
@@ -588,7 +588,7 @@ The historical measurements above used an explicit AVX2 ceiling instead.
    cmake -S . -B build/temp -UONNX_LIGHT_CPU_MAX_SIMD_LEVEL \
      -DML_CPU_COMPUTE_MAX_SIMD_LEVEL=AUTO
    cmake --build build/temp --parallel 48 \
-     --target test_attention_plan test_exp_log_kernel _cpuregister _cpukernels
+     --target ml_cpu_compute_tests _cpuregister _cpukernels
    cmake --install build/temp --prefix "$PWD"
    python tools_ol_cpu/benchmark_attention_parity.py \
      --threads 1 --cpus 2 --warmup 40 --repeat 400 --max-repeat-time 4 \

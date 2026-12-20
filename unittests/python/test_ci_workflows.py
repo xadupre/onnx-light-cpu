@@ -114,7 +114,7 @@ def test_arm_sve_emulation_allows_time_for_all_vector_lengths():
         assert f"qemu-aarch64 -cpu max,sve=on,sve-max-vq={vector_length}" in sve_job
 
 
-def test_arm_sve_emulation_bounds_and_reports_each_binary():
+def test_arm_sve_emulation_bounds_and_reports_each_test_group():
     sve_job = _CORE_WORKFLOW.split("  arm_gemm_sve:\n", 1)[1].split("  onnx_light_release:\n", 1)[
         0
     ]
@@ -122,10 +122,10 @@ def test_arm_sve_emulation_bounds_and_reports_each_binary():
         shlex.split(line.strip()) for line in sve_job.splitlines() if "qemu-aarch64 -cpu" in line
     ]
     expected = {
-        (vector_length, binary)
+        (vector_length, test_filter)
         for vector_length in (4, 1, 3)
-        for binary in ("test_gemm_kernel", "test_gemm_plan")
-    } | {(4, "test_integer_gemm_vnni")}
+        for test_filter in ("$GEMM_KERNEL_FILTER", "$GEMM_PLAN_FILTER")
+    } | {(4, "IntegerVnniKernel.*:IntegerPacked4Bit.*")}
     assert len(commands) == len(expected)
     for command in commands:
         assert command[:7] == [
@@ -138,9 +138,11 @@ def test_arm_sve_emulation_bounds_and_reports_each_binary():
             "-cpu",
         ]
         assert command[8:10] == ["-L", "/usr/aarch64-linux-gnu"]
-        assert command[11:] == ["--gtest_print_time=1"]
+        assert command[10:12] == ["build-sve/tests/ml_cpu_compute_tests", "--gtest_print_time=1"]
+        assert len(command) == 13
+        assert command[12].startswith("--gtest_filter=")
     assert {
-        (int(command[7].rsplit("=", 1)[1]), command[10].removeprefix("build-sve/tests/"))
+        (int(command[7].rsplit("=", 1)[1]), command[12].removeprefix("--gtest_filter="))
         for command in commands
     } == expected
 
@@ -181,7 +183,9 @@ def test_legacy_isa_exercises_the_standalone_compute_suite():
     )[0]
     assert "cmake -S ml_cpu_compute -B build-fallback" in fallback_job
     assert "-DML_CPU_COMPUTE_BUILD_TESTS=ON" in fallback_job
-    assert '"./build-fallback/tests/test_${test}"' in fallback_job
+    assert "--target ml_cpu_compute_tests\n" in fallback_job
+    assert './build-fallback/tests/ml_cpu_compute_tests --gtest_filter="$filter"' in fallback_job
+    assert "SimdLevel.*" in fallback_job
 
 
 def test_onnx_light_build_workflows_install_cmake_four_or_newer():

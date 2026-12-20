@@ -11,7 +11,7 @@ Use this skill whenever compiling this repository.
 2. Build the targets needed for the task with an explicit 48-job limit:
 
    ```bash
-   cmake --build build/temp --parallel 48 --target test_gemm_kernel test_gemm_plan
+   cmake --build build/temp --parallel 48 --target ml_cpu_compute_tests
    ```
 
    Replace the build path and targets with the existing build tree and relevant targets.

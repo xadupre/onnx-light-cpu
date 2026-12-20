@@ -85,26 +85,23 @@ jobs:
             -DCMAKE_CXX_FLAGS=-march=x86-64 \
             -DML_CPU_COMPUTE_MAX_SIMD_LEVEL=${{ matrix.simd }} \
             -DML_CPU_COMPUTE_BUILD_TESTS=ON
-          cmake --build build-fallback -j2 --target \
-            test_simd_level test_abs_kernel test_not_kernel \
-            test_exp_log_kernel test_binary_arithmetic_kernel \
-            test_binary_integer_kernel test_gemm_kernel test_compute_arithmetic_profile
+          cmake --build build-fallback -j2 --target ml_cpu_compute_tests
           ctest --test-dir build-fallback -R '^compute_avx_instructions$' \
             --output-on-failure --no-tests=error
 
       - name: Exercise SSE2 and AVX fallbacks without AVX2 exposure
         run: |
+          filter='SimdLevel.*:SimdDetection.*:AbsSsse3.*:AbsFloat*.*:AbsInt*.*:AbsParallel.*'
+          filter="$filter:NotBool.*:Exp*.*:Log*.*:SigmoidFloat32AVX*.*:PowFloat32AVX512.*:SoftmaxFloat32AVX2FMA.*"
+          filter="$filter:BinaryArithmeticKernel.*:BinaryIntegerKernel.*:BinaryLogicalKernel.*:BinaryComparisonKernel.*:BinaryEqualKernel.*:ComputeArithmeticProfile.*"
+          filter="$filter:GemmFloat*.*:GemmHalf.*:GemmFp16Native.*:GemmBf16*.*:IntegerMatMul2D.*:GemmPreparedB.*"
           for cpu in Opteron_G1 SandyBridge; do
             if [ "$cpu" = Opteron_G1 ]; then
               export ONNX_LIGHT_CPU_TEST_EXPECT_SIMD_LEVEL=SSE2
             else
               export ONNX_LIGHT_CPU_TEST_EXPECT_SIMD_LEVEL=AVX
             fi
-            for test in simd_level abs_kernel not_kernel exp_log_kernel \
-                        binary_arithmetic_kernel binary_integer_kernel \
-                        gemm_kernel compute_arithmetic_profile; do
-              qemu-x86_64 -cpu "$cpu" "./build-fallback/tests/test_${test}"
-            done
+            qemu-x86_64 -cpu "$cpu" ./build-fallback/tests/ml_cpu_compute_tests --gtest_filter="$filter"
           done
 
   standalone_inference:

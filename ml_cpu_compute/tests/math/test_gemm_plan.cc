@@ -31,6 +31,7 @@ using ml_cpu_compute::GroupedGemm;
 using ml_cpu_compute::GroupedGemmProblem;
 using ml_cpu_compute::MatMulPlan;
 using ml_cpu_compute::StridedBatchedGemm;
+using test_heap::PeakAllocationBytes;
 
 struct InlineExecutor {
   std::int64_t maximum_blocks = 0;

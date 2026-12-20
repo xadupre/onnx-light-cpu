@@ -419,10 +419,12 @@ jobs:
         run: cmake -S ml_cpu_compute -B build -DCMAKE_BUILD_TYPE=Release -DML_CPU_COMPUTE_BUILD_TESTS=ON -DML_CPU_COMPUTE_INSTALL=OFF
 
       - name: Build GEMM tests
-        run: cmake --build build --parallel --target test_gemm_kernel test_gemm_plan test_integer_gemm_vnni
+        run: cmake --build build --parallel --target ml_cpu_compute_tests
 
       - name: Run GEMM tests
-        run: ctest --test-dir build --output-on-failure -R "Gemm|MatMul|Integer" --timeout 240
+        run: >-
+          ctest --test-dir build --output-on-failure --timeout 240 --no-tests=error
+          -R '^(Gemm(Float|Half|Fp16Native|Bf16|PreparedB|Plan|Scratch\.)|Integer(MatMul2D|Packed4Bit|VnniKernel)|MatMulPlan|StridedBatchedGemm|GroupedGemm)'
 
   arm_gemm_sve:
     name: ARM64 GEMM (SVE emulation)
@@ -430,6 +432,9 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      GEMM_KERNEL_FILTER: 'GemmFloat*.*:GemmHalf.*:GemmFp16Native.*:GemmBf16*.*:IntegerMatMul2D.*:GemmPreparedB.*'
+      GEMM_PLAN_FILTER: 'GemmPlan.*:GemmScratch.*:GemmHalfPlan.*:MatMulPlan.*:StridedBatchedGemm.*:GroupedGemm.*:GemmPlan/PreparedWideProjectionTest.*'
     steps:
       - uses: actions/checkout@v7
 
@@ -448,25 +453,25 @@ jobs:
             -DML_CPU_COMPUTE_INSTALL=OFF
 
       - name: Build GEMM tests
-        run: cmake --build build-sve --parallel --target test_gemm_kernel test_gemm_plan test_integer_gemm_vnni
+        run: cmake --build build-sve --parallel --target ml_cpu_compute_tests
 
       - name: Run GEMM tests with 512-bit SVE
         # Keep case names/timings visible: brief output hid a 67-minute plan
-        # run. Bound each binary and report CPU time/RSS to diagnose stalls.
+        # run. Bound each filtered run and report CPU time/RSS to diagnose stalls.
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/test_integer_gemm_vnni --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_KERNEL_FILTER"
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_PLAN_FILTER"
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=4 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter=IntegerVnniKernel.*:IntegerPacked4Bit.*
 
       - name: Run 128-bit SVE fallback
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_KERNEL_FILTER"
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=1 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_PLAN_FILTER"
 
       - name: Run non-power-of-two 384-bit SVE
         run: |
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_kernel --gtest_print_time=1
-          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/test_gemm_plan --gtest_print_time=1
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_KERNEL_FILTER"
+          /usr/bin/time -v timeout --kill-after=30s 10m qemu-aarch64 -cpu max,sve=on,sve-max-vq=3 -L /usr/aarch64-linux-gnu build-sve/tests/ml_cpu_compute_tests --gtest_print_time=1 --gtest_filter="$GEMM_PLAN_FILTER"
 
   onnx_light_release:
     name: onnx-light release (ubuntu-24.04)

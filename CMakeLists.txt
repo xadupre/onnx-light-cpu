@@ -817,41 +817,12 @@ endif()
 if(ONNX_LIGHT_CPU_BUILD_TESTS)
   include(GoogleTest)
 
-  # Declare a GTest executable from a single source file, linking it against the
-  # requested kernel library. Used by the globbing loop below so new test files
-  # are picked up without editing this list.
-  function(onnx_light_cpu_add_test _src _link_lib)
-    get_filename_component(_name "${_src}" NAME_WE)
-    add_executable(${_name} "${_src}")
-    target_link_libraries(${_name} PRIVATE ${_link_lib} GTest::gtest_main)
-    target_include_directories(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(_name STREQUAL "test_onnx_light_sigmoid_softmax_kernel" AND
-       ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
-      target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_AVX2_FMA=1)
-      if(ML_CPU_COMPUTE_HAVE_F16C_FLAG)
-        target_compile_definitions(${_name} PRIVATE ML_CPU_COMPUTE_HAVE_F16C=1)
-      endif()
-    endif()
-    if("lib_onnx_light_cpu_kernels" IN_LIST _link_lib AND
-       ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR)
-      set_target_properties(${_name} PROPERTIES
-          BUILD_RPATH "${ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR}")
-    endif()
-    # Discover the test cases when ctest runs instead of at build time. The
-    # POST_BUILD discovery run executes the freshly linked binary, which is
-    # flaky on macOS (a just-written, ad-hoc signed executable is sometimes
-    # killed by the kernel), and a failed discovery run aborts the whole build.
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
-      gtest_discover_tests(${_name} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
-    else()
-      gtest_discover_tests(${_name})
-    endif()
-    ml_cpu_compute_apply_hardening(${_name})
-  endfunction()
-
   if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
     file(GLOB _test_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/unittests/cc/*/test_*.cc")
+    add_executable(onnx_light_cpu_tests)
+    target_include_directories(onnx_light_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    set(_test_libraries lib_onnx_light_cpu_kernels GTest::gtest_main)
     foreach(_test_src IN LISTS _test_sources)
       get_filename_component(_test_name "${_test_src}" NAME_WE)
       if(_test_name STREQUAL "test_onnx_light_backend_kernels")
@@ -861,22 +832,22 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
         # ``test_cpu_*`` cases through onnx-light's regular runtime API. Built
         # only when that library is available (it requires onnx-light's
         # lib_onnx_backend_test registry).
-        if(TARGET lib_onnx_light_cpu_backend_test)
-          onnx_light_cpu_add_test("${_test_src}"
-              "lib_onnx_light_cpu_kernels;lib_onnx_light_cpu_backend_test")
+        if(NOT TARGET lib_onnx_light_cpu_backend_test)
+          continue()
         endif()
+        list(APPEND _test_libraries lib_onnx_light_cpu_backend_test)
       elseif(_test_name STREQUAL "test_onnx_light_normalization_cast" OR
              _test_name STREQUAL "test_onnx_light_moe_pattern" OR
              _test_name STREQUAL "test_onnx_light_weight_bias_quantization")
-        if(TARGET onnx_light::lib_onnx_op AND TARGET onnx_light::lib_onnx_shape)
-          onnx_light_cpu_add_test("${_test_src}"
-              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op;onnx_light::lib_onnx_shape")
+        if(NOT TARGET onnx_light::lib_onnx_op OR NOT TARGET onnx_light::lib_onnx_shape)
+          continue()
         endif()
+        list(APPEND _test_libraries onnx_light::lib_onnx_op onnx_light::lib_onnx_shape)
       elseif(_test_name STREQUAL "test_onnx_light_binary_manifest")
-        if(TARGET onnx_light::lib_onnx_op)
-          onnx_light_cpu_add_test("${_test_src}"
-              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_op")
+        if(NOT TARGET onnx_light::lib_onnx_op)
+          continue()
         endif()
+        list(APPEND _test_libraries onnx_light::lib_onnx_op)
       elseif(_test_name STREQUAL "test_onnx_light_custom_operator_support" OR
              _test_name STREQUAL "test_onnx_light_normalization_kernel" OR
              _test_name STREQUAL "test_onnx_light_cast_kernel" OR
@@ -889,14 +860,34 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
              _test_name STREQUAL "test_onnx_light_tile_kernel" OR
              _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_kernel" OR
              _test_name STREQUAL "test_onnx_light_simplified_layer_normalization_support")
-        if(TARGET onnx_light::lib_onnx_kernels)
-          onnx_light_cpu_add_test("${_test_src}"
-              "lib_onnx_light_cpu_kernels;onnx_light::lib_onnx_kernels")
+        if(NOT TARGET onnx_light::lib_onnx_kernels)
+          continue()
         endif()
-      else()
-        onnx_light_cpu_add_test("${_test_src}" lib_onnx_light_cpu_kernels)
+        list(APPEND _test_libraries onnx_light::lib_onnx_kernels)
+      elseif(_test_name STREQUAL "test_onnx_light_sigmoid_softmax_kernel" AND
+             ML_CPU_COMPUTE_HAVE_AVX2_FMA_FLAG)
+        set_property(SOURCE "${_test_src}" APPEND PROPERTY COMPILE_DEFINITIONS
+            ML_CPU_COMPUTE_HAVE_AVX2_FMA=1)
+        if(ML_CPU_COMPUTE_HAVE_F16C_FLAG)
+          set_property(SOURCE "${_test_src}" APPEND PROPERTY COMPILE_DEFINITIONS
+              ML_CPU_COMPUTE_HAVE_F16C=1)
+        endif()
       endif()
+      target_sources(onnx_light_cpu_tests PRIVATE "${_test_src}")
     endforeach()
+    list(REMOVE_DUPLICATES _test_libraries)
+    target_link_libraries(onnx_light_cpu_tests PRIVATE ${_test_libraries})
+    if(ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR)
+      set_target_properties(onnx_light_cpu_tests PROPERTIES
+          BUILD_RPATH "${ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR}")
+    endif()
+    # Avoid executing the freshly linked binary at build time on macOS.
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
+      gtest_discover_tests(onnx_light_cpu_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+    else()
+      gtest_discover_tests(onnx_light_cpu_tests)
+    endif()
+    ml_cpu_compute_apply_hardening(onnx_light_cpu_tests)
   endif()
 
   if(TARGET matmul_nbits_throughput)
@@ -924,7 +915,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Apply OpenSSF compiler hardening flags to the non-test targets when
 # ONNX_HARDENING=ON. When the option is OFF the helper is a no-op. Test targets
-# are hardened as they are declared in onnx_light_cpu_add_test above.
+# are hardened as they are declared above.
 # ---------------------------------------------------------------------------
 set(_onnx_light_cpu_hardening_targets)
 if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
