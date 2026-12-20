@@ -32,6 +32,7 @@
 #include "onnx_light_cpu/kernels/attention/linear_attention_kernel.h"
 #include "onnx_light_cpu/kernels/math/abs_kernel.h"
 #include "onnx_light_cpu/kernels/math/gemm_kernel.h"
+#include "onnx_light_cpu/kernels/math/reduce_sum_kernel.h"
 #include "onnx_light_cpu/kernels/register_kernels.h"
 #include "onnx_light_cpu/schemas/com_microsoft/op_schema.h"
 #include "onnx_light_cpu/shapes/com_microsoft/shape_inference.h"
@@ -44,6 +45,7 @@
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
 #include "onnx_extensions/kernels/kernel_dispatch_table.h"
+#include "onnx_extensions/kernels/kernels/reduction/include_reduction_kernels.h"
 #include "onnx_proto/onnx_helper.h"
 
 #include <gtest/gtest.h>
@@ -770,6 +772,49 @@ TEST(OnnxLightBackendKernels, SplitRunsThroughRuntime) {
 }
 
 TEST(OnnxLightBackendKernels, CastRunsThroughRuntime) { CheckTensorRegularCases("Cast"); }
+
+TEST(OnnxLightBackendKernels, ReduceSumMatchesBuiltInAndRecordsCpuDispatch) {
+  auto cases = CollectTestCases("ReduceSum", false, core::backend_test::TestMode::TEST);
+  for (const std::string name :
+       {"test_cc_reducesum_default_axes_keepdims", "test_cc_reducesum_keepdims",
+        "test_cc_reducesum_do_not_keepdims", "test_cc_reducesum_negative_axes_keepdims",
+        "test_reduce_sum_default_axes_keepdims_random", "test_cc_reducesum_empty_axes_input_noop",
+        "test_cc_reducesum_empty_set", "test_cc_reducesum_empty_set_non_reduced_axis_zero",
+        "test_cc_supported_dtype_ReduceSum_DOUBLE", "test_cc_reducesum_int64"}) {
+    SCOPED_TRACE(name);
+    const auto found = std::find_if(cases.begin(), cases.end(),
+                                    [&name](const TestCase &tc) { return tc.name == name; });
+    ASSERT_NE(found, cases.end());
+    TestCaseUnloadGuard unload_guard(*found);
+    const auto &model = found->model();
+    const auto &graph = model.ref_graph();
+    ASSERT_EQ(graph.node_size(), 1);
+    const auto &node = graph.node(0);
+    const KernelContext context(DefaultOpset(DefaultModelOpsetVersion(model)));
+    ASSERT_FALSE(found->data_sets().empty());
+    for (const DataSet &ds : found->data_sets()) {
+      RuntimeContext builtin(context);
+      RuntimeContext cpu(context);
+      for (const Tensor &input : ds.inputs) {
+        builtin.Set(input.name, input);
+        cpu.Set(input.name, input);
+      }
+      onnx_kernels::kernel::ReduceSum reference(context);
+      reference.set_node(node);
+      reference.Run(builtin);
+      ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(cpu, "", "ReduceSum"));
+      cpu.set_kernel_usage_enabled(true);
+      core::runtime::RunNode(node, cpu);
+      EXPECT_EQ(cpu.GetKernelUsage(),
+                (std::vector<std::string>{onnx_light_cpu::ReduceSumKernel::kName}));
+
+      const auto &actual = cpu.Get(node.output(0));
+      const auto result = CompareTensors(actual, builtin.Get(node.output(0)), found->rtol,
+                                         found->atol, /*equal_nan=*/true);
+      EXPECT_TRUE(result.close) << result.message;
+    }
+  }
+}
 
 TEST(OnnxLightBackendKernels, GemmRunsThroughRuntime) {
   const std::vector<std::string> failures =

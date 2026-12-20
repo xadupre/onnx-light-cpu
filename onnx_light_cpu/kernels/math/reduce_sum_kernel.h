@@ -14,7 +14,7 @@
 
 namespace onnx_light_cpu {
 
-/// CPU ReduceSum implementation for INT64, preserving onnx-light's other types.
+/// CPU ReduceSum implementation for FLOAT, DOUBLE, and INT64.
 class ReduceSumKernel : public ONNX_LIGHT_NAMESPACE::core::runtime::KernelBase {
 public:
   using KernelBase::KernelBase;
@@ -27,6 +27,7 @@ public:
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
 
 private:
+  template <typename T>
   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
   Compute(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &data,
           const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *axes, bool keepdims,
