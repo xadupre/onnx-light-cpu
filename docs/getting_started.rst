@@ -4,7 +4,7 @@ Getting Started
 Installation
 ------------
 
-The Python package requires ``onnx-light==0.2.15``:
+The Python package requires ``onnx-light==0.2.16``:
 
 .. code-block:: bash
 
