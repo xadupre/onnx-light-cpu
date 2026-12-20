@@ -2,6 +2,7 @@ Qwen3 Missing-Kernel Implementation Plan
 =========================================
 
 :Date: 2026-09
+:Updated: 2026-12-20
 
 **in progress**
 
@@ -22,10 +23,10 @@ they do not introduce a second implementation of their shared engines.
 Already available: ``GroupQueryAttention`` with fused RoPE and tensor cache
 inputs/outputs, ``RMSNormalization``, ``Sigmoid``, ``Mul``, ``Sub``, and the
 shared matrix engine. Since this plan was written, ``Gather``, ``Cast``,
-``Split``, ``SimplifiedLayerNormalization``, and
-``SkipSimplifiedLayerNormalization`` have also been delivered. Reuse them
-rather than introducing new attention, normalization, layout, or activation
-kernels.
+``Split``, ``SimplifiedLayerNormalization``,
+``SkipSimplifiedLayerNormalization``, and INT64 ``ReduceSum`` have also been
+delivered. Reuse them rather than introducing new attention, normalization,
+layout, or activation kernels.
 
 Runtime prerequisites, not new CPU kernels
 ------------------------------------------
@@ -50,10 +51,12 @@ prerequisite for the initial kernel milestone, which uses the existing tensor
 Progress snapshot
 -----------------
 
-As of 2026-09-18, K04 and K07 are complete. K01--K03, K05, K06, and K08 have
-delivered foundations or their principal kernels but retain the optimization
-and integration work listed below. K00 is partially covered by their direct
-and backend fixtures. K09 has not started.
+K04, K05, and K07 are complete at the individual-kernel level. K01--K03 have
+prepared and optimized paths for eligible INT4 projections, but still need
+validation against the audited graph. K06 and K08 have their principal
+kernels, with layout and differential coverage still open. K00 is partially
+covered by direct and backend fixtures; the complete-block acceptance in K09
+is still open.
 
 The delivered operator work is:
 
@@ -65,12 +68,19 @@ The delivered operator work is:
   precision and SIMD work in
   `#732 <https://github.com/xadupre/onnx-light-cpu/pull/732>`_;
 * ``SkipSimplifiedLayerNormalization``:
-  `#678 <https://github.com/xadupre/onnx-light-cpu/pull/678>`_.
+  `#678 <https://github.com/xadupre/onnx-light-cpu/pull/678>`_;
+* INT64 ``ReduceSum``:
+  `#846 <https://github.com/xadupre/onnx-light-cpu/pull/846>`_;
 * portable packed ``MatMulNBits`` foundation:
-  `#737 <https://github.com/xadupre/onnx-light-cpu/pull/737>`_.
+  `#737 <https://github.com/xadupre/onnx-light-cpu/pull/737>`_;
+* prepared INT4 SIMD paths and AVX2 prefill/decode optimizations:
+  `#757 <https://github.com/xadupre/onnx-light-cpu/pull/757>`_,
+  `#821 <https://github.com/xadupre/onnx-light-cpu/pull/821>`_, and
+  `#1211 <https://github.com/xadupre/onnx-light-cpu/pull/1211>`_.
 
-The remaining critical path is prepared-weight persistence, optimized decode
-GEMV and prefill GEMM, INT64 ``ReduceSum``, and complete-block integration.
+The next step is K09: run the deterministic FP32-projection block from the
+operator slice, then rerun it with INT4 projections and validate prepared
+weight reuse, prefill, and repeated decode with explicit execution ownership.
 Zero-copy ``Reshape`` and persistent KV-cache work remain owned by
 ``onnx-light``; they affect efficiency but do not block the initial
 past/present-tensor correctness milestone.
@@ -78,12 +88,10 @@ past/present-tensor correctness milestone.
 PR sequence
 -----------
 
-K01 now has a portable packed-INT4/block-32 foundation with schema, symbolic
-shape inference, zero scratch-memory accounting, gradients, bias fusion, and
-Qwen2/Qwen3-shaped backend benchmarks. Prepared-weight persistence and the
-optimized K02/K03 paths remain pending. K00 continues to establish the
-complete model contract; model downloads and a generation benchmark are not
-prerequisites for isolated kernel development.
+K01--K03 build on the portable packed-INT4/block-32 foundation with prepared
+weight reuse and specialized single-row and multi-row kernels where eligible.
+K00 continues to establish the complete model contract; model downloads and
+a generation benchmark are not prerequisites for the deterministic block.
 
 .. list-table::
    :header-rows: 1
@@ -112,9 +120,9 @@ prerequisites for isolated kernel development.
        ``accuracy_level=4``. Match packed layout, implicit zero points, scale
        indexing, and padding against ONNX Runtime. Reuse constant packed
        weights; reject unsupported variants explicitly without expanding the
-       complete weight matrix. The portable direct-packed contract, schema,
-       shape inference, gradients, fusion, tests, and benchmarks are delivered;
-       prepared-weight persistence remains.
+       complete weight matrix. Eligible block-32 accuracy-4 INT4 constants
+       can reuse a prepared runtime value; confirm coverage for the audited
+       projections without assuming all variants use that path.
      - K00
    * - K02
      - Partial
@@ -122,18 +130,18 @@ prerequisites for isolated kernel development.
      - The K01 plan executes ``M=1`` for every audited projection, including
        the vocabulary head. Scales and zero points are applied while
        consuming bounded panels. Exact packing/tail tests and numerical
-       comparisons pass; repeated calls do not repack constant weights. The
-       portable kernel and Qwen-shaped ``M=1`` benchmarks are delivered; the
-       dedicated optimized GEMV and prepared-weight reuse remain.
+       comparisons pass; repeated calls do not repack constant weights.
+       The specialized AVX2 single-row path is delivered; validate dispatch
+       and reuse across the audited decode shapes.
      - K01
    * - K03
      - Partial
      - INT4 small-M and prefill GEMM.
      - Reuse the same compressed weights for short prompts and prefill.
        Bound workspace, cover partial blocks and output tails, and publish
-       latency and memory comparisons without regressing decode. The portable
-       direct-packed path and a Qwen3 ``M=8`` benchmark are delivered; tiled
-       SIMD prefill performance remains.
+       latency and memory comparisons without regressing decode. The AVX2
+       multi-row path reuses packed weights across rows; the audited prefill
+       latency and memory comparison remains open.
      - K02
    * - K04
      - Complete
@@ -144,13 +152,13 @@ prerequisites for isolated kernel development.
        the entire embedding table.
      - K00
    * - K05
-     - Partial
+     - Complete
      - ``Cast`` and ``ReduceSum`` mask prelude.
      - INT64 mask reduction with tensor axes and ``keepdims=0`` followed by
        INT64-to-INT32 conversion matches the source schemas. Test empty
        reductions, axes, dtype boundaries, and malformed inputs. GQA length
-       validation must not redefine generic ONNX Cast semantics. ``Cast`` and
-       its audited Qwen conversions are delivered; INT64 ``ReduceSum`` remains.
+       validation must not redefine generic ONNX Cast semantics. Both kernels
+       are delivered; their composition in the decoder block is tracked by K09.
      - K00
    * - K06
      - Partial
@@ -182,7 +190,7 @@ prerequisites for isolated kernel development.
        prerequisite for correct execution.
      - K07
    * - K09
-     - Not started
+     - Open
      - Complete block and native INT4 graph integration.
      - First execute a deterministic block with FP32 MatMul using K04-K08,
        then replace projections with K01-K03. Compare intermediates, logits,

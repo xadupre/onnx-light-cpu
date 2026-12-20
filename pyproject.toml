@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.1",
     "openpyxl>=3.1.5",
-    "onnx-light==0.2.15",
+    "onnx-light==0.2.16",
 ]
 
 [project.scripts]
@@ -65,7 +65,8 @@ testpaths = ["unittests"]
 
 [tool.codespell]
 # kInf: infinity constant in fuzz/fuzz_common.h.
-ignore-words-list = "kinf"
+# SME: Arm Scalable Matrix Extension.
+ignore-words-list = "kinf,sme"
 
 [tool.mypy]
 ignore_missing_imports = true

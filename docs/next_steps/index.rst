@@ -26,6 +26,21 @@ Completed plans are kept in the :doc:`2026 archive <2026/index>`.
     2026/2026_09_avx2_matrix_kernel_improvements
     2026/index
 
+December 2026 review
+--------------------
+
+* **Qwen3:** The individual CPU kernels now include INT64 ``ReduceSum``
+  and prepared INT4 ``MatMulNBits`` for eligible decode and prefill paths.
+  The next correctness milestone is a deterministic decoder block with FP32
+  projections, explicit execution ownership, and ONNX Runtime comparisons.
+  Then validate the same block with INT4 projections and the existing
+  tensor-based GQA cache across prefill and consecutive decode calls. The
+  frozen-model benchmark and persistent-cache work remain separate milestones.
+* **AVX2:** The activation corpus has been measured, and native AVX2 matrix
+  follow-ups have reproduced and reduced specific gaps. Neither result closes
+  the full parity gate. Remeasure the remaining cases with isolated runtimes
+  on pinned AVX2 hardware before choosing further kernel work.
+
 Started
 -------
 
@@ -49,22 +64,23 @@ Started
         remains open.
     * - :doc:`AVX2 activation and normalization gap closure
         <2026/2026_09_avx2_activation_normalization>`
-      - Extends the #604 AVX2 activation work (AVX2 PR04a): measured
-        ``Sigmoid``, ``Softmax``, ``BiasGelu``, and ``RMSNormalization``
-        against ONNX Runtime and closed the one found gap, a serialized
-        Float16 RMSNormalization reduction; the full onnx-light
-        backend-corpus acceptance run remains.
+      - Fixes a serialized Float16 RMSNormalization reduction. The later
+        :doc:`isolated activation audit <2026/2026_09_avx2_performance>`
+        covers the full activation selection; eight supported benchmark
+        combinations trailed ONNX Runtime in that run.
     * - :doc:`AVX2 Gemm and MatMul gap closure <2026/2026_09_avx2_gemm_matmul>`
-      - Measures the AVX2-ceiling FP32/FP64 Gemm/MatMul corpus from #633
-        (AVX2 PR02a); dedicated AVX2-only hardware and an onnx-light checkout
-        remain required for a genuine AVX2-vs-AVX2 ONNX Runtime parity gate.
+      - Records native AVX2 follow-up measurements and targeted FP32/FP16
+        improvements. Residual shape gaps and dedicated-machine multithread
+        acceptance remain open.
     * - :doc:`Qwen3 missing kernels <2026/2026_09_qwen3_missing_kernels>`
-      - Tracks optimized INT4 projections and integration work after the
-        portable MatMulNBits foundation. Gather and
-        SimplifiedLayerNormalization are complete; Cast, Split, and
-        SkipSimplifiedLayerNormalization have delivered their principal
-        kernels, with runtime metadata and persistent-cache ownership kept in
-        onnx-light.
+      - Tracks the delivered INT4 projection paths and individual Qwen3
+        operators, and the remaining block-level correctness and performance
+        evidence.
+    * - :doc:`Qwen3 non-MatMulNBits operators
+        <2026/2026_09_qwen3_operator_slice>`
+      - The input, layout, activation, and normalization kernels are
+        available. The FP32-projection block and metadata/view acceptance
+        remain open.
 
 Planned
 -------
@@ -80,12 +96,6 @@ Planned
       - Freezes the audited end-to-end model benchmark, then builds the
         canonical batch-1 INT4 and persistent-decode path on top of the
         delivered GQA, RMSNormalization, and Sigmoid primitives.
-    * - :doc:`Qwen3 non-MatMulNBits operators
-        <2026/2026_09_qwen3_operator_slice>`
-      - Implements the metadata, input, layout, activation, and normalization
-        slice required by the audited Qwen3 graph independently of packed
-        INT4 projections; Sigmoid and the shared RMS engine are already
-        available.
 
 Discussion
 ----------

@@ -182,10 +182,8 @@ def _warm_builtin_session(model, feeds):
 
     ``onnx_light_cpu.register_kernels()`` permanently overrides onnx-light's
     process-wide ``KernelDispatchTable`` entries, but a session only resolves
-    and caches which kernel it dispatches to on its *first* run (see
-    ``docs/examples/benchmarks/plot_abs_benchmark.py``, which uses this same
-    technique to compare onnx-light-cpu's accelerated kernels against
-    onnx-light's own built-in ones). This module fully imports -- running this
+    and caches which kernel it dispatches to on its *first* run.
+    This module fully imports -- running this
     function at module scope -- before any test's ``setUp`` calls
     :func:`onnx_light_cpu.register_kernels`, so the returned session stays
     resolved to onnx-light's built-in reference kernel forever, regardless of
@@ -1515,12 +1513,8 @@ class TestBackendCases(ExtTestCase):
         assert np.all(values > 0)
 
     def test_gemm_uses_accelerated_kernel_benchmark_sizes(self):
-        # Backs docs/examples/benchmarks/plot_gemm_benchmark.py: the timed ``Gemm`` curve
-        # must dispatch to onnx-light-cpu (not onnx-light's built-in kernel) for
-        # the same square shapes the benchmark measures, otherwise its timings
-        # would be indistinguishable from the built-in baseline. The benchmark
-        # verifies dispatch the same way, via onnx-light's per-session
-        # ``ReferenceEvaluator.used_kernels()``.
+        # Verify that benchmark-sized square GEMMs dispatch to onnx-light-cpu,
+        # not onnx-light's built-in kernel.
         for size in (16, 64, 128):
             with self.subTest(size=size):
                 register_kernels()

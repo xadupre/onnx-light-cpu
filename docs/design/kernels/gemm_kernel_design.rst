@@ -600,9 +600,7 @@ gains.
        ``ml_cpu_compute/src/math/exp_log.cc``). This is correct and
        reuses the full float32 SIMD path for the matmul itself, but the
        widen/round-trip is pure per-element overhead with no vectorization of
-       its own (see ``plot_gemm_dtype_benchmark.py`` in the benchmark gallery
-       for measured overhead across representative shapes). What remains is
-       the **SIMD acceleration layer**: real half-precision vector
+       its own. What remains is the **SIMD acceleration layer**: real half-precision vector
        micro-kernels (AVX2 ``F16C``/``VCVTPH2PS`` for convert-then-FMA-in-
        float32, or native ``AVX-512FP16``/``BF16`` instructions where present)
        integrated into the existing packing/blocking/dispatch machinery
