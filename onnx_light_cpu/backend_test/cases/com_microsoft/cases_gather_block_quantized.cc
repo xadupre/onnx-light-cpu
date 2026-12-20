@@ -146,9 +146,11 @@ void RegisterDefaultsCase(std::vector<TestCase> &registry) {
 }
 
 void RegisterBenchmark(std::vector<TestCase> &registry, std::int64_t bits, DataType data_type) {
-  constexpr std::int64_t rows = 4096;
-  constexpr std::int64_t width = 256;
-  constexpr std::int64_t count = 16;
+  constexpr std::int64_t rows = 32768;
+  constexpr std::int64_t width = 1024;
+  constexpr std::int64_t count = 256;
+  constexpr std::int64_t block_size = 128;
+  constexpr std::int64_t blocks = width / block_size;
   const std::int64_t packed_width = width * bits / 8;
   const auto build_data = [=](bool generate_expected_outputs) -> IoData {
     const auto code = (1U << (bits - 1)) + 1;
@@ -156,11 +158,9 @@ void RegisterBenchmark(std::vector<TestCase> &registry, std::int64_t bits, DataT
     for (std::int64_t shift = 0; shift < 8; shift += bits) {
       byte |= static_cast<std::uint8_t>(code << shift);
     }
-    std::vector<float> scales;
-    scales.reserve(rows * 2);
-    for (std::int64_t row = 0; row < rows; ++row) {
-      scales.push_back(0.5f);
-      scales.push_back(2);
+    std::vector<float> scales(rows * blocks, 0.5f);
+    for (std::int64_t i = 1; i < rows * blocks; i += 2) {
+      scales[i] = 2;
     }
     std::vector<std::int64_t> indices;
     for (std::int64_t i = 0; i < count; ++i) {
@@ -170,25 +170,28 @@ void RegisterBenchmark(std::vector<TestCase> &registry, std::int64_t bits, DataT
     inputs.push_back(Tensor::FromUint8("data", {rows, packed_width},
                                        std::vector<std::uint8_t>(rows * packed_width, byte)));
     inputs.push_back(Tensor::FromInt64("indices", {count}, indices));
-    inputs.push_back(MakeTensor(data_type, {rows, 2}, scales));
+    inputs.push_back(MakeTensor(data_type, {rows, blocks}, scales));
     if (!generate_expected_outputs) {
       return IoData{std::move(inputs), {}, {}, false};
     }
     std::vector<float> expected;
     expected.reserve(count * width);
-    for (std::int64_t i = 0; i < count; ++i) {
-      expected.insert(expected.end(), 128, 0.5f);
-      expected.insert(expected.end(), 128, 2);
+    for (const auto index : indices) {
+      for (std::int64_t block = 0; block < blocks; ++block) {
+        expected.insert(expected.end(), block_size, scales[index * blocks + block]);
+      }
     }
     return IoData{std::move(inputs), {MakeTensor(data_type, {count, width}, expected)}};
   };
-  const std::string name = "test_cpu_gather_block_quantized_embedding4096x256_ids16_bits" +
+  const std::string name = "test_cpu_gather_block_quantized_embedding" + std::to_string(rows) +
+                           "x" + std::to_string(width) + "_ids" + std::to_string(count) + "_bits" +
                            std::to_string(bits) +
                            (data_type == DataType::FLOAT16 ? "_scalesfp16_uint8_benchmark"
                                                            : "_scalesfp32_uint8_benchmark");
-  Expect(registry, MakeGatherBlockQuantizedNode(bits, false, 1, 128), name,
-         {DefaultOpset(26), OpsetId(kMicrosoftDomain, 1)}, {rows * packed_width, count, rows * 2},
-         {count * width}, build_data, "backend-test", bt_ns::TestCaseTag::AI_RT,
+  Expect(registry, MakeGatherBlockQuantizedNode(bits, false, 1, block_size), name,
+         {DefaultOpset(26), OpsetId(kMicrosoftDomain, 1)},
+         {rows * packed_width, count, rows * blocks}, {count * width}, build_data, "backend-test",
+         bt_ns::TestCaseTag::AI_RT,
          {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(data_type), Shape{count, width})});
 }
 

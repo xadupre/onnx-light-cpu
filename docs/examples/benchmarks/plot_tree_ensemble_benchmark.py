@@ -305,20 +305,20 @@ for row, trees in enumerate(tree_counts):
                 va="center",
                 color=speedup_annotation_color(speedups[trees][row_index, feature_index]),
             )
-    axes[row, 0].set_title(f"{trees:,} trees — CPU median time")
-    axes[row, 1].set_title(f"{trees:,} trees — speedup")
+    axes[row, 0].set_title(f"{trees:,} trees — onnx-light-cpu latency")
+    axes[row, 1].set_title(f"{trees:,} trees — ONNX Runtime / onnx-light-cpu latency")
 
 for axis in axes.flat:
     axis.set_xticks(range(len(feature_counts)), feature_counts, rotation=30)
     axis.set_yticks(range(len(batch_sizes)), batch_sizes)
     axis.set_xlabel("number of features")
     axis.set_ylabel("batch size")
-fig.colorbar(timing_image, ax=axes[:, 0], label="onnx-light CPU median time (us)")
+fig.colorbar(timing_image, ax=axes[:, 0], label="Median latency (µs)")
 fig.colorbar(
     speedup_image,
     ax=axes[:, 1],
-    label="speedup versus ONNX Runtime (red: slower, green: faster)",
+    label="onnx-light-cpu speedup (red: slower, green: faster)",
 )
-fig.suptitle("TreeEnsemble: depth 4, float32, one output")
+fig.suptitle("TreeEnsemble: onnx-light-cpu vs ONNX Runtime\nDepth 4, float32, one output")
 fig.savefig("plot_tree_ensemble_benchmark.png")
 plt.show()

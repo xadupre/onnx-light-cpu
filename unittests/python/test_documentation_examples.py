@@ -25,6 +25,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from onnx_light.ext_test_case import ExtTestCase
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -102,15 +104,18 @@ class TestDocumentationExamples(ExtTestCase):
                 if _requires_onnx_light_integration(example):
                     command.extend(["-r", "2", "-w", "1", "-t", "0.1"])
 
-                proc = subprocess.run(
-                    command,
-                    cwd=_ROOT,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=600,
-                )
-                assert proc.returncode == 0, (
-                    f"Example {example.name!r} failed with return code {proc.returncode}\n"
-                    f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
-                )
+                with TemporaryDirectory() as output:
+                    proc = subprocess.run(
+                        command,
+                        cwd=output,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=600,
+                    )
+                    assert proc.returncode == 0, (
+                        f"Example {example.name!r} failed with return code {proc.returncode}\n"
+                        f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+                    )
+                    if example.parent.name == "benchmarks":
+                        assert (Path(output) / example.with_suffix(".png").name).is_file()
