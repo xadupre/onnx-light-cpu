@@ -5,6 +5,10 @@
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/math.h"
 
+#ifdef ML_CPU_COMPUTE_CONSUMER_GTEST
+#include <gtest/gtest.h>
+#endif
+
 #include <stdexcept>
 #include <vector>
 
@@ -24,7 +28,11 @@ struct Executor {
 
 } // namespace
 
+#ifdef ML_CPU_COMPUTE_CONSUMER_GTEST
+TEST(ComputeConsumer, UsesPublicComputeAPI) {
+#else
 int main() {
+#endif
   using namespace ml_cpu_compute;
   const float input[] = {-1.0f, 2.0f, -3.0f, 4.0f};
   float output[4];

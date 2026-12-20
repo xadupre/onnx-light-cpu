@@ -763,7 +763,7 @@ each ISA ceiling):
      -DONNX_LIGHT_CPU_BUILD_BENCHMARKS=ON \
      -DONNX_LIGHT_CPU_MAX_SIMD_LEVEL=AVX2
    cmake --build "$root/build/temp" --parallel 48 \
-     --target gemm_throughput test_gemm_kernel test_gemm_plan test_execution
+     --target gemm_throughput ml_cpu_compute_tests
    taskset -c 0-3 "$root/build/temp/gemm_throughput" 1 prepared_wide fp32
    taskset -c 0-3 "$root/build/temp/gemm_throughput" 4 prepared_wide fp32
    taskset -c 0-3 "$root/build/temp/gemm_throughput" 2 prepared_wide fp32

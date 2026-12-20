@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include "heap_allocation_tracker.h"
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/gemm/gemm_plan.h"
 #include "ml_cpu_compute/math/half_conversion.h"
@@ -10,10 +11,8 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -22,50 +21,15 @@
 
 namespace {
 
-// GEMM packing and split-K buffers use aligned new. Count their live payloads,
-// not the output, thread-launch bookkeeping, or merely the largest allocation.
-struct AllocationHeader {
-  void *allocation;
-  std::size_t bytes;
-  std::uint64_t generation;
-};
-
-std::atomic<std::uint64_t> generation{0};
-std::atomic<bool> recording{false};
-std::atomic<std::size_t> live_bytes{0}, peak_bytes{0};
-thread_local bool in_callback = false;
-thread_local int callback_parent_depth = -1;
-std::atomic<std::size_t> callback_allocations{0};
-
-bool AllocatingInCallback() {
-  return in_callback || (callback_parent_depth >= 0 &&
-                         ml_cpu_compute::detail::ExecutionRegionDepth() > callback_parent_depth);
-}
-
-struct CallbackScope {
-  CallbackScope() { in_callback = true; }
-  ~CallbackScope() { in_callback = false; }
-};
-
-void RecordPeak(std::size_t bytes) {
-  std::size_t previous = peak_bytes.load();
-  while (previous < bytes && !peak_bytes.compare_exchange_weak(previous, bytes)) {
-  }
-}
+using test_heap::CallbackScope;
+using test_heap::CountCallbackAllocations;
 
 template <typename Fn> std::size_t PackingPeak(Fn fn) {
-  fn();
-  ++generation;
-  live_bytes = 0;
-  peak_bytes = 0;
-  struct RecordingScope {
-    ~RecordingScope() { recording = false; }
-  } scope;
-  recording = true;
-  fn();
-  recording = false;
-  EXPECT_EQ(live_bytes.load(), 0U);
-  return peak_bytes.load();
+  // Packing and split-K buffers use aligned new; exclude thread bookkeeping.
+  const auto stats =
+      test_heap::MeasureAllocations(fn, test_heap::AllocationMode::kLiveAlignedBytes);
+  EXPECT_EQ(stats.live, 0U);
+  return stats.peak;
 }
 
 struct ConcurrentExecutor {
@@ -81,75 +45,6 @@ struct ConcurrentExecutor {
     }
   }
 };
-
-} // namespace
-
-void *operator new(std::size_t bytes) {
-  if (AllocatingInCallback()) {
-    ++callback_allocations;
-  }
-  if (void *pointer = std::malloc(std::max<std::size_t>(bytes, 1))) {
-    return pointer;
-  }
-  throw std::bad_alloc();
-}
-
-void operator delete(void *pointer) noexcept { std::free(pointer); }
-void operator delete(void *pointer, std::size_t) noexcept { std::free(pointer); }
-void *operator new[](std::size_t bytes) { return ::operator new(bytes); }
-void operator delete[](void *pointer) noexcept { ::operator delete(pointer); }
-void operator delete[](void *pointer, std::size_t) noexcept { ::operator delete(pointer); }
-
-void *operator new(std::size_t bytes, std::align_val_t alignment) {
-  if (AllocatingInCallback()) {
-    ++callback_allocations;
-  }
-  const std::size_t align =
-      std::max(static_cast<std::size_t>(alignment), alignof(AllocationHeader));
-  const std::size_t overhead = align - 1 + sizeof(AllocationHeader);
-  if (bytes > std::numeric_limits<std::size_t>::max() - overhead) {
-    throw std::bad_alloc();
-  }
-  void *allocation = std::malloc(bytes + overhead);
-  if (allocation == nullptr) {
-    throw std::bad_alloc();
-  }
-  const auto address = reinterpret_cast<std::uintptr_t>(allocation) + sizeof(AllocationHeader);
-  const auto aligned = (address + align - 1) & ~(align - 1);
-  auto *header = reinterpret_cast<AllocationHeader *>(aligned) - 1;
-  const bool tracked = recording.load();
-  *header = {allocation, bytes, tracked ? generation.load() : 0};
-  if (tracked) {
-    RecordPeak(live_bytes.fetch_add(bytes) + bytes);
-  }
-  return reinterpret_cast<void *>(aligned);
-}
-
-void operator delete(void *pointer, std::align_val_t) noexcept {
-  if (pointer == nullptr) {
-    return;
-  }
-  const auto *header = static_cast<AllocationHeader *>(pointer) - 1;
-  if (header->generation != 0 && header->generation == generation.load()) {
-    live_bytes.fetch_sub(header->bytes);
-  }
-  std::free(header->allocation);
-}
-
-void *operator new[](std::size_t bytes, std::align_val_t alignment) {
-  return ::operator new(bytes, alignment);
-}
-void operator delete[](void *pointer, std::align_val_t alignment) noexcept {
-  ::operator delete(pointer, alignment);
-}
-void operator delete(void *pointer, std::size_t, std::align_val_t alignment) noexcept {
-  ::operator delete(pointer, alignment);
-}
-void operator delete[](void *pointer, std::size_t, std::align_val_t alignment) noexcept {
-  ::operator delete(pointer, alignment);
-}
-
-namespace {
 
 struct AllocationCheckingExecutor {
   std::size_t submissions = 0;
@@ -188,7 +83,7 @@ struct TrackingAllocator {
   static ml_cpu_compute::ExecutionAllocation Allocate(void *context, std::size_t bytes,
                                                       std::size_t alignment) {
     auto &self = *static_cast<TrackingAllocator *>(context);
-    if (AllocatingInCallback()) {
+    if (test_heap::IsInCallback()) {
       ++self.callback_calls;
     }
     if (self.allocations == self.fail_after) {
@@ -284,16 +179,16 @@ void CheckGenericWorkerScratch(std::size_t m, std::size_t n, std::size_t k, std:
           trans_a, true, m, n, k, T(1), a.data(), b.data(), T(0), nullptr, y.data(), &blocking);
     }
   };
-  callback_allocations = 0;
-  callback_parent_depth = nested ? 1 : 0;
-  if (nested) {
-    detail::ExecutionRegionScope region;
-    run();
-  } else {
-    run();
-  }
-  callback_parent_depth = -1;
-  EXPECT_EQ(callback_allocations.load(), 0U);
+  EXPECT_EQ(CountCallbackAllocations(nested ? 1 : 0,
+                                     [&] {
+                                       if (nested) {
+                                         detail::ExecutionRegionScope region;
+                                         run();
+                                       } else {
+                                         run();
+                                       }
+                                     }),
+            0U);
   EXPECT_EQ(allocation_tracker.callback_calls, 0U);
   EXPECT_GT(allocation_tracker.allocations, 0U);
   EXPECT_EQ(allocation_tracker.allocations, allocation_tracker.releases);
@@ -503,11 +398,9 @@ TEST(GemmScratchAllocations, SplitKReservesNestedPackingBeforeDispatch) {
   TrackingAllocator tracker;
   const auto allocator = tracker.View();
   ExecutionAllocatorScope allocator_scope(&allocator);
-  callback_allocations = 0;
-  callback_parent_depth = 0;
-  plan.Execute(a.data(), b.data(), nullptr, y.data());
-  callback_parent_depth = -1;
-  EXPECT_EQ(callback_allocations.load(), 0U);
+  EXPECT_EQ(
+      CountCallbackAllocations(0, [&] { plan.Execute(a.data(), b.data(), nullptr, y.data()); }),
+      0U);
   EXPECT_EQ(tracker.callback_calls, 0U);
   EXPECT_GT(executor_tracker.maximum_blocks, 1);
   EXPECT_EQ(tracker.live, 0U);
@@ -543,11 +436,7 @@ void CheckBorrowedBatchScratch(int half = 0, bool trans_b = true, bool borrowed 
     tracker.peak = 0;
     executor_tracker.submissions = 0;
     executor_tracker.maximum_blocks = 0;
-    callback_allocations = 0;
-    callback_parent_depth = 0;
-    execute();
-    callback_parent_depth = -1;
-    EXPECT_EQ(callback_allocations.load(), 0U);
+    EXPECT_EQ(CountCallbackAllocations(0, execute), 0U);
     EXPECT_EQ(tracker.callback_calls, 0U);
     EXPECT_EQ(tracker.allocations - previous_allocations, borrowed && scratch_bytes != 0 ? 1U : 0U);
     EXPECT_EQ(executor_tracker.submissions, 1U);
@@ -720,12 +609,8 @@ TEST(GemmScratchAllocations, BorrowedAllocatorPreservesAllocationFreeBatchParall
   TrackingAllocator tracker;
   const auto allocator = tracker.View();
   ExecutionAllocatorScope allocator_scope(&allocator);
-  callback_allocations = 0;
-  callback_parent_depth = 0;
-  plan.Execute(a.data(), b.data(), y.data());
-  callback_parent_depth = -1;
+  EXPECT_EQ(CountCallbackAllocations(0, [&] { plan.Execute(a.data(), b.data(), y.data()); }), 0U);
   EXPECT_GT(executor_tracker.maximum_blocks, 1);
-  EXPECT_EQ(callback_allocations.load(), 0U);
   EXPECT_EQ(tracker.allocations, 0U);
   EXPECT_TRUE(std::all_of(y.begin(), y.end(), [](float value) { return value == 2.0f; }));
 }

@@ -43,6 +43,8 @@
 
 namespace {
 
+using test_heap::PeakAllocationBytes;
+
 // Straightforward reference Gemm: Y = alpha * op(A) @ op(B) + beta * C.
 template <typename T>
 std::vector<T> ReferenceGemm(bool trans_a, bool trans_b, std::size_t M, std::size_t N,
