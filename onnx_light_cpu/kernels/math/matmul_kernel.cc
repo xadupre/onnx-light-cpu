@@ -88,7 +88,7 @@ Tensor ComputeFloating(const Tensor &a, const Tensor &b, RuntimeContext *rt,
 template <typename T>
 Tensor ComputeInteger(const Tensor &a, const Tensor &b, RuntimeContext *rt,
                       std::span<const std::size_t> a_shape, std::span<const std::size_t> b_shape) {
-  const ml_cpu_compute::IntegerMatMulPlan plan(a_shape, b_shape);
+  const ml_cpu_compute::IntegerMatMulExecutionPlan plan(a_shape, b_shape);
   const Shape output_shape = OutputShape(plan.output_shape());
   const auto byte_count = [](const Shape &shape, const char *name) {
     constexpr const char *routine = "MatMulKernel";

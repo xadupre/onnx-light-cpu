@@ -255,7 +255,7 @@ for the available threads. The selected values and ``useful_threads`` estimate
 drive execution rather than being descriptive metadata.
 
 For ONNX MatMul on ``INT32``, ``INT64``, ``UINT32``, and ``UINT64``,
-``IntegerMatMulPlan`` reuses the same shape and broadcasting rules. It
+``IntegerMatMulExecutionPlan`` reuses the same shape and broadcasting rules. It
 schedules independent output rows and computes directly at the input bit
 width (modulo 2\ :sup:`32` or 2\ :sup:`64`), without floating-point conversion
 or prepared weights.

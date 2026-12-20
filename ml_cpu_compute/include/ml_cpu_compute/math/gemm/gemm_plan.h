@@ -243,9 +243,10 @@ private:
 };
 
 /// ONNX MatMul on 32- or 64-bit integer bit patterns, with modular arithmetic.
-class IntegerMatMulPlan {
+class IntegerMatMulExecutionPlan {
 public:
-  IntegerMatMulPlan(std::span<const std::size_t> a_shape, std::span<const std::size_t> b_shape);
+  IntegerMatMulExecutionPlan(std::span<const std::size_t> a_shape,
+                             std::span<const std::size_t> b_shape);
 
   std::span<const std::size_t> output_shape() const noexcept { return dimensions_.output_shape; }
   void Execute(const std::uint32_t *a, const std::uint32_t *b, std::uint32_t *y) const;

@@ -858,22 +858,23 @@ std::size_t MatMulPlan<T>::BatchOffset(std::size_t batch,
   return MatMulBatchOffset(batch, batch_shape_, strides);
 }
 
-IntegerMatMulPlan::IntegerMatMulPlan(std::span<const std::size_t> a_shape,
-                                     std::span<const std::size_t> b_shape)
+IntegerMatMulExecutionPlan::IntegerMatMulExecutionPlan(std::span<const std::size_t> a_shape,
+                                                       std::span<const std::size_t> b_shape)
     : dimensions_(PrepareMatMulDimensions(a_shape, b_shape, false, false)) {}
 
-template <typename T> void IntegerMatMulPlan::ExecuteTyped(const T *a, const T *b, T *y) const {
+template <typename T>
+void IntegerMatMulExecutionPlan::ExecuteTyped(const T *a, const T *b, T *y) const {
   const auto &dim = dimensions_;
   const auto m = dim.m, n = dim.n, k = dim.k;
   if (dim.batch_count == 0 || m == 0 || n == 0) {
     return;
   }
   if (y == nullptr || (k != 0 && (a == nullptr || b == nullptr))) {
-    throw std::invalid_argument("ml_cpu_compute::IntegerMatMulPlan: null matrix buffer.");
+    throw std::invalid_argument("ml_cpu_compute::IntegerMatMulExecutionPlan: null matrix buffer.");
   }
   const auto rows = CheckedProduct(dim.batch_count, m, "MatMul rows");
   if (rows > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
-    throw std::overflow_error("ml_cpu_compute::IntegerMatMulPlan: too many output rows.");
+    throw std::overflow_error("ml_cpu_compute::IntegerMatMulExecutionPlan: too many output rows.");
   }
   const double work = static_cast<double>(k) * static_cast<double>(n);
   const ExecutionWorkCost cost{(work + static_cast<double>(k)) * sizeof(T),
@@ -901,13 +902,13 @@ template <typename T> void IntegerMatMulPlan::ExecuteTyped(const T *a, const T *
       });
 }
 
-void IntegerMatMulPlan::Execute(const std::uint32_t *a, const std::uint32_t *b,
-                                std::uint32_t *y) const {
+void IntegerMatMulExecutionPlan::Execute(const std::uint32_t *a, const std::uint32_t *b,
+                                         std::uint32_t *y) const {
   ExecuteTyped(a, b, y);
 }
 
-void IntegerMatMulPlan::Execute(const std::uint64_t *a, const std::uint64_t *b,
-                                std::uint64_t *y) const {
+void IntegerMatMulExecutionPlan::Execute(const std::uint64_t *a, const std::uint64_t *b,
+                                         std::uint64_t *y) const {
   ExecuteTyped(a, b, y);
 }
 
