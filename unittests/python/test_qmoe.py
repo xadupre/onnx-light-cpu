@@ -14,7 +14,9 @@ import unittest
 import numpy as np
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import (
@@ -52,63 +54,57 @@ def _decoder(moe_node, expert_weights, hidden, experts):
         "masked_score": np.array(-10000, dtype=np.float32),
     }
     nodes = [
-        helper.make_node("Shape", ["input_ids"], ["input_shape"]),
-        helper.make_node("Gather", ["input_shape", "sequence_axis"], ["sequence_length"]),
-        helper.make_node("Shape", ["past_key"], ["past_shape"]),
-        helper.make_node("Gather", ["past_shape", "sequence_axis"], ["past_length"]),
-        helper.make_node("Range", ["zero", "sequence_length", "one"], ["local_positions"]),
-        helper.make_node("Add", ["local_positions", "past_length"], ["positions"]),
-        helper.make_node("Gather", ["embedding", "input_ids"], ["token_embedding"]),
-        helper.make_node("Gather", ["position_embedding", "positions"], ["position_values"]),
-        helper.make_node("Add", ["token_embedding", "position_values"], ["embedded"]),
-        helper.make_node("MatMul", ["embedded", "query_weight"], ["query"]),
-        helper.make_node("MatMul", ["embedded", "key_weight"], ["key"]),
-        helper.make_node("MatMul", ["embedded", "value_weight"], ["value"]),
-        helper.make_node("Concat", ["past_key", "key"], ["present_key"], axis=1),
-        helper.make_node("Concat", ["past_value", "value"], ["present_value"], axis=1),
-        helper.make_node("Transpose", ["present_key"], ["key_transposed"], perm=[0, 2, 1]),
-        helper.make_node("MatMul", ["query", "key_transposed"], ["scores"]),
-        helper.make_node("Mul", ["scores", "attention_scale"], ["scaled_scores"]),
-        helper.make_node("Add", ["past_length", "sequence_length"], ["total_length"]),
-        helper.make_node("Range", ["zero", "total_length", "one"], ["key_positions"]),
-        helper.make_node("Unsqueeze", ["positions", "query_axes"], ["query_positions"]),
-        helper.make_node("LessOrEqual", ["key_positions", "query_positions"], ["causal_mask"]),
-        helper.make_node(
+        oh.make_node("Shape", ["input_ids"], ["input_shape"]),
+        oh.make_node("Gather", ["input_shape", "sequence_axis"], ["sequence_length"]),
+        oh.make_node("Shape", ["past_key"], ["past_shape"]),
+        oh.make_node("Gather", ["past_shape", "sequence_axis"], ["past_length"]),
+        oh.make_node("Range", ["zero", "sequence_length", "one"], ["local_positions"]),
+        oh.make_node("Add", ["local_positions", "past_length"], ["positions"]),
+        oh.make_node("Gather", ["embedding", "input_ids"], ["token_embedding"]),
+        oh.make_node("Gather", ["position_embedding", "positions"], ["position_values"]),
+        oh.make_node("Add", ["token_embedding", "position_values"], ["embedded"]),
+        oh.make_node("MatMul", ["embedded", "query_weight"], ["query"]),
+        oh.make_node("MatMul", ["embedded", "key_weight"], ["key"]),
+        oh.make_node("MatMul", ["embedded", "value_weight"], ["value"]),
+        oh.make_node("Concat", ["past_key", "key"], ["present_key"], axis=1),
+        oh.make_node("Concat", ["past_value", "value"], ["present_value"], axis=1),
+        oh.make_node("Transpose", ["present_key"], ["key_transposed"], perm=[0, 2, 1]),
+        oh.make_node("MatMul", ["query", "key_transposed"], ["scores"]),
+        oh.make_node("Mul", ["scores", "attention_scale"], ["scaled_scores"]),
+        oh.make_node("Add", ["past_length", "sequence_length"], ["total_length"]),
+        oh.make_node("Range", ["zero", "total_length", "one"], ["key_positions"]),
+        oh.make_node("Unsqueeze", ["positions", "query_axes"], ["query_positions"]),
+        oh.make_node("LessOrEqual", ["key_positions", "query_positions"], ["causal_mask"]),
+        oh.make_node(
             "Where", ["causal_mask", "scaled_scores", "masked_score"], ["masked_scores"]
         ),
-        helper.make_node("Softmax", ["masked_scores"], ["attention_probabilities"], axis=-1),
-        helper.make_node("MatMul", ["attention_probabilities", "present_value"], ["context"]),
-        helper.make_node("MatMul", ["context", "attention_weight"], ["attention_output"]),
-        helper.make_node("Add", ["embedded", "attention_output"], ["hidden"]),
-        helper.make_node("MatMul", ["hidden", "router_weight"], ["router_3d"]),
-        helper.make_node("Reshape", ["router_3d", "router_shape"], ["router"]),
+        oh.make_node("Softmax", ["masked_scores"], ["attention_probabilities"], axis=-1),
+        oh.make_node("MatMul", ["attention_probabilities", "present_value"], ["context"]),
+        oh.make_node("MatMul", ["context", "attention_weight"], ["attention_output"]),
+        oh.make_node("Add", ["embedded", "attention_output"], ["hidden"]),
+        oh.make_node("MatMul", ["hidden", "router_weight"], ["router_3d"]),
+        oh.make_node("Reshape", ["router_3d", "router_shape"], ["router"]),
         moe_node,
-        helper.make_node("Add", ["hidden", "moe_output"], ["decoder_output"]),
-        helper.make_node("MatMul", ["decoder_output", "lm_head"], ["logits"]),
+        oh.make_node("Add", ["hidden", "moe_output"], ["decoder_output"]),
+        oh.make_node("MatMul", ["decoder_output", "lm_head"], ["logits"]),
     ]
-    model = helper.make_model(
-        helper.make_graph(
+    model = oh.make_model(
+        oh.make_graph(
             nodes,
             "offline-random-int4-moe-decoder",
             [
-                helper.make_tensor_value_info("input_ids", TensorProto.INT64, ["B", "S"]),
-                helper.make_tensor_value_info("past_key", TensorProto.FLOAT, ["B", "P", hidden]),
-                helper.make_tensor_value_info(
-                    "past_value", TensorProto.FLOAT, ["B", "P", hidden]
-                ),
+                oh.make_tensor_value_info("input_ids", TensorProto.INT64, ["B", "S"]),
+                oh.make_tensor_value_info("past_key", TensorProto.FLOAT, ["B", "P", hidden]),
+                oh.make_tensor_value_info("past_value", TensorProto.FLOAT, ["B", "P", hidden]),
             ],
             [
-                helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["B", "S", vocab]),
-                helper.make_tensor_value_info(
-                    "present_key", TensorProto.FLOAT, ["B", "T", hidden]
-                ),
-                helper.make_tensor_value_info(
-                    "present_value", TensorProto.FLOAT, ["B", "T", hidden]
-                ),
+                oh.make_tensor_value_info("logits", TensorProto.FLOAT, ["B", "S", vocab]),
+                oh.make_tensor_value_info("present_key", TensorProto.FLOAT, ["B", "T", hidden]),
+                oh.make_tensor_value_info("present_value", TensorProto.FLOAT, ["B", "T", hidden]),
             ],
-            [numpy_helper.from_array(value, name=name) for name, value in weights.items()],
+            [onh.from_array(value, name=name) for name, value in weights.items()],
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
     for kind in ("key", "value"):
@@ -152,7 +148,7 @@ class TestQMoEDecoder(ExtTestCase):
             self.assertEqual(source.op_type, op)
             if op == "QMoE":
                 attributes = {
-                    attr.name: helper.get_attribute_value(attr) for attr in source.attribute
+                    attr.name: oh.get_attribute_value(attr) for attr in source.attribute
                 }
                 self.assertEqual(attributes["expert_weight_bits"], 4)
                 self.assertEqual(arrays[source.input[2]].dtype, np.uint8)

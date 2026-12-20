@@ -29,7 +29,9 @@ import onnxruntime
 # ``onnx-light`` ships ``onnx_light.onnx`` as a drop-in replacement for the
 # ``onnx`` package; use it to build the models so the example depends on
 # onnx-light rather than onnx.
-from onnx_light.onnx import TensorProto, checker, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto, checker
 from onnx_light.onnx.reference import ReferenceEvaluator
 
 from onnx_light_cpu import register_kernels
@@ -105,34 +107,34 @@ def make_case(trees, features, rows, seed):
         for leaf in range(leaf_count):
             leaf_weights.append(((leaf + tree) % 11 - 5) / (max(trees, 1) * 8.0))
 
-    node = helper.make_node(
+    node = oh.make_node(
         "TreeEnsemble",
         ["X"],
         ["scores"],
         domain="ai.onnx.ml",
         tree_roots=[tree * internal_count for tree in range(trees)],
         nodes_featureids=nodes_featureids,
-        nodes_splits=numpy_helper.from_array(np.asarray(nodes_splits, dtype=np.float32)),
-        nodes_modes=numpy_helper.from_array(np.zeros(len(nodes_splits), dtype=np.uint8)),
+        nodes_splits=onh.from_array(np.asarray(nodes_splits, dtype=np.float32)),
+        nodes_modes=onh.from_array(np.zeros(len(nodes_splits), dtype=np.uint8)),
         nodes_truenodeids=true_ids,
         nodes_falsenodeids=false_ids,
         nodes_trueleafs=true_leafs,
         nodes_falseleafs=false_leafs,
         leaf_targetids=[0] * len(leaf_weights),
-        leaf_weights=numpy_helper.from_array(np.asarray(leaf_weights, dtype=np.float32)),
+        leaf_weights=onh.from_array(np.asarray(leaf_weights, dtype=np.float32)),
         n_targets=1,
         aggregate_function=1,
         post_transform=0,
     )
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         [node],
         f"tree_grid_t{trees}_f{features}_b{rows}",
-        [helper.make_tensor_value_info("X", TensorProto.FLOAT, [rows, features])],
-        [helper.make_tensor_value_info("scores", TensorProto.FLOAT, [rows, 1])],
+        [oh.make_tensor_value_info("X", TensorProto.FLOAT, [rows, features])],
+        [oh.make_tensor_value_info("scores", TensorProto.FLOAT, [rows, 1])],
     )
-    model = helper.make_model(
+    model = oh.make_model(
         graph,
-        opset_imports=[helper.make_opsetid("", 18), helper.make_opsetid("ai.onnx.ml", 5)],
+        opset_imports=[oh.make_opsetid("", 18), oh.make_opsetid("ai.onnx.ml", 5)],
         ir_version=13,
     )
     checker.check_model(model)

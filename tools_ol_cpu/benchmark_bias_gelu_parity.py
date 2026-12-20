@@ -179,7 +179,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     import numpy as np
     import onnxruntime
-    from onnx_light.onnx import TensorProto, helper
+    import onnx_light.onnx.helper as oh
+    from onnx_light.onnx import TensorProto
     from onnx_light.onnx.reference import ReferenceEvaluator
     from onnx_light_cpu import (
         clear_used_kernel_names,
@@ -203,17 +204,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 dtype=np.float32,
             )
             bias.fill(0)
-        model = helper.make_model(
-            helper.make_graph(
-                [helper.make_node("BiasGelu", ["A", "B"], ["C"], domain="com.microsoft")],
+        model = oh.make_model(
+            oh.make_graph(
+                [oh.make_node("BiasGelu", ["A", "B"], ["C"], domain="com.microsoft")],
                 f"bias_gelu_{case_name}",
                 [
-                    helper.make_tensor_value_info("A", TensorProto.FLOAT, shape),
-                    helper.make_tensor_value_info("B", TensorProto.FLOAT, [inner]),
+                    oh.make_tensor_value_info("A", TensorProto.FLOAT, shape),
+                    oh.make_tensor_value_info("B", TensorProto.FLOAT, [inner]),
                 ],
-                [helper.make_tensor_value_info("C", TensorProto.FLOAT, shape)],
+                [oh.make_tensor_value_info("C", TensorProto.FLOAT, shape)],
             ),
-            opset_imports=[helper.make_opsetid("", 18), helper.make_opsetid("com.microsoft", 1)],
+            opset_imports=[oh.make_opsetid("", 18), oh.make_opsetid("com.microsoft", 1)],
             ir_version=13,
         )
         model_bytes = model.SerializeToString()

@@ -8,7 +8,8 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode as BackendTestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_core.graph_builder import GraphBuilder
@@ -23,14 +24,14 @@ from onnx_light_cpu import (
 
 
 def _model(shape, data_type=TensorProto.BOOL):
-    return helper.make_model(
-        helper.make_graph(
-            [helper.make_node("NonZero", ["X"], ["Y"])],
+    return oh.make_model(
+        oh.make_graph(
+            [oh.make_node("NonZero", ["X"], ["Y"])],
             "nonzero",
-            [helper.make_tensor_value_info("X", data_type, shape)],
-            [helper.make_tensor_value_info("Y", TensorProto.INT64, None)],
+            [oh.make_tensor_value_info("X", data_type, shape)],
+            [oh.make_tensor_value_info("Y", TensorProto.INT64, None)],
         ),
-        opset_imports=[helper.make_opsetid("", 13)],
+        opset_imports=[oh.make_opsetid("", 13)],
         ir_version=10,
     )
 

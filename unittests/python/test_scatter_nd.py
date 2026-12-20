@@ -9,7 +9,8 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode as BackendTestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import (
@@ -40,22 +41,18 @@ def _model(
     data_shape, indices_shape, updates_shape, index_type=TensorProto.INT64, reduction=None
 ):
     attributes = {} if reduction is None else {"reduction": reduction}
-    return helper.make_model(
-        helper.make_graph(
-            [
-                helper.make_node(
-                    "ScatterND", ["data", "indices", "updates"], ["output"], **attributes
-                )
-            ],
+    return oh.make_model(
+        oh.make_graph(
+            [oh.make_node("ScatterND", ["data", "indices", "updates"], ["output"], **attributes)],
             "scatternd",
             [
-                helper.make_tensor_value_info("data", TensorProto.FLOAT, data_shape),
-                helper.make_tensor_value_info("indices", index_type, indices_shape),
-                helper.make_tensor_value_info("updates", TensorProto.FLOAT, updates_shape),
+                oh.make_tensor_value_info("data", TensorProto.FLOAT, data_shape),
+                oh.make_tensor_value_info("indices", index_type, indices_shape),
+                oh.make_tensor_value_info("updates", TensorProto.FLOAT, updates_shape),
             ],
-            [helper.make_tensor_value_info("output", TensorProto.FLOAT, data_shape)],
+            [oh.make_tensor_value_info("output", TensorProto.FLOAT, data_shape)],
         ),
-        opset_imports=[helper.make_opsetid("", 18 if reduction is not None else 11)],
+        opset_imports=[oh.make_opsetid("", 18 if reduction is not None else 11)],
         ir_version=10,
     )
 
@@ -84,7 +81,7 @@ def _ort_session(model):
         data_type = value.type.tensor_type.elem_type
         if data_type == TensorProto.INT32:
             target = name + "_int64"
-            nodes.append(helper.make_node("Cast", [name], [target], to=TensorProto.INT64))
+            nodes.append(oh.make_node("Cast", [name], [target], to=TensorProto.INT64))
             renames[name] = target
         elif data_type == TensorProto.BFLOAT16:
             # ORT's NumPy interface cannot consume BF16. Explicitly round to BF16,
@@ -93,8 +90,8 @@ def _ort_session(model):
             rounded, target = name + "_bf16", name + "_float"
             nodes.extend(
                 [
-                    helper.make_node("Cast", [name], [rounded], to=TensorProto.BFLOAT16),
-                    helper.make_node("Cast", [rounded], [target], to=TensorProto.FLOAT),
+                    oh.make_node("Cast", [name], [rounded], to=TensorProto.BFLOAT16),
+                    oh.make_node("Cast", [rounded], [target], to=TensorProto.FLOAT),
                 ]
             )
             renames[name] = target
@@ -113,15 +110,15 @@ def _ort_session(model):
                 node.output.extend(outputs)
             nodes.extend(
                 [
-                    helper.make_node("Cast", [target], [name + "_bf16"], to=TensorProto.BFLOAT16),
-                    helper.make_node("Cast", [name + "_bf16"], [name], to=TensorProto.FLOAT),
+                    oh.make_node("Cast", [target], [name + "_bf16"], to=TensorProto.BFLOAT16),
+                    oh.make_node("Cast", [name + "_bf16"], [name], to=TensorProto.FLOAT),
                 ]
             )
             value.type.tensor_type.elem_type = TensorProto.FLOAT
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         nodes, adapted.graph.name, list(adapted.graph.input), list(adapted.graph.output)
     )
-    adapted = helper.make_model(
+    adapted = oh.make_model(
         graph, opset_imports=list(adapted.opset_import), ir_version=adapted.ir_version
     )
     options = onnxruntime.SessionOptions()

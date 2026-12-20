@@ -14,7 +14,9 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, load, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto, load
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import (
     clear_used_kernel_names,
@@ -38,7 +40,7 @@ def _run_upstream(model, feeds):
         node.input.extend(inputs)
         weights = feeds[inputs[1]]
         ort_model.graph.initializer.append(
-            numpy_helper.from_array(np.zeros(weights.shape[1], dtype=weights.dtype), inputs[2])
+            onh.from_array(np.zeros(weights.shape[1], dtype=weights.dtype), inputs[2])
         )
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
@@ -78,10 +80,10 @@ class TestMicrosoftAttention(ExtTestCase):
                     feeds["attention_bias"] = np.full(
                         (1, 1, length, length), maximum, dtype=np.float32
                     )
-                model = helper.make_model(
-                    helper.make_graph(
+                model = oh.make_model(
+                    oh.make_graph(
                         [
-                            helper.make_node(
+                            oh.make_node(
                                 "Attention",
                                 inputs,
                                 ["output"],
@@ -93,20 +95,16 @@ class TestMicrosoftAttention(ExtTestCase):
                         ],
                         "microsoft-attention-finite-causal",
                         [
-                            helper.make_tensor_value_info(
+                            oh.make_tensor_value_info(
                                 name,
                                 TensorProto.INT32 if name == "mask" else TensorProto.FLOAT,
                                 value.shape,
                             )
                             for name, value in feeds.items()
                         ],
-                        [
-                            helper.make_tensor_value_info(
-                                "output", TensorProto.FLOAT, [1, length, 1]
-                            )
-                        ],
+                        [oh.make_tensor_value_info("output", TensorProto.FLOAT, [1, length, 1])],
                     ),
-                    opset_imports=[helper.make_opsetid("com.microsoft", 1)],
+                    opset_imports=[oh.make_opsetid("com.microsoft", 1)],
                     ir_version=10,
                 )
                 expected = _run_upstream(model, feeds)
@@ -120,10 +118,10 @@ class TestMicrosoftAttention(ExtTestCase):
             "input": np.array([[[1, 0], [0, 1], [1, 1]]], dtype=np.float32),
             "weights": np.array([[1, 0, 0, 1, 1, 0], [0, 1, 1, 0, 0, 1]], dtype=np.float32),
         }
-        model = helper.make_model(
-            helper.make_graph(
+        model = oh.make_model(
+            oh.make_graph(
                 [
-                    helper.make_node(
+                    oh.make_node(
                         "Attention",
                         ["input", "weights", "", "", ""],
                         ["output"],
@@ -134,12 +132,12 @@ class TestMicrosoftAttention(ExtTestCase):
                 ],
                 "microsoft-attention-causal",
                 [
-                    helper.make_tensor_value_info(name, TensorProto.FLOAT, value.shape)
+                    oh.make_tensor_value_info(name, TensorProto.FLOAT, value.shape)
                     for name, value in feeds.items()
                 ],
-                [helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 3, 2])],
+                [oh.make_tensor_value_info("output", TensorProto.FLOAT, [1, 3, 2])],
             ),
-            opset_imports=[helper.make_opsetid("com.microsoft", 1)],
+            opset_imports=[oh.make_opsetid("com.microsoft", 1)],
             ir_version=10,
         )
         expected = _run_upstream(model, feeds)
@@ -202,10 +200,10 @@ class TestMicrosoftAttention(ExtTestCase):
                         np.float32
                     )
                 outputs = ["output", "present"] if with_present else ["output"]
-                model = helper.make_model(
-                    helper.make_graph(
+                model = oh.make_model(
+                    oh.make_graph(
                         [
-                            helper.make_node(
+                            oh.make_node(
                                 "Attention",
                                 inputs,
                                 outputs,
@@ -217,7 +215,7 @@ class TestMicrosoftAttention(ExtTestCase):
                         ],
                         "microsoft-attention",
                         [
-                            helper.make_tensor_value_info(
+                            oh.make_tensor_value_info(
                                 name,
                                 TensorProto.INT32 if name == "mask" else TensorProto.FLOAT,
                                 value.shape,
@@ -225,10 +223,10 @@ class TestMicrosoftAttention(ExtTestCase):
                             for name, value in feeds.items()
                         ],
                         [
-                            helper.make_tensor_value_info("output", TensorProto.FLOAT, [2, 3, 4]),
+                            oh.make_tensor_value_info("output", TensorProto.FLOAT, [2, 3, 4]),
                             *(
                                 [
-                                    helper.make_tensor_value_info(
+                                    oh.make_tensor_value_info(
                                         "present",
                                         TensorProto.FLOAT,
                                         [2, 2, 2, 5 if with_past else 3, 2],
@@ -239,7 +237,7 @@ class TestMicrosoftAttention(ExtTestCase):
                             ),
                         ],
                     ),
-                    opset_imports=[helper.make_opsetid("com.microsoft", 1)],
+                    opset_imports=[oh.make_opsetid("com.microsoft", 1)],
                     ir_version=10,
                 )
                 expected = _run_upstream(model, feeds)
@@ -396,26 +394,22 @@ class TestMicrosoftAttention(ExtTestCase):
                     ]
                     node.input.clear()
                     node.input.extend(inputs)
-                token_cast = helper.make_model(
-                    helper.make_graph(
+                token_cast = oh.make_model(
+                    oh.make_graph(
                         [
-                            helper.make_node(
+                            oh.make_node(
                                 "Cast", ["input_ids"], ["decoder_input_ids"], to=TensorProto.INT32
                             )
                         ],
                         "whisper-token-cast",
+                        [oh.make_tensor_value_info("input_ids", TensorProto.INT64, [None, None])],
                         [
-                            helper.make_tensor_value_info(
-                                "input_ids", TensorProto.INT64, [None, None]
-                            )
-                        ],
-                        [
-                            helper.make_tensor_value_info(
+                            oh.make_tensor_value_info(
                                 "decoder_input_ids", TensorProto.INT32, [None, None]
                             )
                         ],
                     ),
-                    opset_imports=[helper.make_opsetid("", 18)],
+                    opset_imports=[oh.make_opsetid("", 18)],
                 )
                 feeds["input_ids"] = prompt
                 tokens = ReferenceEvaluator(decoder).generate(

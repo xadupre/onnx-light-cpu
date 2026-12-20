@@ -10,7 +10,9 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_core.graph_builder import GraphBuilder
 from onnx_light_cpu import (
@@ -26,15 +28,15 @@ from onnx_light_cpu import (
 
 
 def _gelu_model(dtype, shape, domain="com.microsoft", **attributes):
-    return helper.make_model(
-        helper.make_graph(
-            [helper.make_node("Gelu", ["X"], ["Y"], domain=domain, **attributes)],
+    return oh.make_model(
+        oh.make_graph(
+            [oh.make_node("Gelu", ["X"], ["Y"], domain=domain, **attributes)],
             "gelu",
-            [helper.make_tensor_value_info("X", dtype, shape)],
-            [helper.make_tensor_value_info("Y", dtype, shape)],
+            [oh.make_tensor_value_info("X", dtype, shape)],
+            [oh.make_tensor_value_info("Y", dtype, shape)],
         ),
         ir_version=10,
-        opset_imports=[helper.make_opsetid("", 20), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 20), oh.make_opsetid("com.microsoft", 1)],
     )
 
 
@@ -73,8 +75,8 @@ def _tiny_vision_model(dtype):
         weights[f"{name}.bias"] = rng.normal(0, 0.01, out_width).astype(dtype)
         nodes.extend(
             [
-                helper.make_node("MatMul", [x, f"{name}.weight"], [f"{name}.matmul"]),
-                helper.make_node("Add", [f"{name}.matmul", f"{name}.bias"], [name]),
+                oh.make_node("MatMul", [x, f"{name}.weight"], [f"{name}.matmul"]),
+                oh.make_node("Add", [f"{name}.matmul", f"{name}.bias"], [name]),
             ]
         )
         return name
@@ -83,7 +85,7 @@ def _tiny_vision_model(dtype):
         weights[f"{name}.scale"] = np.ones(32, dtype=dtype)
         weights[f"{name}.bias"] = np.zeros(32, dtype=dtype)
         nodes.append(
-            helper.make_node(
+            oh.make_node(
                 "LayerNormalization",
                 [x, f"{name}.scale", f"{name}.bias"],
                 [name],
@@ -100,38 +102,36 @@ def _tiny_vision_model(dtype):
     weights["attention.scale"] = np.array(32**-0.5, dtype=dtype)
     nodes.extend(
         [
-            helper.make_node("Transpose", [key], ["key_t"], perm=[1, 0]),
-            helper.make_node("MatMul", [query, "key_t"], ["scores"]),
-            helper.make_node("Mul", ["scores", "attention.scale"], ["scaled_scores"]),
-            helper.make_node("Softmax", ["scaled_scores"], ["probabilities"], axis=-1),
-            helper.make_node("MatMul", ["probabilities", value], ["context"]),
+            oh.make_node("Transpose", [key], ["key_t"], perm=[1, 0]),
+            oh.make_node("MatMul", [query, "key_t"], ["scores"]),
+            oh.make_node("Mul", ["scores", "attention.scale"], ["scaled_scores"]),
+            oh.make_node("Softmax", ["scaled_scores"], ["probabilities"], axis=-1),
+            oh.make_node("MatMul", ["probabilities", value], ["context"]),
         ]
     )
     attention = linear("block.proj", "context", 32, 32)
-    nodes.append(helper.make_node("Add", [hidden, attention], ["residual"]))
+    nodes.append(oh.make_node("Add", [hidden, attention], ["residual"]))
     normalized = norm("block.norm2", "residual")
     mlp = linear("block.fc1", normalized, 32, 64)
-    nodes.append(helper.make_node("Gelu", [mlp], ["block.gelu"], domain="com.microsoft"))
+    nodes.append(oh.make_node("Gelu", [mlp], ["block.gelu"], domain="com.microsoft"))
     mlp = linear("block.fc2", "block.gelu", 64, 32)
-    nodes.append(helper.make_node("Add", ["residual", mlp], ["block_output"]))
+    nodes.append(oh.make_node("Add", ["residual", mlp], ["block_output"]))
     normalized = norm("merger.norm", "block_output")
     weights["merge_shape"] = np.array([-1, 128], dtype=np.int64)
-    nodes.append(helper.make_node("Reshape", [normalized, "merge_shape"], ["merged"]))
+    nodes.append(oh.make_node("Reshape", [normalized, "merge_shape"], ["merged"]))
     merger_hidden = linear("merger.fc1", "merged", 128, 128)
-    nodes.append(
-        helper.make_node("Gelu", [merger_hidden], ["merger.gelu"], domain="com.microsoft")
-    )
+    nodes.append(oh.make_node("Gelu", [merger_hidden], ["merger.gelu"], domain="com.microsoft"))
     output = linear("image_features", "merger.gelu", 128, 128)
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             nodes,
             "qwen35_tiny_vision",
-            [helper.make_tensor_value_info("pixel_values", elem_type, ["patches", 96])],
-            [helper.make_tensor_value_info(output, elem_type, ["merged_patches", 128])],
-            [numpy_helper.from_array(value, name) for name, value in weights.items()],
+            [oh.make_tensor_value_info("pixel_values", elem_type, ["patches", 96])],
+            [oh.make_tensor_value_info(output, elem_type, ["merged_patches", 128])],
+            [onh.from_array(value, name) for name, value in weights.items()],
         ),
         ir_version=10,
-        opset_imports=[helper.make_opsetid("", 20), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 20), oh.make_opsetid("com.microsoft", 1)],
     )
 
 

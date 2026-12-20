@@ -9,7 +9,8 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 
 from onnx_light_cpu import (
@@ -24,14 +25,14 @@ assert extension is not None and extension.origin is not None
 assert any(extension.origin.endswith(suffix) for suffix in importlib.machinery.EXTENSION_SUFFIXES)
 assert any(record.op_type == "Abs" for record in registered_kernels())
 
-model = helper.make_model(
-    helper.make_graph(
-        [helper.make_node("Abs", ["X"], ["Y"])],
+model = oh.make_model(
+    oh.make_graph(
+        [oh.make_node("Abs", ["X"], ["Y"])],
         "wheel_registration",
-        [helper.make_tensor_value_info("X", TensorProto.FLOAT, [2])],
-        [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [2])],
+        [oh.make_tensor_value_info("X", TensorProto.FLOAT, [2])],
+        [oh.make_tensor_value_info("Y", TensorProto.FLOAT, [2])],
     ),
-    opset_imports=[helper.make_opsetid("", 18)],
+    opset_imports=[oh.make_opsetid("", 18)],
 )
 session = ReferenceEvaluator(model)
 assert register_kernels_for_session(session) > 0

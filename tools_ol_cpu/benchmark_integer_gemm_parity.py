@@ -69,13 +69,14 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 def _build_case(case: IntegerGemmCase, rng: Any) -> tuple[bytes, dict[str, Any]]:
     import numpy
-    from onnx_light.onnx import TensorProto, checker, helper
+    import onnx_light.onnx.helper as oh
+    from onnx_light.onnx import TensorProto, checker
 
     a = rng.integers(0, 256, size=(case.m, case.k), dtype=numpy.uint8)
     b = rng.integers(-128, 128, size=(case.k, case.n), dtype=numpy.int8)
     inputs = [
-        helper.make_tensor_value_info("A", TensorProto.UINT8, a.shape),
-        helper.make_tensor_value_info("B", TensorProto.INT8, b.shape),
+        oh.make_tensor_value_info("A", TensorProto.UINT8, a.shape),
+        oh.make_tensor_value_info("B", TensorProto.INT8, b.shape),
     ]
     feeds = {"A": a, "B": b}
     node_inputs = ["A", "B"]
@@ -85,18 +86,18 @@ def _build_case(case: IntegerGemmCase, rng: Any) -> tuple[bytes, dict[str, Any]]
     ):
         node_inputs.append(name if value is not None else "")
         if value is not None:
-            inputs.append(helper.make_tensor_value_info(name, dtype, ()))
+            inputs.append(oh.make_tensor_value_info(name, dtype, ()))
             feeds[name] = numpy.array(value, dtype=npdtype)
     while not node_inputs[-1]:
         node_inputs.pop()
-    node = helper.make_node("MatMulInteger", node_inputs, ["Y"])
-    graph = helper.make_graph(
+    node = oh.make_node("MatMulInteger", node_inputs, ["Y"])
+    graph = oh.make_graph(
         [node],
         f"integer_gemm_parity_{case.name}",
         inputs,
-        [helper.make_tensor_value_info("Y", TensorProto.INT32, (case.m, case.n))],
+        [oh.make_tensor_value_info("Y", TensorProto.INT32, (case.m, case.n))],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=13)
+    model = oh.make_model(graph, opset_imports=[oh.make_opsetid("", 18)], ir_version=13)
     checker.check_model(model)
     return model.SerializeToString(), feeds
 

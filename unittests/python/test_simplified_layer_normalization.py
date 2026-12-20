@@ -18,7 +18,8 @@ import ml_dtypes
 import numpy as np
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_core.graph_builder import GraphBuilder
 from onnx_light.onnx_core.optimization import GraphGraph
@@ -59,13 +60,13 @@ def _model(
     epsilon=1.0e-5,
 ):
     outputs = ["Y"] if statistics is None else ["Y", statistics]
-    graph_outputs = [helper.make_tensor_value_info("Y", scale_type, None)]
+    graph_outputs = [oh.make_tensor_value_info("Y", scale_type, None)]
     if statistics:
-        graph_outputs.append(helper.make_tensor_value_info(statistics, stash_type, None))
-    return helper.make_model(
-        helper.make_graph(
+        graph_outputs.append(oh.make_tensor_value_info(statistics, stash_type, None))
+    return oh.make_model(
+        oh.make_graph(
             [
-                helper.make_node(
+                oh.make_node(
                     _OP,
                     ["X", "Scale"],
                     outputs,
@@ -77,12 +78,12 @@ def _model(
             ],
             "experimental-normalization",
             [
-                helper.make_tensor_value_info("X", x_type, list(x_shape)),
-                helper.make_tensor_value_info("Scale", scale_type, list(scale_shape)),
+                oh.make_tensor_value_info("X", x_type, list(x_shape)),
+                oh.make_tensor_value_info("Scale", scale_type, list(scale_shape)),
             ],
             graph_outputs,
         ),
-        opset_imports=[helper.make_opsetid(domain, 23)],
+        opset_imports=[oh.make_opsetid(domain, 23)],
         ir_version=13,
     )
 
@@ -126,38 +127,38 @@ class TestSimplifiedLayerNormalization(ExtTestCase):
             skip = domain == "com.microsoft"
             names = ["X", "R", "W"] if skip else ["X", "W"]
             nodes = [
-                helper.make_node("Cast", [name], [f"{name}32"], to=TensorProto.FLOAT)
+                oh.make_node("Cast", [name], [f"{name}32"], to=TensorProto.FLOAT)
                 for name in names
             ]
             nodes.extend(
                 [
-                    helper.make_node(
+                    oh.make_node(
                         "SkipSimplifiedLayerNormalization" if skip else _OP,
                         [f"{name}32" for name in names],
                         ["normalized"],
                         domain=domain,
                         epsilon=1.0e-5,
                     ),
-                    helper.make_node("Cast", ["normalized"], ["Y"], to=TensorProto.FLOAT16),
+                    oh.make_node("Cast", ["normalized"], ["Y"], to=TensorProto.FLOAT16),
                 ]
             )
             opsets = [
-                helper.make_opsetid("", 23),
-                helper.make_opsetid("com.microsoft", 1),
+                oh.make_opsetid("", 23),
+                oh.make_opsetid("com.microsoft", 1),
             ]
             if domain == "ai.onnx":
-                opsets.append(helper.make_opsetid("ai.onnx", 23))
-            model = helper.make_model(
-                helper.make_graph(
+                opsets.append(oh.make_opsetid("ai.onnx", 23))
+            model = oh.make_model(
+                oh.make_graph(
                     nodes,
                     "cast-normalization",
                     [
-                        helper.make_tensor_value_info(
+                        oh.make_tensor_value_info(
                             name, TensorProto.FLOAT16, [4] if name == "W" else [2, 4]
                         )
                         for name in names
                     ],
-                    [helper.make_tensor_value_info("Y", TensorProto.FLOAT16, [2, 4])],
+                    [oh.make_tensor_value_info("Y", TensorProto.FLOAT16, [2, 4])],
                 ),
                 opset_imports=opsets,
             )

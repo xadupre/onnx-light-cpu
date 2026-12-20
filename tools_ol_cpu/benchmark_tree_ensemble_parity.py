@@ -295,7 +295,9 @@ def render_comparison_table(results: Sequence[dict[str, Any]]) -> str:
 
 def _build_case(case: TreeEnsembleCase, seed: int) -> tuple[bytes, dict[str, Any]]:
     import numpy as np
-    from onnx_light.onnx import TensorProto, checker, helper, numpy_helper
+    import onnx_light.onnx.helper as oh
+    import onnx_light.onnx.numpy_helper as onh
+    from onnx_light.onnx import TensorProto, checker
 
     dtype = np.float32 if case.dtype == "float32" else np.float64
     tensor_type = TensorProto.FLOAT if case.dtype == "float32" else TensorProto.DOUBLE
@@ -346,14 +348,14 @@ def _build_case(case: TreeEnsembleCase, seed: int) -> tuple[bytes, dict[str, Any
     attributes: dict[str, Any] = {
         "tree_roots": [tree * internal_count for tree in range(case.trees)],
         "nodes_featureids": nodes_featureids,
-        "nodes_splits": numpy_helper.from_array(np.asarray(nodes_splits, dtype=dtype)),
-        "nodes_modes": numpy_helper.from_array(np.asarray(nodes_modes, dtype=np.uint8)),
+        "nodes_splits": onh.from_array(np.asarray(nodes_splits, dtype=dtype)),
+        "nodes_modes": onh.from_array(np.asarray(nodes_modes, dtype=np.uint8)),
         "nodes_truenodeids": true_ids,
         "nodes_falsenodeids": false_ids,
         "nodes_trueleafs": true_leafs,
         "nodes_falseleafs": false_leafs,
         "leaf_targetids": leaf_targetids,
-        "leaf_weights": numpy_helper.from_array(np.asarray(leaf_weights, dtype=dtype)),
+        "leaf_weights": onh.from_array(np.asarray(leaf_weights, dtype=dtype)),
         "n_targets": case.outputs,
         "aggregate_function": 1,
         "post_transform": {
@@ -364,29 +366,27 @@ def _build_case(case: TreeEnsembleCase, seed: int) -> tuple[bytes, dict[str, Any
         }[case.transform],
     }
     if membership_values:
-        attributes["membership_values"] = numpy_helper.from_array(
+        attributes["membership_values"] = onh.from_array(
             np.asarray(membership_values, dtype=dtype)
         )
 
-    nodes = [
-        helper.make_node("TreeEnsemble", ["X"], ["scores"], domain="ai.onnx.ml", **attributes)
-    ]
-    outputs = [helper.make_tensor_value_info("scores", tensor_type, [case.rows, case.outputs])]
+    nodes = [oh.make_node("TreeEnsemble", ["X"], ["scores"], domain="ai.onnx.ml", **attributes)]
+    outputs = [oh.make_tensor_value_info("scores", tensor_type, [case.rows, case.outputs])]
 
     rng = np.random.default_rng(seed)
     if case.membership:
         values = rng.integers(-2, 3, size=(case.rows, case.features)).astype(dtype)
     else:
         values = rng.standard_normal((case.rows, case.features)).astype(dtype)
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         nodes,
         f"tree_parity_{case.name}",
-        [helper.make_tensor_value_info("X", tensor_type, [case.rows, case.features])],
+        [oh.make_tensor_value_info("X", tensor_type, [case.rows, case.features])],
         outputs,
     )
-    model = helper.make_model(
+    model = oh.make_model(
         graph,
-        opset_imports=[helper.make_opsetid("", 18), helper.make_opsetid("ai.onnx.ml", 5)],
+        opset_imports=[oh.make_opsetid("", 18), oh.make_opsetid("ai.onnx.ml", 5)],
         ir_version=13,
     )
     checker.check_model(model)
