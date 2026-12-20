@@ -56,7 +56,7 @@ Operators and types
      - BOOL
      - Byte-valued boolean inversion; ONNX BOOL tensors are not bit-packed.
    * - ``Tanh``
-     - FLOAT, FLOAT16, BFLOAT16
+     - FLOAT, DOUBLE, FLOAT16, BFLOAT16
      - Portable ``std::tanh`` and runtime-selected AVX2/FMA or AVX-512;
        low-precision conversion uses bounded worker-local storage.
 
@@ -98,7 +98,8 @@ Tanh and logit softcapping
 
 ``ai.onnx::Tanh`` preserves the input shape and element type, including scalar
 and empty tensors. It supports in-place compute, signed zero, subnormals, NaNs,
-and infinities (mapped to signed one). FP16 and BF16 compute in FP32 and round
+and infinities (mapped to signed one). DOUBLE uses double-precision
+``std::tanh``. FP16 and BF16 compute in FP32 and round
 once on output. Each worker uses at most a 1,024-element FP32 conversion block;
 there is no full-tensor intermediate beyond the output.
 

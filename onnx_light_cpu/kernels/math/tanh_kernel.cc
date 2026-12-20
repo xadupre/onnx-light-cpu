@@ -50,6 +50,9 @@ void TanhKernel::operator()(const Tensor &x, Tensor &output) const {
   case DataType::FLOAT:
     ml_cpu_compute::TanhFloat32(x.AsFloat(), output.AsFloat(), count);
     return;
+  case DataType::DOUBLE:
+    ml_cpu_compute::TanhFloat64(x.AsDouble(), output.AsDouble(), count);
+    return;
   case DataType::FLOAT16:
     ml_cpu_compute::TanhFloat16(reinterpret_cast<const std::uint16_t *>(x.bytes()),
                                 reinterpret_cast<std::uint16_t *>(output.mutable_bytes()), count);
@@ -60,7 +63,7 @@ void TanhKernel::operator()(const Tensor &x, Tensor &output) const {
     return;
   default:
     throw std::invalid_argument(
-        "onnx_light_cpu::Tanh: only FLOAT, FLOAT16 and BFLOAT16 are supported.");
+        "onnx_light_cpu::Tanh: only FLOAT, DOUBLE, FLOAT16 and BFLOAT16 are supported.");
   }
 }
 
@@ -87,7 +90,7 @@ void RegisterTanhKernel() {
   info.op_type = "Tanh";
   info.device = ONNX_LIGHT_NAMESPACE::core::symbolic::Device::kCPU;
   info.kernel_name = TanhKernel::kName;
-  info.types = {DataType::FLOAT, DataType::FLOAT16, DataType::BFLOAT16};
+  info.types = {DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16, DataType::BFLOAT16};
   RegisterKernel(std::move(info), std::move(factory));
 }
 

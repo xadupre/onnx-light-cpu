@@ -171,6 +171,7 @@ void ExpBFloat16WithTuning(const uint16_t *input, uint16_t *output, std::size_t 
 /// Elementwise tanh with runtime dispatch and executor-owned range scheduling.
 /// Supports unaligned buffers, exact in-place operation, and null buffers when count is zero.
 void TanhFloat32(const float *input, float *output, std::size_t count);
+void TanhFloat64(const double *input, double *output, std::size_t count);
 void TanhFloat16(const std::uint16_t *input, std::uint16_t *output, std::size_t count);
 void TanhBFloat16(const std::uint16_t *input, std::uint16_t *output, std::size_t count);
 /// Serial contiguous-range reference and ISA implementation (no executor dispatch).

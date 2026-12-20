@@ -9,6 +9,7 @@ import numpy as np
 import onnxruntime as ort
 from onnx_light.ext_test_case import ExtTestCase
 from onnx_light.onnx import TensorProto, helper
+from onnx_light.onnx.backend import TestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 
 from onnx_light_cpu import (
@@ -17,6 +18,20 @@ from onnx_light_cpu import (
     set_kernel_usage_recording,
     used_kernel_names,
 )
+
+
+def _double_backend_reference():
+    (case,) = collect_test_cases_by_name("^test_cc_tanh_double$", mode=TestMode.TEST)
+    (dataset,) = case.data_sets
+    (tensor,) = dataset.inputs
+    x = np.frombuffer(tensor.raw_data(), dtype=np.float64).reshape(tuple(tensor.shape))
+    feeds = {case.model.graph.input[0].name: x}
+    # Resolve and run the built-in kernel before other tests register CPU kernels globally.
+    expected = ReferenceEvaluator(case.model).run(None, feeds)[0]
+    return case.model, feeds, expected
+
+
+_DOUBLE_MODEL, _DOUBLE_FEEDS, _DOUBLE_EXPECTED = _double_backend_reference()
 
 
 def _model(dtype, shape, softcap=False):
@@ -68,7 +83,17 @@ class TestTanh(ExtTestCase):
     def test_registration(self):
         kernel = next(k for k in registered_kernels() if k.op_type == "Tanh")
         self.assertEqual(kernel.domain, "ai.onnx")
-        self.assertEqual(set(kernel.types), {"FLOAT", "FLOAT16", "BFLOAT16"})
+        self.assertEqual(set(kernel.types), {"FLOAT", "DOUBLE", "FLOAT16", "BFLOAT16"})
+
+    def test_double_backend_case(self):
+        session = ReferenceEvaluator(_DOUBLE_MODEL)
+        register_kernel_for_session(session, "", "Tanh")
+        set_kernel_usage_recording(session, True)
+        (actual,) = session.run(None, _DOUBLE_FEEDS)
+        self.assertIn("onnx_light_cpu::Tanh", used_kernel_names(session))
+        self.assertEqual(actual.dtype, np.float64)
+        self.assertEqual(actual.shape, _DOUBLE_EXPECTED.shape)
+        np.testing.assert_allclose(actual, _DOUBLE_EXPECTED, rtol=1e-15, atol=0)
 
     def test_onnxruntime_parity(self):
         for dtype, proto in (

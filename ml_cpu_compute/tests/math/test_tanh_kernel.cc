@@ -11,6 +11,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -91,6 +92,7 @@ TEST(TanhKernel, EmptyNullBuffers) {
   for (const auto kernel : FloatKernels()) {
     kernel(nullptr, nullptr, 0);
   }
+  ml_cpu_compute::TanhFloat64(nullptr, nullptr, 0);
   ml_cpu_compute::TanhFloat16(nullptr, nullptr, 0);
   ml_cpu_compute::TanhBFloat16(nullptr, nullptr, 0);
 }
@@ -333,6 +335,37 @@ struct InlineExecutor {
     }
   }
 };
+
+TEST(TanhKernel, Float64PrecisionAndExecutorRanges) {
+  InlineExecutor executor;
+  const ml_cpu_compute::ExecutionExecutorView view{&executor, 4, InlineExecutor::Run};
+  const ml_cpu_compute::ExecutionExecutorScope scope(&view);
+  const double tiny = std::numeric_limits<double>::denorm_min();
+  const double inf = std::numeric_limits<double>::infinity();
+  const double values[]{
+      std::nextafter(0.25, 1.0), -0.0, tiny, -inf, inf, std::numeric_limits<double>::quiet_NaN()};
+  std::vector<double> input(65537);
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    input[i] = values[i % std::size(values)];
+  }
+  double single;
+  ml_cpu_compute::TanhFloat64(input.data(), &single, 1);
+  EXPECT_EQ(executor.dispatches, 0);
+  EXPECT_DOUBLE_EQ(single, std::tanh(values[0]));
+  ml_cpu_compute::TanhFloat64(input.data(), input.data(), input.size());
+  EXPECT_EQ(executor.dispatches, 1);
+  EXPECT_GT(executor.blocks, 1);
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    const double expected = std::tanh(values[i % std::size(values)]);
+    if (std::isnan(expected)) {
+      EXPECT_TRUE(std::isnan(input[i]));
+    } else if (std::isnormal(expected)) {
+      EXPECT_DOUBLE_EQ(input[i], expected);
+    } else {
+      EXPECT_EQ(std::bit_cast<std::uint64_t>(input[i]), std::bit_cast<std::uint64_t>(expected));
+    }
+  }
+}
 
 TEST(TanhKernel, ExecutorSmallLargeAndNestedRanges) {
   for (const std::size_t count : {202048, 1048579}) {
