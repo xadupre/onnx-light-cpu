@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, load, numpy_helper, save
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto, load, save
 
 from tools_ol_cpu._model_generation import (
     YOBX_DIRECTORY,
@@ -47,60 +49,58 @@ def _make_model(
 
         dtype = ml_dtypes.bfloat16
     inputs = [
-        helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
-        helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
+        oh.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"]),
+        oh.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "total"]),
     ]
     if position_ids:
         inputs.append(
-            helper.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"])
+            oh.make_tensor_value_info("position_ids", TensorProto.INT64, [1, "sequence"])
         )
-    outputs = [helper.make_tensor_value_info("logits", fp_type, [1, "sequence", 7])]
+    outputs = [oh.make_tensor_value_info("logits", fp_type, [1, "sequence", 7])]
     activation = "rotary_hidden" if rotary else "hidden"
     nodes = [
-        helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
-        helper.make_node("MatMul", [activation, "weight"], ["logits"]),
-        helper.make_node("Unsqueeze", [activation, "axes"], ["cache"]),
+        oh.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
+        oh.make_node("MatMul", [activation, "weight"], ["logits"]),
+        oh.make_node("Unsqueeze", [activation, "axes"], ["cache"]),
     ]
     if rotary:
         nodes[1:1] = [
-            helper.make_node("Cast", ["position_ids"], ["positions_float"], to=TensorProto.FLOAT),
-            helper.make_node("Mul", ["positions_float", "rotary.inv_freq"], ["freqs"]),
-            helper.make_node("Cos", ["freqs"], ["cos_float"]),
-            helper.make_node("Cast", ["cos_float"], ["cos"], to=fp_type),
-            helper.make_node("Unsqueeze", ["cos", "last_axis"], ["cos_expanded"]),
-            helper.make_node("Add", ["hidden", "cos_expanded"], ["rotary_hidden"]),
+            oh.make_node("Cast", ["position_ids"], ["positions_float"], to=TensorProto.FLOAT),
+            oh.make_node("Mul", ["positions_float", "rotary.inv_freq"], ["freqs"]),
+            oh.make_node("Cos", ["freqs"], ["cos_float"]),
+            oh.make_node("Cast", ["cos_float"], ["cos"], to=fp_type),
+            oh.make_node("Unsqueeze", ["cos", "last_axis"], ["cos_expanded"]),
+            oh.make_node("Add", ["hidden", "cos_expanded"], ["rotary_hidden"]),
         ]
     for layer in range(layers):
         cache = "cache" if layer == 0 else "negative_cache"
         if layer == 1:
-            nodes.append(helper.make_node("Neg", ["cache"], [cache]))
+            nodes.append(oh.make_node("Neg", ["cache"], [cache]))
         for kind in ("key", "value"):
             past, present = f"past_key_values.{layer}.{kind}", f"present.{layer}.{kind}"
-            inputs.append(helper.make_tensor_value_info(past, fp_type, [1, 1, "past", 4]))
-            outputs.append(helper.make_tensor_value_info(present, fp_type, [1, 1, "total", 4]))
-            nodes.append(helper.make_node("Concat", [past, cache], [present], axis=2))
-    model = helper.make_model(
-        helper.make_graph(
+            inputs.append(oh.make_tensor_value_info(past, fp_type, [1, 1, "past", 4]))
+            outputs.append(oh.make_tensor_value_info(present, fp_type, [1, 1, "total", 4]))
+            nodes.append(oh.make_node("Concat", [past, cache], [present], axis=2))
+    model = oh.make_model(
+        oh.make_graph(
             nodes,
             "tiny-llm-benchmark-test",
             inputs,
             outputs,
             initializer=[
-                numpy_helper.from_array(
-                    rng.standard_normal((7, 4)).astype(dtype), name="embedding"
-                ),
-                numpy_helper.from_array(rng.standard_normal((4, 7)).astype(dtype), name="weight"),
-                numpy_helper.from_array(np.array([1], dtype=np.int64), name="axes"),
+                onh.from_array(rng.standard_normal((7, 4)).astype(dtype), name="embedding"),
+                onh.from_array(rng.standard_normal((4, 7)).astype(dtype), name="weight"),
+                onh.from_array(np.array([1], dtype=np.int64), name="axes"),
             ],
         ),
-        opset_imports=[helper.make_opsetid("", 18)],
+        opset_imports=[oh.make_opsetid("", 18)],
         ir_version=10,
     )
     if rotary:
         model.graph.initializer.extend(
             [
-                numpy_helper.from_array(np.array(0.01, dtype=np.float32), name="rotary.inv_freq"),
-                numpy_helper.from_array(np.array([-1], dtype=np.int64), name="last_axis"),
+                onh.from_array(np.array(0.01, dtype=np.float32), name="rotary.inv_freq"),
+                onh.from_array(np.array([-1], dtype=np.int64), name="last_axis"),
             ]
         )
     if bindings:

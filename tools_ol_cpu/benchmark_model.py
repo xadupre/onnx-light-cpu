@@ -85,7 +85,8 @@ def _model_path(model, directory, dtype, source_dtype="float32", precision_model
 
 def _convert_model(model, destination, dtype, verbose=0):
     """Stores a copy of the FP32 model whose FLOAT tensors use ``dtype``."""
-    from onnx_light.onnx import TensorProto, load, numpy_helper, save
+    import onnx_light.onnx.numpy_helper as onh
+    from onnx_light.onnx import TensorProto, load, save
 
     target = {"float16": TensorProto.FLOAT16, "bfloat16": TensorProto.BFLOAT16}[dtype]
     _progress(verbose, "Conversion: loading model and external weights", level=2)
@@ -97,8 +98,8 @@ def _convert_model(model, destination, dtype, verbose=0):
             value.type.tensor_type.elem_type = target
 
     def cast(tensor):
-        array = numpy_helper.to_array(tensor).astype(_numpy_dtype(dtype))
-        return numpy_helper.from_array(array, name=str(tensor.name))
+        array = onh.to_array(tensor).astype(_numpy_dtype(dtype))
+        return onh.from_array(array, name=str(tensor.name))
 
     initializers = [cast(t) if t.data_type == 1 else t for t in graph.initializer]
     del graph.initializer[:]

@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_py._onnxpykernels import runtime
 
@@ -36,25 +37,25 @@ def build_case(name, shape, indices, rng):
 
 
 def model_for(shape, feeds, reduction):
-    node = helper.make_node(
+    node = oh.make_node(
         "ScatterND", ["data", "indices", "updates"], ["output"], reduction=reduction
     )
     inputs = [
-        helper.make_tensor_value_info(name, dtype, array.shape)
+        oh.make_tensor_value_info(name, dtype, array.shape)
         for name, dtype, array in (
             ("data", TensorProto.FLOAT, feeds["data"]),
             ("indices", TensorProto.INT64, feeds["indices"]),
             ("updates", TensorProto.FLOAT, feeds["updates"]),
         )
     ]
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             [node],
             "scatternd_bench",
             inputs,
-            [helper.make_tensor_value_info("output", TensorProto.FLOAT, shape)],
+            [oh.make_tensor_value_info("output", TensorProto.FLOAT, shape)],
         ),
-        opset_imports=[helper.make_opsetid("", 18)],
+        opset_imports=[oh.make_opsetid("", 18)],
         ir_version=10,
     )
 

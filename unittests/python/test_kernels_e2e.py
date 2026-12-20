@@ -49,7 +49,8 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, inliner
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto, inliner
 from onnx_light.onnx.backend import (
     TestMode,
     collect_test_cases,
@@ -286,18 +287,18 @@ _LOW_PRECISION_AFFINE_DTYPES = (
 def _make_low_precision_affine_model_and_feeds(
     op_type, version, x_shape, parameter_shape, attributes, tensor_type, dtype
 ):
-    node = helper.make_node(op_type, ["X", "Scale", "B"], ["Y"], **attributes)
-    graph = helper.make_graph(
+    node = oh.make_node(op_type, ["X", "Scale", "B"], ["Y"], **attributes)
+    graph = oh.make_graph(
         [node],
         "low_precision_affine_rounding",
         [
-            helper.make_tensor_value_info("X", tensor_type, x_shape),
-            helper.make_tensor_value_info("Scale", tensor_type, parameter_shape),
-            helper.make_tensor_value_info("B", tensor_type, parameter_shape),
+            oh.make_tensor_value_info("X", tensor_type, x_shape),
+            oh.make_tensor_value_info("Scale", tensor_type, parameter_shape),
+            oh.make_tensor_value_info("B", tensor_type, parameter_shape),
         ],
-        [helper.make_tensor_value_info("Y", tensor_type, x_shape)],
+        [oh.make_tensor_value_info("Y", tensor_type, x_shape)],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", version)])
+    model = oh.make_model(graph, opset_imports=[oh.make_opsetid("", version)])
     feeds = {
         "X": np.asarray([-3.0, -2.0, -1.0, -0.5], dtype=dtype).reshape(x_shape),
         "Scale": np.full(parameter_shape, 0.05, dtype=dtype),
@@ -368,24 +369,24 @@ _LOW_PRECISION_AFFINE_BUILTIN_SESSIONS = _collect_low_precision_affine_builtin_s
 
 
 def _make_group_normalization_opset18_double_model_and_feeds():
-    node = helper.make_node(
+    node = oh.make_node(
         "GroupNormalization",
         ["X", "scale", "bias"],
         ["Y"],
         num_groups=1,
         epsilon=1.0,
     )
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         [node],
         "group_normalization_opset18_double",
         [
-            helper.make_tensor_value_info("X", TensorProto.DOUBLE, [1, 1, 4]),
-            helper.make_tensor_value_info("scale", TensorProto.DOUBLE, [1]),
-            helper.make_tensor_value_info("bias", TensorProto.DOUBLE, [1]),
+            oh.make_tensor_value_info("X", TensorProto.DOUBLE, [1, 1, 4]),
+            oh.make_tensor_value_info("scale", TensorProto.DOUBLE, [1]),
+            oh.make_tensor_value_info("bias", TensorProto.DOUBLE, [1]),
         ],
-        [helper.make_tensor_value_info("Y", TensorProto.DOUBLE, [1, 1, 4])],
+        [oh.make_tensor_value_info("Y", TensorProto.DOUBLE, [1, 1, 4])],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)])
+    model = oh.make_model(graph, opset_imports=[oh.make_opsetid("", 18)])
     feeds = {
         "X": np.asarray(
             [10000000.1, 10000000.2, 10000000.3, 10000000.4],
@@ -500,14 +501,14 @@ class TestExtensionImportOrder(ExtTestCase):
 class TestKernelUsage(ExtTestCase):
     @staticmethod
     def _session(op_type="Abs"):
-        model = helper.make_model(
-            helper.make_graph(
-                [helper.make_node(op_type, ["X"], ["Y"])],
+        model = oh.make_model(
+            oh.make_graph(
+                [oh.make_node(op_type, ["X"], ["Y"])],
                 "kernel_usage",
-                [helper.make_tensor_value_info("X", TensorProto.FLOAT, [2])],
-                [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [2])],
+                [oh.make_tensor_value_info("X", TensorProto.FLOAT, [2])],
+                [oh.make_tensor_value_info("Y", TensorProto.FLOAT, [2])],
             ),
-            opset_imports=[helper.make_opsetid("", 18)],
+            opset_imports=[oh.make_opsetid("", 18)],
         )
         session = ReferenceEvaluator(model, cpu_execution={"num_threads": 1})
         register_kernel_for_session(session, "", op_type)
@@ -785,10 +786,10 @@ class TestBackendCases(ExtTestCase):
             for reduction in (None, "none", "add", "mul", "min", "max", "unknown"):
                 with self.subTest(domain=domain, reduction=reduction):
                     attributes = {} if reduction is None else {"reduction": reduction}
-                    model = helper.make_model(
-                        helper.make_graph(
+                    model = oh.make_model(
+                        oh.make_graph(
                             [
-                                helper.make_node(
+                                oh.make_node(
                                     "ScatterND",
                                     ["data", "indices", "updates"],
                                     ["output"],
@@ -798,17 +799,13 @@ class TestBackendCases(ExtTestCase):
                             ],
                             "scatternd_eligibility",
                             [
-                                helper.make_tensor_value_info("data", TensorProto.FLOAT, [3, 2]),
-                                helper.make_tensor_value_info(
-                                    "indices", TensorProto.INT64, [1, 1]
-                                ),
-                                helper.make_tensor_value_info(
-                                    "updates", TensorProto.FLOAT, [1, 2]
-                                ),
+                                oh.make_tensor_value_info("data", TensorProto.FLOAT, [3, 2]),
+                                oh.make_tensor_value_info("indices", TensorProto.INT64, [1, 1]),
+                                oh.make_tensor_value_info("updates", TensorProto.FLOAT, [1, 2]),
                             ],
-                            [helper.make_tensor_value_info("output", TensorProto.FLOAT, [3, 2])],
+                            [oh.make_tensor_value_info("output", TensorProto.FLOAT, [3, 2])],
                         ),
-                        opset_imports=[helper.make_opsetid(domain, 18)],
+                        opset_imports=[oh.make_opsetid(domain, 18)],
                     )
                     actual = _case_is_applicable(
                         SimpleNamespace(model=model), kernel, TensorProto
@@ -1141,7 +1138,7 @@ class TestBackendCases(ExtTestCase):
         for dtype in (TensorProto.FLOAT, TensorProto.FLOAT16, TensorProto.BFLOAT16):
             with self.subTest(dtype=dtype):
                 inputs = [
-                    helper.make_tensor_value_info(name, dtype, shape)
+                    oh.make_tensor_value_info(name, dtype, shape)
                     for name, shape in (
                         ("query", ["B", "S", 8]),
                         ("key", ["B", "S", 4]),
@@ -1151,13 +1148,11 @@ class TestBackendCases(ExtTestCase):
                 ]
                 inputs.extend(
                     [
-                        helper.make_tensor_value_info("seqlens_k", TensorProto.INT32, ["B"]),
-                        helper.make_tensor_value_info(
-                            "total_sequence_length", TensorProto.INT32, []
-                        ),
+                        oh.make_tensor_value_info("seqlens_k", TensorProto.INT32, ["B"]),
+                        oh.make_tensor_value_info("total_sequence_length", TensorProto.INT32, []),
                     ]
                 )
-                node = helper.make_node(
+                node = oh.make_node(
                     "GroupQueryAttention",
                     [
                         "query",
@@ -1178,16 +1173,16 @@ class TestBackendCases(ExtTestCase):
                     num_heads=2,
                     kv_num_heads=1,
                 )
-                model = helper.make_model(
-                    helper.make_graph(
+                model = oh.make_model(
+                    oh.make_graph(
                         [node],
                         "gqa-head-sink",
                         inputs,
-                        [helper.make_tensor_value_info("output", dtype, None)],
+                        [oh.make_tensor_value_info("output", dtype, None)],
                     ),
                     opset_imports=[
-                        helper.make_opsetid("", 23),
-                        helper.make_opsetid("com.microsoft", 1),
+                        oh.make_opsetid("", 23),
+                        oh.make_opsetid("com.microsoft", 1),
                     ],
                     ir_version=10,
                 )
@@ -1274,7 +1269,7 @@ class TestBackendCases(ExtTestCase):
         for tc in cases:
             with self.subTest(tc=tc.name):
                 attributes = {
-                    attr.name: helper.get_attribute_value(attr)
+                    attr.name: oh.get_attribute_value(attr)
                     for attr in tc.model.graph.node[0].attribute
                 }
                 assert attributes["num_heads"] == 32
@@ -1333,11 +1328,11 @@ class TestBackendCases(ExtTestCase):
                     )
                 }
                 inputs = [
-                    helper.make_tensor_value_info("query", tensor_type, [1, "sequence", 4096]),
-                    helper.make_tensor_value_info("key", tensor_type, [1, "sequence", 256]),
-                    helper.make_tensor_value_info("value", tensor_type, [1, "sequence", 256]),
-                    helper.make_tensor_value_info("seqlens_k", TensorProto.INT32, [1]),
-                    helper.make_tensor_value_info("total_sequence_length", TensorProto.INT32, []),
+                    oh.make_tensor_value_info("query", tensor_type, [1, "sequence", 4096]),
+                    oh.make_tensor_value_info("key", tensor_type, [1, "sequence", 256]),
+                    oh.make_tensor_value_info("value", tensor_type, [1, "sequence", 256]),
+                    oh.make_tensor_value_info("seqlens_k", TensorProto.INT32, [1]),
+                    oh.make_tensor_value_info("total_sequence_length", TensorProto.INT32, []),
                 ]
                 nodes, outputs = [], []
                 feeds = {
@@ -1348,8 +1343,7 @@ class TestBackendCases(ExtTestCase):
                 for layer, window in enumerate((2048, 2048, 2048, -1)):
                     source_node = tc.model.graph.node[0]
                     attributes = {
-                        attr.name: helper.get_attribute_value(attr)
-                        for attr in source_node.attribute
+                        attr.name: oh.get_attribute_value(attr) for attr in source_node.attribute
                     }
                     attributes["local_window_size"] = window
                     node_inputs = list(source_node.input)
@@ -1357,7 +1351,7 @@ class TestBackendCases(ExtTestCase):
                     for slot, name in ((3, "past_key"), (4, "past_value")):
                         node_inputs[slot] = f"{name}_{layer}"
                         inputs.append(
-                            helper.make_tensor_value_info(
+                            oh.make_tensor_value_info(
                                 node_inputs[slot], tensor_type, [1, 2, "past_length", 128]
                             )
                         )
@@ -1366,9 +1360,9 @@ class TestBackendCases(ExtTestCase):
                         shape = (
                             [1, "sequence", 4096] if slot == 0 else [1, 2, "total_length", 128]
                         )
-                        outputs.append(helper.make_tensor_value_info(name, tensor_type, shape))
+                        outputs.append(oh.make_tensor_value_info(name, tensor_type, shape))
                     nodes.append(
-                        helper.make_node(
+                        oh.make_node(
                             source_node.op_type,
                             node_inputs,
                             node_outputs,
@@ -1376,11 +1370,11 @@ class TestBackendCases(ExtTestCase):
                             **attributes,
                         )
                     )
-                model = helper.make_model(
-                    helper.make_graph(nodes, "gqa_mixed_windows", inputs, outputs),
+                model = oh.make_model(
+                    oh.make_graph(nodes, "gqa_mixed_windows", inputs, outputs),
                     opset_imports=[
-                        helper.make_opsetid("", 23),
-                        helper.make_opsetid("com.microsoft", 1),
+                        oh.make_opsetid("", 23),
+                        oh.make_opsetid("com.microsoft", 1),
                     ],
                 )
                 light_session = ReferenceEvaluator(model)
@@ -1573,17 +1567,17 @@ class TestBackendCases(ExtTestCase):
                 rng = np.random.default_rng(0)
                 a = rng.standard_normal((size, size)).astype(np.float32)
                 b = rng.standard_normal((size, size)).astype(np.float32)
-                graph = helper.make_graph(
-                    [helper.make_node("Gemm", ["A", "B"], ["Y"], alpha=1.0, beta=1.0)],
+                graph = oh.make_graph(
+                    [oh.make_node("Gemm", ["A", "B"], ["Y"], alpha=1.0, beta=1.0)],
                     "gemm",
                     [
-                        helper.make_tensor_value_info("A", TensorProto.FLOAT, [size, size]),
-                        helper.make_tensor_value_info("B", TensorProto.FLOAT, [size, size]),
+                        oh.make_tensor_value_info("A", TensorProto.FLOAT, [size, size]),
+                        oh.make_tensor_value_info("B", TensorProto.FLOAT, [size, size]),
                     ],
-                    [helper.make_tensor_value_info("Y", TensorProto.FLOAT, None)],
+                    [oh.make_tensor_value_info("Y", TensorProto.FLOAT, None)],
                 )
-                model = helper.make_model(
-                    graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=13
+                model = oh.make_model(
+                    graph, opset_imports=[oh.make_opsetid("", 18)], ir_version=13
                 )
                 sess = ReferenceEvaluator(model)
                 (y,) = sess.run(None, {"A": a, "B": b})

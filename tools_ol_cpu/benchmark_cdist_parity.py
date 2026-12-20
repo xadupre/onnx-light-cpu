@@ -185,7 +185,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     import numpy as np
     import onnxruntime
-    from onnx_light.onnx import TensorProto, helper
+    import onnx_light.onnx.helper as oh
+    from onnx_light.onnx import TensorProto
     from onnx_light.onnx.reference import ReferenceEvaluator
     from onnx_light_cpu import (
         __version__,
@@ -212,23 +213,23 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 if args.metric and metric not in args.metric:
                     continue
                 a, b = _make_inputs(case, dtype, random)
-                model = helper.make_model(
-                    helper.make_graph(
+                model = oh.make_model(
+                    oh.make_graph(
                         [
-                            helper.make_node(
+                            oh.make_node(
                                 "CDist", ["A", "B"], ["C"], domain="com.microsoft", metric=metric
                             )
                         ],
                         f"cdist_{case.name}_{dtype}_{metric}",
                         [
-                            helper.make_tensor_value_info("A", tensor_type, [case.m, case.n]),
-                            helper.make_tensor_value_info("B", tensor_type, [case.k, case.n]),
+                            oh.make_tensor_value_info("A", tensor_type, [case.m, case.n]),
+                            oh.make_tensor_value_info("B", tensor_type, [case.k, case.n]),
                         ],
-                        [helper.make_tensor_value_info("C", tensor_type, [case.m, case.k])],
+                        [oh.make_tensor_value_info("C", tensor_type, [case.m, case.k])],
                     ),
                     opset_imports=[
-                        helper.make_opsetid("", 18),
-                        helper.make_opsetid("com.microsoft", 1),
+                        oh.make_opsetid("", 18),
+                        oh.make_opsetid("com.microsoft", 1),
                     ],
                     ir_version=13,
                 )

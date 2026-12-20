@@ -294,7 +294,9 @@ def _output_shape(case: GemmCase) -> tuple[int, ...]:
 
 def _build_case(case: GemmCase, dtype_name: str, rng: Any) -> tuple[bytes, dict[str, Any]]:
     import numpy as np
-    from onnx_light.onnx import TensorProto, checker, helper, numpy_helper
+    import onnx_light.onnx.helper as oh
+    import onnx_light.onnx.numpy_helper as onh
+    from onnx_light.onnx import TensorProto, checker
 
     dtype = {
         "float32": np.float32,
@@ -313,36 +315,36 @@ def _build_case(case: GemmCase, dtype_name: str, rng: Any) -> tuple[bytes, dict[
     a = rng.standard_normal(a_shape).astype(dtype)
     b = rng.standard_normal(b_shape).astype(dtype)
 
-    inputs = [helper.make_tensor_value_info("A", tensor_type, a_shape)]
+    inputs = [oh.make_tensor_value_info("A", tensor_type, a_shape)]
     feeds: dict[str, Any] = {"A": a}
     initializers = []
     if case.constant_b:
-        initializers.append(numpy_helper.from_array(b, name="B"))
+        initializers.append(onh.from_array(b, name="B"))
     else:
-        inputs.append(helper.make_tensor_value_info("B", tensor_type, b_shape))
+        inputs.append(oh.make_tensor_value_info("B", tensor_type, b_shape))
         feeds["B"] = b
 
     node_inputs = ["A", "B"]
     if case.bias != "none":
         bias_shape = _bias_shape(case)
         bias = rng.standard_normal(bias_shape or ()).astype(dtype)
-        inputs.append(helper.make_tensor_value_info("C", tensor_type, bias_shape))
+        inputs.append(oh.make_tensor_value_info("C", tensor_type, bias_shape))
         feeds["C"] = bias
         node_inputs.append("C")
 
     node_attributes = {}
     if case.operator == "Gemm":
         node_attributes = {"transA": int(case.trans_a), "transB": int(case.trans_b)}
-    node = helper.make_node(case.operator, node_inputs, ["Y"], **node_attributes)
+    node = oh.make_node(case.operator, node_inputs, ["Y"], **node_attributes)
     output_shape = _output_shape(case)
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         [node],
         f"gemm_parity_{case.name}_{dtype_name}",
         inputs,
-        [helper.make_tensor_value_info("Y", tensor_type, output_shape)],
+        [oh.make_tensor_value_info("Y", tensor_type, output_shape)],
         initializer=initializers,
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=13)
+    model = oh.make_model(graph, opset_imports=[oh.make_opsetid("", 18)], ir_version=13)
     checker.check_model(model)
     return model.SerializeToString(), feeds
 

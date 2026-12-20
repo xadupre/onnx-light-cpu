@@ -141,7 +141,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         os.sched_setaffinity(0, selected_cpus)
     import numpy as np
     import onnxruntime
-    from onnx_light.onnx import TensorProto, helper
+    import onnx_light.onnx.helper as oh
+    from onnx_light.onnx import TensorProto
     from onnx_light.onnx.reference import ReferenceEvaluator
     from onnx_light_cpu import register_kernels
 
@@ -156,14 +157,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             values = np.linspace(-8, 8, size, dtype=np.float32)
             if operator == "Log":
                 values = np.exp(values)
-            model = helper.make_model(
-                helper.make_graph(
-                    [helper.make_node(operator, ["X"], ["Y"])],
+            model = oh.make_model(
+                oh.make_graph(
+                    [oh.make_node(operator, ["X"], ["Y"])],
                     f"{operator.lower()}_parity_{size}",
-                    [helper.make_tensor_value_info("X", TensorProto.FLOAT, [size])],
-                    [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [size])],
+                    [oh.make_tensor_value_info("X", TensorProto.FLOAT, [size])],
+                    [oh.make_tensor_value_info("Y", TensorProto.FLOAT, [size])],
                 ),
-                opset_imports=[helper.make_opsetid("", 18)],
+                opset_imports=[oh.make_opsetid("", 18)],
                 ir_version=13,  # Freeze the model for the onnx-light runtime.
             )
             feeds = {"X": values}

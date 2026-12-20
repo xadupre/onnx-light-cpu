@@ -273,7 +273,8 @@ def test_registered_attention_reports_actual_execution_paths():
 
     import ml_dtypes
     import numpy as np
-    from onnx_light.onnx import TensorProto, helper
+    import onnx_light.onnx.helper as oh
+    from onnx_light.onnx import TensorProto
     from onnx_light.onnx.reference import ReferenceEvaluator
 
     from onnx_light_cpu import (
@@ -312,17 +313,17 @@ def test_registered_attention_reports_actual_execution_paths():
             attrs = {"q_num_heads": 2, "kv_num_heads": 2} if rank3 else {}
             if materialized:
                 attrs["softmax_precision"] = TensorProto.DOUBLE
-            model = helper.make_model(
-                helper.make_graph(
-                    [helper.make_node("Attention", ["Q", "K", "V"], ["Y"], **attrs)],
+            model = oh.make_model(
+                oh.make_graph(
+                    [oh.make_node("Attention", ["Q", "K", "V"], ["Y"], **attrs)],
                     "attention_path",
                     [
-                        helper.make_tensor_value_info(name, tensor_type, shape)
+                        oh.make_tensor_value_info(name, tensor_type, shape)
                         for name, shape in shapes.items()
                     ],
-                    [helper.make_tensor_value_info("Y", tensor_type, shapes["Q"])],
+                    [oh.make_tensor_value_info("Y", tensor_type, shapes["Q"])],
                 ),
-                opset_imports=[helper.make_opsetid("", 23)],
+                opset_imports=[oh.make_opsetid("", 23)],
             )
             session = ReferenceEvaluator(model, cpu_execution={"num_threads": 1})
             feeds = {name: np.full(shape, 0.25, dtype=dtype) for name, shape in shapes.items()}

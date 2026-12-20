@@ -11,7 +11,9 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import (
@@ -26,34 +28,34 @@ _PREFIX = "^test_cpu_skip_layer_normalization_"
 def _decoder_model(dtype, shape=(1, 2, 4)):
     storage = np.float32 if dtype == TensorProto.FLOAT else np.float16
     weight = np.eye(shape[-1], dtype=storage)
-    node = helper.make_node(
+    node = oh.make_node(
         _OP,
         ["input", "skip", "gamma", "beta", "bias"],
         ["normalized", "", "", "residual"],
         domain="com.microsoft",
         epsilon=1.0e-5,
     )
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             [
                 node,
-                helper.make_node("MatMul", ["normalized", "weight"], ["decoded"]),
+                oh.make_node("MatMul", ["normalized", "weight"], ["decoded"]),
             ],
             "decoder-skip-layer-normalization",
             [
-                helper.make_tensor_value_info("input", dtype, shape),
-                helper.make_tensor_value_info("skip", dtype, shape),
-                helper.make_tensor_value_info("gamma", dtype, [shape[-1]]),
-                helper.make_tensor_value_info("beta", dtype, [shape[-1]]),
-                helper.make_tensor_value_info("bias", dtype, [shape[-1]]),
+                oh.make_tensor_value_info("input", dtype, shape),
+                oh.make_tensor_value_info("skip", dtype, shape),
+                oh.make_tensor_value_info("gamma", dtype, [shape[-1]]),
+                oh.make_tensor_value_info("beta", dtype, [shape[-1]]),
+                oh.make_tensor_value_info("bias", dtype, [shape[-1]]),
             ],
             [
-                helper.make_tensor_value_info("decoded", dtype, shape),
-                helper.make_tensor_value_info("residual", dtype, shape),
+                oh.make_tensor_value_info("decoded", dtype, shape),
+                oh.make_tensor_value_info("residual", dtype, shape),
             ],
-            [numpy_helper.from_array(weight, name="weight")],
+            [onh.from_array(weight, name="weight")],
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
 

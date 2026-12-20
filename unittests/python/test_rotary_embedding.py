@@ -9,7 +9,8 @@ import unittest
 import numpy as np
 import onnxruntime
 
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_core.graph_builder import GraphBuilder
 from onnx_light.ext_test_case import ExtTestCase
@@ -34,7 +35,7 @@ def _model(domain, x_shape, cache_shape, positions_shape, interleaved, rotary_di
         "positions": positions_shape,
     }
     inputs = [
-        helper.make_tensor_value_info(
+        oh.make_tensor_value_info(
             name,
             TensorProto.INT64 if name == "positions" else TensorProto.FLOAT,
             shapes[name],
@@ -44,14 +45,14 @@ def _model(domain, x_shape, cache_shape, positions_shape, interleaved, rotary_di
     attrs = {"interleaved": int(interleaved), "rotary_embedding_dim": rotary_dim}
     if heads:
         attrs["num_heads"] = heads
-    return helper.make_model(
-        helper.make_graph(
-            [helper.make_node("RotaryEmbedding", names, ["Y"], domain=domain, **attrs)],
+    return oh.make_model(
+        oh.make_graph(
+            [oh.make_node("RotaryEmbedding", names, ["Y"], domain=domain, **attrs)],
             "rotary-embedding",
             inputs,
-            [helper.make_tensor_value_info("Y", TensorProto.FLOAT, x_shape)],
+            [oh.make_tensor_value_info("Y", TensorProto.FLOAT, x_shape)],
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
 

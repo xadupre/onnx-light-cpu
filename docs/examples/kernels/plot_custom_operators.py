@@ -13,20 +13,22 @@ import math
 
 import numpy as np
 
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import operator_schema_lookup, register_kernels
 
 
 def make_model():
     """Builds a model containing the custom operators."""
-    graph = helper.make_graph(
+    graph = oh.make_graph(
         [
-            helper.make_node(
+            oh.make_node(
                 "CDist", ["A", "B"], ["distances"], domain="com.microsoft", metric="euclidean"
             ),
-            helper.make_node("BiasGelu", ["X", "bias"], ["activated"], domain="com.microsoft"),
-            helper.make_node(
+            oh.make_node("BiasGelu", ["X", "bias"], ["activated"], domain="com.microsoft"),
+            oh.make_node(
                 "MatMulNBits",
                 ["M", "packed_weights", "scales"],
                 ["projection"],
@@ -37,7 +39,7 @@ def make_model():
                 block_size=32,
                 accuracy_level=4,
             ),
-            helper.make_node(
+            oh.make_node(
                 "QMoE",
                 ["projection", "router", "experts1", "scales1", "", "experts2", "scales2"],
                 ["moe"],
@@ -48,7 +50,7 @@ def make_model():
                 normalize_routing_weights=1,
                 activation_type="relu",
             ),
-            helper.make_node(
+            oh.make_node(
                 "LinearAttention",
                 ["Q", "K", "V"],
                 ["attention", "state"],
@@ -61,27 +63,27 @@ def make_model():
         ],
         "custom-operators",
         [
-            helper.make_tensor_value_info("A", TensorProto.FLOAT, [None, None]),
-            helper.make_tensor_value_info("B", TensorProto.FLOAT, [None, None]),
-            helper.make_tensor_value_info("X", TensorProto.FLOAT, [None, None]),
-            helper.make_tensor_value_info("bias", TensorProto.FLOAT, [None]),
-            helper.make_tensor_value_info("M", TensorProto.FLOAT, [None, 32]),
-            helper.make_tensor_value_info("packed_weights", TensorProto.UINT8, [2, 1, 16]),
-            helper.make_tensor_value_info("scales", TensorProto.FLOAT, [2, 1]),
-            helper.make_tensor_value_info("Q", TensorProto.FLOAT, [1, 2, 2]),
-            helper.make_tensor_value_info("K", TensorProto.FLOAT, [1, 2, 2]),
-            helper.make_tensor_value_info("V", TensorProto.FLOAT, [1, 2, 1]),
+            oh.make_tensor_value_info("A", TensorProto.FLOAT, [None, None]),
+            oh.make_tensor_value_info("B", TensorProto.FLOAT, [None, None]),
+            oh.make_tensor_value_info("X", TensorProto.FLOAT, [None, None]),
+            oh.make_tensor_value_info("bias", TensorProto.FLOAT, [None]),
+            oh.make_tensor_value_info("M", TensorProto.FLOAT, [None, 32]),
+            oh.make_tensor_value_info("packed_weights", TensorProto.UINT8, [2, 1, 16]),
+            oh.make_tensor_value_info("scales", TensorProto.FLOAT, [2, 1]),
+            oh.make_tensor_value_info("Q", TensorProto.FLOAT, [1, 2, 2]),
+            oh.make_tensor_value_info("K", TensorProto.FLOAT, [1, 2, 2]),
+            oh.make_tensor_value_info("V", TensorProto.FLOAT, [1, 2, 1]),
         ],
         [
-            helper.make_tensor_value_info("distances", TensorProto.FLOAT, [None, None]),
-            helper.make_tensor_value_info("activated", TensorProto.FLOAT, [None, None]),
-            helper.make_tensor_value_info("projection", TensorProto.FLOAT, [None, 2]),
-            helper.make_tensor_value_info("attention", TensorProto.FLOAT, [1, 2, 1]),
-            helper.make_tensor_value_info("state", TensorProto.FLOAT, [1, 1, 2, 1]),
-            helper.make_tensor_value_info("moe", TensorProto.FLOAT, [1, 2]),
+            oh.make_tensor_value_info("distances", TensorProto.FLOAT, [None, None]),
+            oh.make_tensor_value_info("activated", TensorProto.FLOAT, [None, None]),
+            oh.make_tensor_value_info("projection", TensorProto.FLOAT, [None, 2]),
+            oh.make_tensor_value_info("attention", TensorProto.FLOAT, [1, 2, 1]),
+            oh.make_tensor_value_info("state", TensorProto.FLOAT, [1, 1, 2, 1]),
+            oh.make_tensor_value_info("moe", TensorProto.FLOAT, [1, 2]),
         ],
         [
-            numpy_helper.from_array(value, name=name)
+            onh.from_array(value, name=name)
             for name, value in {
                 "router": np.zeros((1, 2), dtype=np.float32),
                 "experts1": np.full((2, 2, 1), 0x89, dtype=np.uint8),
@@ -91,11 +93,11 @@ def make_model():
             }.items()
         ],
     )
-    return helper.make_model(
+    return oh.make_model(
         graph,
         opset_imports=[
-            helper.make_opsetid("", 20),
-            helper.make_opsetid("com.microsoft", 1),
+            oh.make_opsetid("", 20),
+            oh.make_opsetid("com.microsoft", 1),
         ],
         ir_version=13,
     )

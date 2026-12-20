@@ -8,7 +8,8 @@ import ml_dtypes
 import numpy as np
 import onnxruntime as ort
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 
@@ -35,28 +36,28 @@ _DOUBLE_MODEL, _DOUBLE_FEEDS, _DOUBLE_EXPECTED = _double_backend_reference()
 
 
 def _model(dtype, shape, softcap=False):
-    nodes = [helper.make_node("Tanh", ["X"], ["Y"])]
+    nodes = [oh.make_node("Tanh", ["X"], ["Y"])]
     initializers = []
     if softcap:
         initializers = [
-            helper.make_tensor("scale", dtype, [], [0.19611613513818404]),
-            helper.make_tensor("cap", dtype, [], [20]),
+            oh.make_tensor("scale", dtype, [], [0.19611613513818404]),
+            oh.make_tensor("cap", dtype, [], [20]),
         ]
         nodes = [
-            helper.make_node("Mul", ["X", "scale"], ["scaled"]),
-            helper.make_node("Div", ["scaled", "cap"], ["uncapped"]),
-            helper.make_node("Tanh", ["uncapped"], ["capped"]),
-            helper.make_node("Mul", ["capped", "cap"], ["Y"]),
+            oh.make_node("Mul", ["X", "scale"], ["scaled"]),
+            oh.make_node("Div", ["scaled", "cap"], ["uncapped"]),
+            oh.make_node("Tanh", ["uncapped"], ["capped"]),
+            oh.make_node("Mul", ["capped", "cap"], ["Y"]),
         ]
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             nodes,
             "tanh",
-            [helper.make_tensor_value_info("X", dtype, shape)],
-            [helper.make_tensor_value_info("Y", dtype, shape)],
+            [oh.make_tensor_value_info("X", dtype, shape)],
+            [oh.make_tensor_value_info("Y", dtype, shape)],
             initializer=initializers,
         ),
-        opset_imports=[helper.make_opsetid("", 13)],
+        opset_imports=[oh.make_opsetid("", 13)],
         ir_version=10,
     )
 

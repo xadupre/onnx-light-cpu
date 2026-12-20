@@ -132,17 +132,19 @@ def make_inputs(m, k, n, dtype, block_size=BLOCK_SIZE, seed=548, bits=4):
 
 
 def make_model(m, k, n, dtype, packed, scales, block_size=BLOCK_SIZE, accuracy_level=0, bits=4):
-    from onnx_light.onnx import TensorProto, helper, numpy_helper
+    import onnx_light.onnx.helper as oh
+    import onnx_light.onnx.numpy_helper as onh
+    from onnx_light.onnx import TensorProto
 
     element = {
         "float32": TensorProto.FLOAT,
         "float16": TensorProto.FLOAT16,
         "bfloat16": TensorProto.BFLOAT16,
     }[dtype]
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             [
-                helper.make_node(
+                oh.make_node(
                     "MatMulNBits",
                     ["A", "B", "scales"],
                     ["Y"],
@@ -155,14 +157,14 @@ def make_model(m, k, n, dtype, packed, scales, block_size=BLOCK_SIZE, accuracy_l
                 )
             ],
             "muse_glimmer_int4_projection",
-            [helper.make_tensor_value_info("A", element, [m, k])],
-            [helper.make_tensor_value_info("Y", element, [m, n])],
+            [oh.make_tensor_value_info("A", element, [m, k])],
+            [oh.make_tensor_value_info("Y", element, [m, n])],
             initializer=[
-                numpy_helper.from_array(packed, name="B"),
-                numpy_helper.from_array(scales, name="scales"),
+                onh.from_array(packed, name="B"),
+                onh.from_array(scales, name="scales"),
             ],
         ),
-        opset_imports=[helper.make_opsetid("", 21), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 21), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
 

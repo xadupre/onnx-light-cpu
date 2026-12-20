@@ -10,7 +10,9 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light.onnx_core.graph_builder import GraphBuilder
 from onnx_light_cpu import (
@@ -51,10 +53,10 @@ def _embedding(
         packed_shape[-1] * (8 // bits),
     ]
     output_type = TensorProto.FLOAT if dtype == np.float32 else TensorProto.FLOAT16
-    model = helper.make_model(
-        helper.make_graph(
+    model = oh.make_model(
+        oh.make_graph(
             [
-                helper.make_node(
+                oh.make_node(
                     "GatherBlockQuantized",
                     names,
                     ["embeddings"],
@@ -66,17 +68,17 @@ def _embedding(
             ],
             "packed-embedding",
             [
-                helper.make_tensor_value_info(
+                oh.make_tensor_value_info(
                     "input_ids",
                     TensorProto.INT64 if index_dtype == np.int64 else TensorProto.INT32,
                     list(indices_shape),
                 )
             ],
-            [helper.make_tensor_value_info("embeddings", output_type, output_shape)],
-            [numpy_helper.from_array(value, name) for name, value in weights.items()],
+            [oh.make_tensor_value_info("embeddings", output_type, output_shape)],
+            [onh.from_array(value, name) for name, value in weights.items()],
         ),
         ir_version=10,
-        opset_imports=[helper.make_opsetid("", 21), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 21), oh.make_opsetid("com.microsoft", 1)],
     )
     return model
 
@@ -191,7 +193,7 @@ class TestGatherBlockQuantized(ExtTestCase):
                 "scales": np.ones((3, 2), dtype=np.float32),
                 "zeros": np.zeros((3, 1), dtype=np.uint8),
             }[tensor.name]
-            tensor.CopyFrom(numpy_helper.from_array(array, tensor.name))
+            tensor.CopyFrom(onh.from_array(array, tensor.name))
         register_kernels_global()
         actual = ReferenceEvaluator(model).run(
             None, {"input_ids": np.array([[0, 1]], dtype=np.int64)}
@@ -233,7 +235,7 @@ class TestGatherBlockQuantized(ExtTestCase):
             with self.subTest(parameter=name, shape=array.shape, dtype=array.dtype):
                 model = _embedding()
                 tensor = next(value for value in model.graph.initializer if value.name == name)
-                tensor.CopyFrom(numpy_helper.from_array(array, name))
+                tensor.CopyFrom(onh.from_array(array, name))
                 with self.assertRaises((ValueError, RuntimeError)):
                     _cpu(model).run(None, {"input_ids": np.zeros((2, 3), dtype=np.int64)})
 
@@ -245,45 +247,45 @@ class TestGatherBlockQuantized(ExtTestCase):
                     embedding = _embedding((256, 256 // (8 // bits)), (1, "sequence"), bits=bits)
                     nodes = []
                     decoder_inputs = [
-                        helper.make_tensor_value_info(
+                        oh.make_tensor_value_info(
                             "embeddings", TensorProto.FLOAT, [1, "sequence", 256]
                         ),
-                        helper.make_tensor_value_info(
+                        oh.make_tensor_value_info(
                             "position_ids", TensorProto.INT64, [3, 1, "sequence"]
                         ),
                     ]
                     hidden = "embeddings"
                     if image:
                         decoder_inputs.append(
-                            helper.make_tensor_value_info(
+                            oh.make_tensor_value_info(
                                 "image_features", TensorProto.FLOAT, [1, 1, 256]
                             )
                         )
                         nodes.append(
-                            helper.make_node(
+                            oh.make_node(
                                 "Add", ["embeddings", "image_features"], ["image_hidden"]
                             )
                         )
                         hidden = "image_hidden"
-                    nodes.append(helper.make_node("MatMul", [hidden, "head"], ["logits"]))
-                    decoder = helper.make_model(
-                        helper.make_graph(
+                    nodes.append(oh.make_node("MatMul", [hidden, "head"], ["logits"]))
+                    decoder = oh.make_model(
+                        oh.make_graph(
                             nodes,
                             "split-decoder",
                             decoder_inputs,
                             [
-                                helper.make_tensor_value_info(
+                                oh.make_tensor_value_info(
                                     "logits", TensorProto.FLOAT, [1, "sequence", 256]
                                 )
                             ],
                             [
-                                numpy_helper.from_array(
+                                onh.from_array(
                                     rng.normal(size=(256, 256)).astype(np.float32), "head"
                                 )
                             ],
                         ),
                         ir_version=10,
-                        opset_imports=[helper.make_opsetid("", 21)],
+                        opset_imports=[oh.make_opsetid("", 21)],
                     )
                     ort_embedding, ort_decoder = _ort(embedding), _ort(decoder)
                     prompt = np.array([[2, 5]], dtype=np.int64)

@@ -11,7 +11,9 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper, numpy_helper
+import onnx_light.onnx.helper as oh
+import onnx_light.onnx.numpy_helper as onh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import register_kernel_for_session
 
@@ -29,7 +31,7 @@ def _moe_node(inputs, activation="swiglu", k=2, normalize=True):
             activation_alpha=1.702,
             activation_beta=1.0,
         )
-    return helper.make_node("MoE", inputs, ["output"], domain="com.microsoft", **attributes)
+    return oh.make_node("MoE", inputs, ["output"], domain="com.microsoft", **attributes)
 
 
 def _model(shape, dtype, activation="swiglu", k=2, normalize=True):
@@ -54,14 +56,14 @@ def _model(shape, dtype, activation="swiglu", k=2, normalize=True):
         "bias2": rng.normal(size=(experts, hidden)).astype(numpy_dtype),
     }
     names = ["input", "router", "fc1", "bias1", "fc2", "bias2"]
-    model = helper.make_model(
-        helper.make_graph(
+    model = oh.make_model(
+        oh.make_graph(
             [_moe_node([*names, "", ""], activation, k, normalize)],
             "moe-parity",
-            [helper.make_tensor_value_info(name, dtype, arrays[name].shape) for name in names],
-            [helper.make_tensor_value_info("output", dtype, shape)],
+            [oh.make_tensor_value_info(name, dtype, arrays[name].shape) for name in names],
+            [oh.make_tensor_value_info("output", dtype, shape)],
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
     return model, arrays
@@ -97,21 +99,21 @@ def _decoder():
         "router_shape": np.array([-1, experts], dtype=np.int64),
     }
     nodes = [
-        helper.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
-        helper.make_node("MatMul", ["hidden", "router_weight"], ["router_3d"]),
-        helper.make_node("Reshape", ["router_3d", "router_shape"], ["router"]),
+        oh.make_node("Gather", ["embedding", "input_ids"], ["hidden"]),
+        oh.make_node("MatMul", ["hidden", "router_weight"], ["router_3d"]),
+        oh.make_node("Reshape", ["router_3d", "router_shape"], ["router"]),
         _moe_node(["hidden", "router", "fc1", "bias1", "fc2", "bias2", "", ""]),
-        helper.make_node("MatMul", ["output", "lm_head"], ["logits"]),
+        oh.make_node("MatMul", ["output", "lm_head"], ["logits"]),
     ]
-    return helper.make_model(
-        helper.make_graph(
+    return oh.make_model(
+        oh.make_graph(
             nodes,
             "reduced-gpt-oss-decoder",
-            [helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"])],
-            [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, "sequence", vocab])],
-            [numpy_helper.from_array(value, name=name) for name, value in weights.items()],
+            [oh.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "sequence"])],
+            [oh.make_tensor_value_info("logits", TensorProto.FLOAT, [1, "sequence", vocab])],
+            [onh.from_array(value, name=name) for name, value in weights.items()],
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
 

@@ -134,7 +134,7 @@ class TestMatMulNBitsConstantParity(ExtTestCase):
     def test_supported_quantization_contracts_match_ort(self):
         import numpy as np
         import onnxruntime as ort
-        from onnx_light.onnx import numpy_helper
+        import onnx_light.onnx.numpy_helper as onh
         from onnx_light.onnx.reference import ReferenceEvaluator
         from onnx_light_cpu import register_kernel_for_session
 
@@ -148,9 +148,7 @@ class TestMatMulNBitsConstantParity(ExtTestCase):
                 if zero is not None:
                     model.graph.node[0].input.append("zero_points")
                     model.graph.initializer.append(
-                        numpy_helper.from_array(
-                            np.full((3, 1), zero, dtype=np.uint8), name="zero_points"
-                        )
+                        onh.from_array(np.full((3, 1), zero, dtype=np.uint8), name="zero_points")
                     )
                 oracle = ort.InferenceSession(
                     model.SerializeToString(),
@@ -165,7 +163,8 @@ class TestMatMulNBitsConstantParity(ExtTestCase):
 
     def test_rejects_unsupported_quantization_contracts(self):
         import numpy as np
-        from onnx_light.onnx import helper, numpy_helper
+        import onnx_light.onnx.helper as oh
+        import onnx_light.onnx.numpy_helper as onh
         from onnx_light.onnx.reference import ReferenceEvaluator
         from onnx_light_cpu import register_kernel_for_session
 
@@ -184,14 +183,14 @@ class TestMatMulNBitsConstantParity(ExtTestCase):
                 if option == "g_idx":
                     node.input.extend(["", "g_idx"])
                     model.graph.initializer.append(
-                        numpy_helper.from_array(np.arange(64, dtype=np.int32) // 32, name="g_idx")
+                        onh.from_array(np.arange(64, dtype=np.int32) // 32, name="g_idx")
                     )
                 elif option in {"block_size", "accuracy_level"}:
                     for attribute in node.attribute:
                         if attribute.name == option:
                             attribute.i = value
                 elif option == "weight_prepacked":
-                    node.attribute.append(helper.make_attribute("weight_prepacked", value))
+                    node.attribute.append(oh.make_attribute("weight_prepacked", value))
                 with self.assertRaisesRegex((ValueError, RuntimeError), message):
                     session = ReferenceEvaluator(model)
                     register_kernel_for_session(session, "com.microsoft", "MatMulNBits")

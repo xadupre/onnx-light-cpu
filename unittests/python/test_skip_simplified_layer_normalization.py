@@ -11,7 +11,8 @@ import numpy as np
 import onnxruntime
 
 from onnx_light.ext_test_case import ExtTestCase
-from onnx_light.onnx import TensorProto, helper
+import onnx_light.onnx.helper as oh
+from onnx_light.onnx import TensorProto
 from onnx_light.onnx.backend import TestMode, collect_test_cases_by_name
 from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import (
@@ -34,19 +35,19 @@ _IMPLEMENTATIONS = (
 def _model(dtype=TensorProto.FLOAT, shape=(2, 2), bias=False, residual=True, epsilon=0.0):
     """Builds a model preserving omitted bias and statistics slots."""
     inputs = [
-        helper.make_tensor_value_info("input", dtype, shape),
-        helper.make_tensor_value_info("skip", dtype, shape),
-        helper.make_tensor_value_info("gamma", dtype, [shape[-1]]),
+        oh.make_tensor_value_info("input", dtype, shape),
+        oh.make_tensor_value_info("skip", dtype, shape),
+        oh.make_tensor_value_info("gamma", dtype, [shape[-1]]),
     ]
     if bias:
-        inputs.append(helper.make_tensor_value_info("bias", dtype, [shape[-1]]))
-    outputs = [helper.make_tensor_value_info("output", dtype, shape)]
+        inputs.append(oh.make_tensor_value_info("bias", dtype, [shape[-1]]))
+    outputs = [oh.make_tensor_value_info("output", dtype, shape)]
     if residual:
-        outputs.append(helper.make_tensor_value_info("sum", dtype, shape))
-    return helper.make_model(
-        helper.make_graph(
+        outputs.append(oh.make_tensor_value_info("sum", dtype, shape))
+    return oh.make_model(
+        oh.make_graph(
             [
-                helper.make_node(
+                oh.make_node(
                     _OP,
                     ["input", "skip", "gamma", "bias" if bias else ""],
                     ["output", "", "", "sum"] if residual else ["output"],
@@ -58,7 +59,7 @@ def _model(dtype=TensorProto.FLOAT, shape=(2, 2), bias=False, residual=True, eps
             inputs,
             outputs,
         ),
-        opset_imports=[helper.make_opsetid("", 23), helper.make_opsetid("com.microsoft", 1)],
+        opset_imports=[oh.make_opsetid("", 23), oh.make_opsetid("com.microsoft", 1)],
         ir_version=10,
     )
 
@@ -230,8 +231,8 @@ class TestSkipSimplifiedLayerNormalization(ExtTestCase):
                             for output in model.graph.output
                             if output.name in (node.output[0], node.output[3])
                         ]
-                        model = helper.make_model(
-                            helper.make_graph(
+                        model = oh.make_model(
+                            oh.make_graph(
                                 [node], model.graph.name, list(model.graph.input), outputs
                             ),
                             opset_imports=list(model.opset_import),
