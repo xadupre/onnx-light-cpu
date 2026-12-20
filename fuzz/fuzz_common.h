@@ -384,6 +384,9 @@ struct Tolerance {
 
 /// Tolerance of ``Cast`` from ``from`` to ``to``.
 inline Tolerance CastTolerance(DataType from, DataType to) {
+  if (from == to) {
+    return {0, 0, true};
+  }
   if (to == DataType::FLOAT16 || to == DataType::BFLOAT16) {
     return {1.0e-6, 0.0};
   }
@@ -464,6 +467,7 @@ inline double MaxFinite(DataType type) {
   case DataType::FLOAT16:
     return 65504.0;
   case DataType::BFLOAT16:
+    return std::ldexp(255.0, 120);
   case DataType::FLOAT:
     return std::numeric_limits<float>::max();
   default:
@@ -483,8 +487,10 @@ inline bool CloseValues(double actual, double expected, DataType type, const Tol
     // on the other.
     const double finite = std::isinf(actual) ? expected : actual;
     const double infinite = std::isinf(actual) ? actual : expected;
-    return tol.rtol > 0 && std::signbit(finite) == std::signbit(infinite) &&
-           std::fabs(finite) >= 0.5 * MaxFinite(type);
+    const double maximum = MaxFinite(type);
+    return (tol.rtol > 0 || tol.atol > 0) && std::isfinite(finite) &&
+           std::signbit(finite) == std::signbit(infinite) &&
+           std::fabs(maximum - std::fabs(finite)) <= tol.atol + tol.rtol * maximum;
   }
   return std::fabs(actual - expected) <=
          tol.atol + tol.rtol * std::max(std::fabs(actual), std::fabs(expected));

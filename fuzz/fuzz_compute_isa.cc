@@ -23,6 +23,35 @@
 
 #include <array>
 
+namespace ml_cpu_compute {
+void FuzzExpFloat32Scalar(const float *, float *, std::size_t);
+void FuzzLogFloat32Scalar(const float *, float *, std::size_t);
+void FuzzAbsFloat32Scalar(const float *, float *, std::size_t);
+void FuzzAbsInt8Scalar(const int8_t *, int8_t *, std::size_t);
+void FuzzAbsInt16Scalar(const int16_t *, int16_t *, std::size_t);
+#ifdef ML_CPU_COMPUTE_X86
+void ExpFloat32_SSE2(const float *, float *, std::size_t);
+void LogFloat32_SSE2(const float *, float *, std::size_t);
+void FuzzAbsFloat32SSE2(const float *, float *, std::size_t);
+void FuzzAbsInt8SSE2(const int8_t *, int8_t *, std::size_t);
+void FuzzAbsInt16SSE2(const int16_t *, int16_t *, std::size_t);
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX
+void AbsFloat32_AVX(const float *, float *, std::size_t);
+void AbsFloat32_AVXStreaming(const float *, float *, std::size_t);
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+void ExpFloat32_AVX2(const float *, float *, std::size_t);
+void LogFloat32_AVX2(const float *, float *, std::size_t);
+void AbsInt8_AVX2(const int8_t *, int8_t *, std::size_t);
+void AbsInt16_AVX2(const int16_t *, int16_t *, std::size_t);
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+void AbsInt8_AVX512(const int8_t *, int8_t *, std::size_t);
+void AbsInt16_AVX512(const int16_t *, int16_t *, std::size_t);
+#endif
+} // namespace ml_cpu_compute
+
 namespace {
 
 using namespace onnx_light_cpu_fuzz;
@@ -260,6 +289,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, std::size_t size) {
   }
   ONNX_LIGHT_NAMESPACE::onnx_kernels::RegisterKernelFunctions();
   Reader reader(data + 1, size - 1);
+  [[maybe_unused]] const auto level = mcc::DetectSimdLevel();
   [[maybe_unused]] const bool avx2 = HasAvx2Fma();
   [[maybe_unused]] const bool avx512 = HasAvx512();
   switch (data[0] % 8) {
@@ -267,6 +297,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, std::size_t size) {
     FuzzFloatUnary(reader, "Exp", -100.0, 100.0,
                    {
                        {"ExpFloat32", mcc::ExpFloat32, true},
+                       {"ExpFloat32_Scalar", mcc::FuzzExpFloat32Scalar, true},
+#ifdef ML_CPU_COMPUTE_X86
+                       {"ExpFloat32_SSE2", mcc::ExpFloat32_SSE2, level >= mcc::SimdLevel::kSSE2},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+                       {"ExpFloat32_AVX2", mcc::ExpFloat32_AVX2, level >= mcc::SimdLevel::kAVX2},
+#endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
                        {"ExpFloat32_AVX2_FMA", mcc::ExpFloat32_AVX2_FMA, avx2},
 #endif
@@ -279,6 +316,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, std::size_t size) {
     FuzzFloatUnary(reader, "Log", -1.0, 1.0e6,
                    {
                        {"LogFloat32", mcc::LogFloat32, true},
+                       {"LogFloat32_Scalar", mcc::FuzzLogFloat32Scalar, true},
+#ifdef ML_CPU_COMPUTE_X86
+                       {"LogFloat32_SSE2", mcc::LogFloat32_SSE2, level >= mcc::SimdLevel::kSSE2},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+                       {"LogFloat32_AVX2", mcc::LogFloat32_AVX2, level >= mcc::SimdLevel::kAVX2},
+#endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX2_FMA
                        {"LogFloat32_AVX2_FMA", mcc::LogFloat32_AVX2_FMA, avx2},
 #endif
@@ -315,6 +359,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, std::size_t size) {
     FuzzFloatUnary(reader, "Abs", -1.0e4, 1.0e4,
                    {
                        {"AbsFloat32", mcc::AbsFloat32, true},
+                       {"AbsFloat32_Scalar", mcc::FuzzAbsFloat32Scalar, true},
+#ifdef ML_CPU_COMPUTE_X86
+                       {"AbsFloat32_SSE2", mcc::FuzzAbsFloat32SSE2, level >= mcc::SimdLevel::kSSE2},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX
+                       {"AbsFloat32_AVX", mcc::AbsFloat32_AVX, level >= mcc::SimdLevel::kAVX},
+                       {"AbsFloat32_AVXStreaming", mcc::AbsFloat32_AVXStreaming,
+                        level >= mcc::SimdLevel::kAVX},
+#endif
 #ifdef ML_CPU_COMPUTE_HAVE_AVX512
                        {"AbsFloat32_AVX512", mcc::AbsFloat32_AVX512, avx512},
                        {"AbsFloat32_AVX512Streaming", mcc::AbsFloat32_AVX512Streaming, avx512},
@@ -322,22 +375,44 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, std::size_t size) {
                    });
     break;
   case 5:
-    FuzzIntegerAbs<int8_t>(reader, DataType::INT8,
-                           {
-                               {"AbsInt8", mcc::AbsInt8, true},
-#if defined(ML_CPU_COMPUTE_HAVE_SSSE3)
-                               {"AbsInt8_SSSE3", mcc::AbsInt8_SSSE3, mcc::CpuSupportsSsse3()},
+    FuzzIntegerAbs<int8_t>(
+        reader, DataType::INT8,
+        {
+            {"AbsInt8", mcc::AbsInt8, true},
+            {"AbsInt8_Scalar", mcc::FuzzAbsInt8Scalar, true},
+#ifdef ML_CPU_COMPUTE_X86
+            {"AbsInt8_SSE2", mcc::FuzzAbsInt8SSE2, level >= mcc::SimdLevel::kSSE2},
 #endif
-                           });
+#if defined(ML_CPU_COMPUTE_HAVE_SSSE3)
+            {"AbsInt8_SSSE3", mcc::AbsInt8_SSSE3, mcc::CpuSupportsSsse3()},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+            {"AbsInt8_AVX2", mcc::AbsInt8_AVX2, level >= mcc::SimdLevel::kAVX2},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+            {"AbsInt8_AVX512", mcc::AbsInt8_AVX512, avx512 && mcc::CpuSupportsAvx512BW()},
+#endif
+        });
     break;
   case 6:
-    FuzzIntegerAbs<int16_t>(reader, DataType::INT16,
-                            {
-                                {"AbsInt16", mcc::AbsInt16, true},
-#if defined(ML_CPU_COMPUTE_HAVE_SSSE3)
-                                {"AbsInt16_SSSE3", mcc::AbsInt16_SSSE3, mcc::CpuSupportsSsse3()},
+    FuzzIntegerAbs<int16_t>(
+        reader, DataType::INT16,
+        {
+            {"AbsInt16", mcc::AbsInt16, true},
+            {"AbsInt16_Scalar", mcc::FuzzAbsInt16Scalar, true},
+#ifdef ML_CPU_COMPUTE_X86
+            {"AbsInt16_SSE2", mcc::FuzzAbsInt16SSE2, level >= mcc::SimdLevel::kSSE2},
 #endif
-                            });
+#if defined(ML_CPU_COMPUTE_HAVE_SSSE3)
+            {"AbsInt16_SSSE3", mcc::AbsInt16_SSSE3, mcc::CpuSupportsSsse3()},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX2
+            {"AbsInt16_AVX2", mcc::AbsInt16_AVX2, level >= mcc::SimdLevel::kAVX2},
+#endif
+#ifdef ML_CPU_COMPUTE_HAVE_AVX512BW
+            {"AbsInt16_AVX512", mcc::AbsInt16_AVX512, avx512 && mcc::CpuSupportsAvx512BW()},
+#endif
+        });
     break;
   default:
     FuzzCast(reader);

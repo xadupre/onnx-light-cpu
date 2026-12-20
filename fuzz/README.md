@@ -8,7 +8,7 @@ adapted from [onnx/onnx#8944](https://github.com/onnx/onnx/pull/8944).
 | File | Target | Oracle |
 |------|--------|--------|
 | `fuzz_kernels.cc` | Registered onnx-light-cpu kernels run through `RunNode` with a session-local registration | The onnx-light built-in kernel on the same node and inputs |
-| `fuzz_compute_isa.cc` | Every scalar, SSSE3, AVX2/FMA and AVX-512 `ml_cpu_compute` entry point available on the host, and `CastConvert` at each `SimdLevel` ceiling | The onnx-light built-in kernel |
+| `fuzz_compute_isa.cc` | Scalar, SSE2, SSSE3, AVX, AVX2, AVX2/FMA and AVX-512 `ml_cpu_compute` paths available on the host, and `CastConvert` at each `SimdLevel` ceiling | The onnx-light built-in kernel |
 | `make_fuzz_seeds.cc` | *(seed generator, not a fuzzer)* | |
 
 The first input byte selects the operator or routine. The following bytes pick
@@ -54,18 +54,19 @@ attention, quantized and `com.microsoft` kernels are not covered yet.
 Clang is required. Build onnx-light first, then configure with
 `ONNX_LIGHT_CPU_BUILD_FUZZERS=ON`. The harnesses are linked with
 `-fsanitize=fuzzer,address,undefined` (override the sanitizers with
-`ONNX_LIGHT_CPU_FUZZER_SANITIZERS`); pass the sanitizer flags in `CXXFLAGS` to
-instrument the kernels as well:
+`ONNX_LIGHT_CPU_FUZZER_SANITIZERS`); pass the sanitizer and coverage flags in
+`CXXFLAGS` to instrument the kernels as well:
 
 ```bash
 CC=clang CXX=clang++ \
-CXXFLAGS="-fno-omit-frame-pointer -fsanitize=address,undefined" \
+CXXFLAGS="-fno-omit-frame-pointer -fsanitize=fuzzer-no-link,address,undefined" \
 LDFLAGS="-fsanitize=address,undefined" \
 cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_PREFIX_PATH=<onnx-light install prefix> \
     -DONNX_LIGHT_CPU_WITH_ONNX_LIGHT=ON -DONNX_LIGHT_CPU_BUILD_PYTHON=OFF \
     -DONNX_LIGHT_CPU_INSTALL=OFF -DONNX_LIGHT_CPU_BUILD_FUZZERS=ON
-cmake --build build-fuzz --target fuzz_kernels fuzz_compute_isa make_fuzz_seeds
+cmake --build build-fuzz --target fuzz_kernels fuzz_compute_isa make_fuzz_seeds test_fuzz_harness
+./build-fuzz/test_fuzz_harness
 ```
 
 ## Running locally

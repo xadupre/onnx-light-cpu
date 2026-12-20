@@ -940,6 +940,7 @@ if(ONNX_LIGHT_CPU_BUILD_FUZZERS)
   endif()
   set(ONNX_LIGHT_CPU_FUZZER_SANITIZERS "address,undefined" CACHE STRING
       "Comma-separated sanitizers added to 'fuzzer' for the fuzz harnesses.")
+  target_compile_definitions(ml_cpu_compute PRIVATE ML_CPU_COMPUTE_FUZZING=1)
   file(GLOB _fuzz_sources CONFIGURE_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_*.cc")
   foreach(_fuzz_source IN LISTS _fuzz_sources)
@@ -953,7 +954,7 @@ if(ONNX_LIGHT_CPU_BUILD_FUZZERS)
     target_link_options(${_fuzz_target} PRIVATE
         "-fsanitize=fuzzer,${ONNX_LIGHT_CPU_FUZZER_SANITIZERS}")
     # The per-ISA harness declares the entry points compiled into the library.
-    foreach(_isa IN ITEMS SSSE3 AVX2_FMA AVX512)
+    foreach(_isa IN ITEMS SSSE3 AVX AVX2 AVX2_FMA AVX512 AVX512BW)
       set(_flag ML_CPU_COMPUTE_HAVE_${_isa}_FLAG)
       if(_isa STREQUAL "AVX512")
         set(_flag ML_CPU_COMPUTE_HAVE_AVX512F_FLAG)
@@ -962,12 +963,24 @@ if(ONNX_LIGHT_CPU_BUILD_FUZZERS)
         target_compile_definitions(${_fuzz_target} PRIVATE ML_CPU_COMPUTE_HAVE_${_isa}=1)
       endif()
     endforeach()
+    if(ML_CPU_COMPUTE_X86)
+      target_compile_definitions(${_fuzz_target} PRIVATE ML_CPU_COMPUTE_X86=1)
+    endif()
     if(ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR)
       set_target_properties(${_fuzz_target} PROPERTIES
           BUILD_RPATH "${ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR}")
     endif()
   endforeach()
   add_executable(make_fuzz_seeds "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/make_fuzz_seeds.cc")
+  add_executable(test_fuzz_harness "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/test_harness.cc")
+  target_link_libraries(test_fuzz_harness PRIVATE
+      lib_onnx_light_cpu_kernels onnx_light::lib_onnx_kernels)
+  if(ML_CPU_COMPUTE_X86)
+    target_compile_definitions(test_fuzz_harness PRIVATE ML_CPU_COMPUTE_X86=1)
+  endif()
+  if(ML_CPU_COMPUTE_HAVE_AVX2_FLAG)
+    target_compile_definitions(test_fuzz_harness PRIVATE ML_CPU_COMPUTE_HAVE_AVX2=1)
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------

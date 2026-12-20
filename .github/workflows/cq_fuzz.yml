@@ -64,7 +64,7 @@ jobs:
 
       - name: Configure fuzz build (instrumented kernels and harnesses)
         env:
-          CXXFLAGS: -fno-omit-frame-pointer -fsanitize=address,undefined
+          CXXFLAGS: -fno-omit-frame-pointer -fsanitize=fuzzer-no-link,address,undefined
           LDFLAGS: -fsanitize=address,undefined
         run: |
           cmake -S . -B build-fuzz -G Ninja \
@@ -76,7 +76,10 @@ jobs:
             -DONNX_LIGHT_CPU_BUILD_FUZZERS=ON
 
       - name: Build fuzz harnesses
-        run: cmake --build build-fuzz --target fuzz_kernels fuzz_compute_isa make_fuzz_seeds
+        run: cmake --build build-fuzz --target fuzz_kernels fuzz_compute_isa make_fuzz_seeds test_fuzz_harness
+
+      - name: Test fuzz harness invariants
+        run: ./build-fuzz/test_fuzz_harness
 
       - name: Generate seed corpora
         run: |

@@ -80,7 +80,7 @@ Case Unary(Reader &reader, const std::string &op) {
                                             DataType::INT32, DataType::INT64});
     spec.lo = -1.0e4;
     spec.hi = 1.0e4;
-    c.tolerance = {};
+    c.tolerance = {0, 0, true};
   } else if (op == "Exp") {
     spec.lo = -90.0;
     spec.hi = 90.0;
@@ -428,7 +428,10 @@ Case ReduceSum(Reader &reader) {
   if (reader.Bool()) {
     AddInt(c.node, "noop_with_empty_axes", 1);
   }
-  const auto axes = RandomAxes(reader, static_cast<int64_t>(dims.size()), c, true);
+  std::vector<int64_t> axes;
+  if (with_axes) {
+    axes = RandomAxes(reader, static_cast<int64_t>(dims.size()), c, true);
+  }
   c.tolerance = {1.0e-6, 1.0e-5 * static_cast<double>(Product(dims) + 1)};
   AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-8.0, 8.0, true, false}, 1000));
   if (with_axes) {
@@ -570,6 +573,7 @@ Case Concat(Reader &reader) {
   int64_t axis = RandomAxis(reader, rank, c);
   AddInt(c.node, "axis", axis);
   const int64_t normalized = axis < 0 ? axis + rank : axis;
+  Dims first_dims;
   for (std::size_t i = 0; i < count; ++i) {
     Dims dims = base;
     if (normalized >= 0 && normalized < rank) {
@@ -577,7 +581,15 @@ Case Concat(Reader &reader) {
     }
     if (reader.OneIn(64) && !dims.empty()) {
       dims[0] += 1;
-      c.invalid = true;
+    }
+    if (i == 0) {
+      first_dims = dims;
+    } else if (normalized >= 0 && normalized < rank) {
+      for (int64_t dim = 0; dim < rank; ++dim) {
+        if (dim != normalized && dims[dim] != first_dims[dim]) {
+          c.invalid = true;
+        }
+      }
     }
     AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
   }
@@ -654,7 +666,6 @@ Case Slice(Reader &reader) {
     int64_t step = reader.Range(-3, 3);
     if (step == 0) {
       step = reader.OneIn(16) ? 0 : 1;
-      c.invalid = c.invalid || step == 0;
     }
     steps.push_back(step);
   }
@@ -666,6 +677,8 @@ Case Slice(Reader &reader) {
   }
   if (!with_steps) {
     std::fill(steps.begin(), steps.end(), 1);
+  } else {
+    c.invalid = std::find(steps.begin(), steps.end(), 0) != steps.end();
   }
   c.node = MakeNode("Slice", with_steps ? 5 : (with_axes ? 4 : 3));
   c.opset = 13;

@@ -6,7 +6,7 @@
 
 namespace ml_cpu_compute::detail {
 
-constexpr float kExpHi32 = 88.3762626647949f;
+constexpr float kExpHi32 = 88.72283935546875f;
 // Half of the smallest subnormal: exp below this boundary rounds to zero.
 constexpr float kExpLo32 = -103.97208f;
 constexpr float kSmallestNormal32 = 1.17549435e-38f;

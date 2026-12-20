@@ -11,13 +11,13 @@ under AddressSanitizer and UndefinedBehaviorSanitizer.
   dimensions, attributes and values) for one of the registered ``ai.onnx``
   kernels, runs it once with the built-in kernel and once with the
   onnx-light-cpu kernel registered on the session, and compares the outputs.
-* ``fuzz_compute_isa`` calls every scalar, SSSE3, AVX2/FMA and AVX-512
-  ``ml_cpu_compute`` entry point the host supports, and ``CastConvert`` at each
+* ``fuzz_compute_isa`` calls scalar, SSE2, SSSE3, AVX, AVX2, AVX2/FMA and
+  AVX-512 ``ml_cpu_compute`` paths the host supports, and ``CastConvert`` at each
   ``SimdLevel`` ceiling, with counts around the vector widths and unaligned
   buffers, then checks the results and the bytes around each output.
 
 Outputs must have the same element type and shape. Values are compared bitwise
-for data movement, integer and boolean results, and within a per-operator
+for data movement, identity casts, Abs, integer and boolean results, and within a per-operator
 tolerance for floating-point arithmetic. Validation errors raised by onnx-light
 are expected; the optimized kernel may only reject inputs made invalid on
 purpose or element types its registration does not declare.
