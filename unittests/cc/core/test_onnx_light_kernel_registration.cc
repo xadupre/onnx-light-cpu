@@ -370,7 +370,8 @@ TEST(KernelRegistration, CollectionReportsEveryActualRegistration) {
        sym_ns::Device::kCPU,
        "onnx_light_cpu::MatMul",
        {rt_ns::DataType::FLOAT, rt_ns::DataType::DOUBLE, rt_ns::DataType::FLOAT16,
-        rt_ns::DataType::BFLOAT16},
+        rt_ns::DataType::BFLOAT16, rt_ns::DataType::INT32, rt_ns::DataType::INT64,
+        rt_ns::DataType::UINT32, rt_ns::DataType::UINT64},
        std::nullopt,
        std::nullopt},
       {"ai.onnx",
@@ -540,7 +541,7 @@ TEST(KernelRegistration, CollectionReportsEveryActualRegistration) {
     EXPECT_EQ(actual->op_type, expected_record.op_type);
     EXPECT_EQ(actual->device, expected_record.device);
     EXPECT_EQ(actual->kernel_name, expected_record.kernel_name);
-    EXPECT_EQ(actual->types, expected_record.types);
+    EXPECT_EQ(actual->types, expected_record.types) << expected_record.op_type;
     EXPECT_EQ(actual->since_version, expected_record.since_version);
     EXPECT_EQ(actual->until_version, expected_record.until_version);
   }
