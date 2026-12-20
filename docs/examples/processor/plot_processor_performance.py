@@ -6,22 +6,57 @@ This example calls :func:`onnx_light_cpu.benchmark_processor_performance` --
 the single public entry point produced by the
 :doc:`processor performance profile roadmap
 <../../next_steps/2026/2026_08_processor_performance_profile>` -- and renders
-its returned :class:`~onnx_light_cpu.ProcessorPerformanceProfile` end to end:
-topology, working-set sizes, warnings, a compact measurement table, memory
-bandwidth/latency plots, an arithmetic throughput plot, and a Roofline chart.
+its returned :class:`~onnx_light_cpu.ProcessorPerformanceProfile`.
 
-It does **not** re-implement any measurement: every number plotted below comes
-straight from the profile returned by that one call. Every reported number is
-an *effective, working-set measurement* taken on this exact host -- never a
-hardware maximum, a physical link rate, or a guaranteed peak (see the roadmap
-document linked above for the full measurement contract).
+The example does not run separate benchmarks for each plot: the data come from
+that one profile. Throughput and latency are effective measurements on this
+host, not hardware specifications or guaranteed peaks.
 
 The two participant policies answer different questions. ``single`` runs one
 worker (pinned to the requested logical processor when affinity is available);
 ``physical`` runs one worker per process-visible physical core, deliberately
-excluding extra simultaneous-multithreading siblings. The latter therefore
-reports aggregate throughput across physical cores, not throughput from one
-core.
+excluding extra simultaneous-multithreading siblings. Throughput for
+``physical`` is aggregate across those workers; latency is reported per load.
+
+What each section shows:
+
+1. **Setup** runs the benchmark once with both policies and requests latency
+   and single-worker affinity. The repeat count and minimum sample duration
+   control how much timing data the run collects.
+2. **Topology, selected affinities, and working-set sizes** reports detected
+   cores and cache sharing, then lists the actual worker counts, pinning status,
+   per-worker working sets, and warnings so you can see what the host ran.
+3. **Plot 1: cache hierarchy and measured working sets** compares detected
+   cache capacity with the per-worker data size used by the benchmark
+   (preferring ``single``). This shows how the benchmark targets a cache level
+   or, for RAM, a working set beyond the last-level cache.
+4. **Compact measurement table** lists median read, write, and copy bandwidth
+   by level and policy, plus median arithmetic throughput by element type and
+   policy with the selected implementation name. Use it to look up values
+   without estimating bar heights.
+5. **Plot 2: bandwidth by memory level** compares warmed sequential reads,
+   cached writes, and copies in effective GB/s for each policy. Look for which
+   access patterns benefit from cache residency and how much aggregate
+   bandwidth increases when all visible physical cores participate.
+6. **Plot 3: aggregate read bandwidth scaling by core count** varies the
+   number of physical cores for sequential reads at available L1/L2/L3
+   levels, not RAM. Look for where adding cores stops yielding proportional
+   gains, a sign that a shared resource may be saturating.
+7. **Plot 4: dependent-load latency by memory level** times randomized pointer
+   chasing in nanoseconds per load. Each load depends on the previous one, so
+   the plot shows the cost of a single access rather than streaming bandwidth;
+   higher latency with ``physical`` can indicate contention.
+8. **Plot 5: arithmetic throughput by element type and thread policy**
+   measures register-resident arithmetic in GOP/s. Compare element types and
+   single-worker versus aggregate throughput without streaming memory traffic
+   dominating the measurement.
+9. **Plot 6: Roofline** combines the measured read bandwidth and arithmetic
+   throughput into an estimated ceiling for each element type, policy, and
+   level. The crossover marks the operations per byte below which bandwidth
+   is the estimated limit and above which arithmetic throughput is the limit.
+10. **Serialization** checks that the exported JSON-compatible profile retains
+    its schema version and prints the top-level keys and JSON size, showing
+    what can be saved alongside a run.
 """
 
 # %%
@@ -94,8 +129,8 @@ profile = benchmark_processor_performance(
 # Topology, selected affinities, and working-set sizes
 # -----------------------------------------------------
 #
-# Everything below is read from ``profile.topology`` and ``profile.memory`` /
-# ``profile.compute`` -- no separate measurement is taken here.
+# The metadata, topology, memory entries, and warnings come from ``profile``;
+# no separate performance measurement is taken here.
 #
 # A cache descriptor's ``sharing_thread_count`` is the number of logical
 # processors that share that cache instance: one means private to one logical
@@ -258,10 +293,9 @@ fig_hierarchy.savefig("plot_processor_performance_hierarchy.png")
 # Compact measurement table
 # -------------------------
 #
-# One line per available (level/policy) bandwidth+latency measurement and per
-# (element type/policy) compute measurement. Values are the *median* of the
-# raw samples retained in the profile; all figures are effective measurements
-# on this host, not a hardware specification.
+# The bandwidth table has one row per available level and policy. The compute
+# table has one row per element type, with one column per policy. Values are
+# the *median* of the raw samples retained in the profile.
 
 print("\nmemory bandwidth (effective, median of raw samples):")
 print(f"  {'level':<4} {'policy':<8} {'read GB/s':>10} {'write GB/s':>11} {'copy GB/s':>10}")
@@ -356,7 +390,7 @@ fig.savefig("plot_processor_performance_bandwidth.png")
 # -------------------------------------------------------
 #
 # The physical-core measurement also records intermediate powers of two, making
-# cache and memory-bandwidth saturation visible instead of reporting only the
+# cache-bandwidth saturation visible instead of reporting only the
 # one-core and all-core endpoints.
 
 fig_scaling, ax_scaling = plt.subplots(1, 1, figsize=(6, 4.2))
@@ -387,18 +421,14 @@ fig_scaling.savefig("plot_processor_performance_bandwidth_scaling.png")
 # concurrent participants, i.e. physical cores actually running the read
 # stream, from one up to the process-visible physical core count; the vertical
 # axis is the **aggregate** effective read bandwidth of all those participants
-# combined, each on its own disjoint working set of the size shown in the first
-# figure.
+# combined, each on its own disjoint working set.
 #
-# Read the *shape*, not only the endpoint. A curve that keeps following a
-# straight line of slope one on this log axis means the level scales: each
-# added core contributes roughly the same bandwidth, so the resource is
-# private. A curve that bends and flattens marks **saturation**: past that
-# participant count the shared resource (a shared last-level cache, the ring or
-# mesh interconnect, the memory controllers) is the limit, and adding cores
-# buys nothing. The knee is the practical parallelism budget for a kernel whose
-# traffic lives at that level. A missing curve means no scaling series was
-# recorded for that level.
+# Read the *shape*, not only the endpoint. If bandwidth roughly doubles as
+# core count doubles, each added core contributes similar bandwidth. A curve
+# that flattens suggests **saturation**: adding cores yields little additional
+# throughput, for example when they contend for a shared last-level cache or
+# interconnect. A missing curve means no scaling series was recorded for that
+# level.
 
 # %%
 # Plot 4: dependent-load latency by memory level
