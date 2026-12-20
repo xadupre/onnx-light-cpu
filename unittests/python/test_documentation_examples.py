@@ -67,7 +67,25 @@ class TestDocumentationExamples(ExtTestCase):
         code = (
             "import runpy, sys\n"
             "sys.modules['onnx_light_cpu.onnx_py._cpukernels'] = None\n"
-            "runpy.run_path(sys.argv[1])\n"
+            "example = runpy.run_path(sys.argv[1])\n"
+            "linux_features = example['_linux_features']\n"
+            "x86 = example['_X86_FEATURES']\n"
+            "arm = example['_ARM_FEATURES']\n"
+            "flags = linux_features('flags: avx2 avx_vnni avx512_bf16', 'flags', x86)\n"
+            "assert flags['VNNI'] is True and flags['BF16'] is True, flags\n"
+            "flags = linux_features('flags: avx_vnni\\nflags: avx2', 'flags', x86)\n"
+            "assert flags['VNNI'] is False and flags['BF16'] is False, flags\n"
+            "flags = linux_features('Features: asimd sve sve2 bf16', 'Features', arm)\n"
+            "assert flags['NEON'] and flags['SVE2'] and flags['BF16'], flags\n"
+            "assert 'VNNI' not in flags and flags['SME'] is False, flags\n"
+            "assert linux_features('', 'flags', x86)['VNNI'] is None\n"
+            "mac_features = example['_mac_features']\n"
+            "flags = mac_features('machdep.cpu.leaf7_features: AVX512_VNNI', True)\n"
+            "assert flags['VNNI'] is True and flags['BF16'] is False, flags\n"
+            "flags = mac_features('hw.optional.arm.FEAT_BF16: 1\\n"
+            "hw.optional.arm.FEAT_SME: 0', False)\n"
+            "assert flags['BF16'] is True and flags['SME'] is False, flags\n"
+            "assert flags['SVE'] is None, flags\n"
         )
         with TemporaryDirectory() as workdir:
             proc = subprocess.run(
