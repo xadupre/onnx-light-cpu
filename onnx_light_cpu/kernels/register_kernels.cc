@@ -37,6 +37,7 @@
 #include "onnx_light_cpu/kernels/math/integer_matmul_kernel.h"
 #include "onnx_light_cpu/kernels/math/matmul_kernel.h"
 #include "onnx_light_cpu/kernels/math/normalization_kernel.h"
+#include "onnx_light_cpu/kernels/math/reduce_mean_kernel.h"
 #include "onnx_light_cpu/kernels/math/reduce_sum_kernel.h"
 #include "onnx_light_cpu/kernels/math/rms_normalization_kernel.h"
 #include "onnx_light_cpu/kernels/math/sigmoid_softmax_kernel.h"
@@ -51,6 +52,8 @@
 #include "onnx_light_cpu/kernels/tensor/slice_kernel.h"
 #include "onnx_light_cpu/kernels/tensor/split_kernel.h"
 #include "onnx_light_cpu/kernels/tensor/tile_kernel.h"
+#include "onnx_light_cpu/kernels/tensor/transpose_kernel.h"
+#include "onnx_light_cpu/kernels/tensor/where_kernel.h"
 #include "onnx_light_cpu/kernels/traditionalml/tree_ensemble_kernel.h"
 
 #include "onnx_proto/onnx_helper.h"
@@ -215,11 +218,14 @@ void RegisterAllKernels(MicrosoftKernelImplementation implementation) {
   RegisterConcatKernel();
   RegisterGatherKernel();
   RegisterNonZeroKernel();
+  RegisterReduceMeanKernel();
   RegisterReduceSumKernel();
   RegisterScatterNDKernel();
   RegisterSliceKernel();
   RegisterSplitKernel();
   RegisterTileKernel();
+  RegisterTransposeKernel();
+  RegisterWhereKernel();
   RegisterMatMulKernel();
   RegisterIntegerMatMulKernels();
   RegisterNotKernel();

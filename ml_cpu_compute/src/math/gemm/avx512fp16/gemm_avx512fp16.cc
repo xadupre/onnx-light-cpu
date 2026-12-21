@@ -24,6 +24,7 @@
 #include "ml_cpu_compute/execution.h"
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstring>
 
@@ -84,24 +85,32 @@ void GemmMicroTile_AVX512FP16(std::size_t mr, std::size_t nb, std::size_t K, flo
     }
   }
 
-  std::size_t n = 0;
-  // One 16-lane float32 vector (16 FLOAT16 columns) per step, register-blocked
-  // over ``mr`` rows across the whole K reduction.
-  for (; n + 16 <= nb; n += 16) {
+  const auto compute_columns = [&]<bool Tail>(std::size_t n, __mmask16 mask) {
     __m512 acc[kGemmAVX512MR];
     for (std::size_t r = 0; r < mr; ++r) {
       acc[r] = _mm512_setzero_ps();
     }
     const auto accumulate_k = [&](std::size_t k) {
       const std::uint16_t *Brow = Bmat + k * N + n0 + n;
-      const __m256h bh = _mm256_loadu_ph(reinterpret_cast<const void *>(Brow));
+      const __m256h bh = [&] {
+        if constexpr (Tail) {
+          return std::bit_cast<__m256h>(
+              _mm512_castsi512_si256(_mm512_maskz_loadu_epi16(mask, Brow)));
+        } else {
+          return _mm256_loadu_ph(reinterpret_cast<const void *>(Brow));
+        }
+      }();
       const __m512 vb = _mm512_cvtxph_ps(bh);
       if (k + kGemmPrefetchDistanceK < K) {
         PrefetchT0(Brow + kGemmPrefetchDistanceK * N);
       }
       for (std::size_t r = 0; r < mr; ++r) {
         const __m512 va = _mm512_set1_ps(a_widened[r][k]);
-        acc[r] = _mm512_fmadd_ps(va, vb, acc[r]);
+        if constexpr (Tail) {
+          acc[r] = _mm512_mask3_fmadd_ps(va, vb, acc[r], mask);
+        } else {
+          acc[r] = _mm512_fmadd_ps(va, vb, acc[r]);
+        }
       }
     };
     std::size_t k = 0;
@@ -118,19 +127,25 @@ void GemmMicroTile_AVX512FP16(std::size_t mr, std::size_t nb, std::size_t K, flo
       float *Yrow = Yrow_base + r * Ystride + n0 + n;
       __m512 res = alpha_is_one ? acc[r] : _mm512_mul_ps(valpha, acc[r]);
       if (mode == GemmAccumMode::kInitBias) {
-        const __m512 vc = _mm512_loadu_ps(Crow_base + r * Cstride + n0 + n);
+        const float *Crow = Crow_base + r * Cstride + n0 + n;
+        const __m512 vc = Tail ? _mm512_maskz_loadu_ps(mask, Crow) : _mm512_loadu_ps(Crow);
         res = _mm512_add_ps(res, beta_is_one ? vc : _mm512_mul_ps(vbeta, vc));
       } else if (mode == GemmAccumMode::kAccumulate) {
-        res = _mm512_add_ps(res, _mm512_loadu_ps(Yrow));
+        res = _mm512_add_ps(res, Tail ? _mm512_maskz_loadu_ps(mask, Yrow) : _mm512_loadu_ps(Yrow));
       }
-      _mm512_storeu_ps(Yrow, res);
+      if constexpr (Tail) {
+        _mm512_mask_storeu_ps(Yrow, mask, res);
+      } else {
+        _mm512_storeu_ps(Yrow, res);
+      }
     }
+  };
+  std::size_t n = 0;
+  for (; n + 16 <= nb; n += 16) {
+    compute_columns.template operator()<false>(n, 0xffff);
   }
-  // Scalar tail (< 16 columns): reuse the shared scalar FLOAT16 micro-tiles
-  // instead of duplicating the mode-driven combine logic.
   if (n < nb) {
-    GemmMicroTile_ScalarFp16(mr, nb - n, K, alpha, beta, Bmat, N, Crow_base, Cstride, Yrow_base,
-                             Ystride, n0 + n, mode, Apack);
+    compute_columns.template operator()<true>(n, static_cast<__mmask16>((1u << (nb - n)) - 1));
   }
 }
 

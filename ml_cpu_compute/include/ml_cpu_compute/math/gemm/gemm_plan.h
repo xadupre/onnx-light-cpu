@@ -230,6 +230,9 @@ private:
              std::span<const T> constant_b);
 
   std::size_t BatchOffset(std::size_t batch, std::span<const std::size_t> strides) const;
+  bool ExecuteHalfRowChunks(const GemmHalfPlan &half_plan, const std::uint16_t *a,
+                            const std::uint16_t *b, const GemmEpilogue<float> &epilogue,
+                            float *y) const;
 
   std::vector<std::size_t> output_shape_;
   std::vector<std::size_t> batch_shape_;

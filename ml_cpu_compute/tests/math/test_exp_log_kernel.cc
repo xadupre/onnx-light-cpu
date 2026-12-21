@@ -511,6 +511,38 @@ TEST(SoftmaxFloat32AVX2FMA, DominantLogitsPreserveSmallContributions) {
     }
   }
 }
+
+TEST(SoftmaxFloat32AVX2FMA, CausalMaskUnderflowsToExactZero) {
+  if (ml_cpu_compute::DetectSimdLevel() < ml_cpu_compute::SimdLevel::kAVX2 ||
+      !ml_cpu_compute::CpuSupportsFma()) {
+    GTEST_SKIP() << "AVX2+FMA is unavailable";
+  }
+  const float inf = std::numeric_limits<float>::infinity();
+  // Masked lanes mixed with kept lanes in every vector, plus one lane with a
+  // subnormal exponential, which must keep its small nonzero contribution.
+  for (const float masked : {-65504.0f, -inf, -104.0f}) {
+    constexpr std::size_t columns = 37;
+    std::vector<float> input(columns), output(columns);
+    for (std::size_t column = 0; column < columns; ++column) {
+      input[column] = column % 3 == 0 ? static_cast<float>(column % 5) * 0.25f : masked;
+    }
+    input[columns - 1] = -95.0f;
+    ml_cpu_compute::SoftmaxFloat32_AVX2_FMA(input.data(), output.data(), 1, columns);
+    double sum = 0.0;
+    for (const float value : input) {
+      sum += std::exp(static_cast<double>(value) - 1.0);
+    }
+    for (std::size_t column = 0; column < columns; ++column) {
+      const double expected = std::exp(static_cast<double>(input[column]) - 1.0) / sum;
+      if (input[column] == masked) {
+        EXPECT_EQ(output[column], 0.0f) << masked << "," << column;
+      } else {
+        EXPECT_NEAR(output[column], expected, 2e-6 * expected + 1e-44) << masked << "," << column;
+      }
+    }
+    EXPECT_GT(output[columns - 1], 0.0f) << masked;
+  }
+}
 #endif
 
 TEST(ExpLogFloat32, CostModelUsesDispatchCosts) {

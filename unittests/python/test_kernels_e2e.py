@@ -423,9 +423,6 @@ def _cpu_backend(model, *inputs):
     expected_kernels = []
     for node in model.graph.node:
         domain = node.domain or "ai.onnx"
-        if domain == "ai.onnx" and node.op_type == "Transpose":
-            # The NonZero embedding fixture uses the unrecorded builtin Transpose.
-            continue
         expected_kernel = _DOMAIN_SPECIFIC_TARGET_KERNELS.get(
             (domain, node.op_type), _TARGET_KERNELS.get(node.op_type)
         )
@@ -931,8 +928,10 @@ class TestBackendCases(ExtTestCase):
                 or record.op_type
                 in {
                     "MultiHeadAttention",
+                    "ReduceMean",
                     "ReduceSum",
                     "SimplifiedLayerNormalization",
+                    "Transpose",
                 }
                 or (record.domain, record.op_type) == ("com.microsoft", "Attention")
             ):
@@ -959,7 +958,7 @@ class TestBackendCases(ExtTestCase):
                 assert record.since_version == 28
             elif record.op_type == "TreeEnsemble":
                 assert record.since_version == 5
-            elif record.op_type == "NonZero":
+            elif record.op_type in {"NonZero", "Where"}:
                 assert record.since_version == 9
             elif record.op_type == "ScatterND":
                 assert record.since_version == 11

@@ -77,6 +77,10 @@ GemmAlgorithm SelectGemmAlgorithm(bool trans_a, bool trans_b, std::size_t m, std
                                   std::size_t k, std::size_t vector_lanes,
                                   std::size_t register_rows);
 
+GemmAlgorithm SelectHalfGemmAlgorithm(bool is_bfloat16, bool trans_a, bool trans_b, std::size_t m,
+                                      std::size_t n, std::size_t k, std::size_t vector_lanes,
+                                      std::size_t register_rows);
+
 inline constexpr std::size_t kSplitKTargetFmasPerParticipant = 1024 * 1024;
 
 GemmBlocking SelectGemmBlocking(std::size_t element_size, std::size_t vector_lanes,

@@ -8,6 +8,7 @@
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/gemm/arm/gemm_arm.h"
 #include "ml_cpu_compute/math/gemm/gemm_common.h"
+#include "ml_cpu_compute/math/half_conversion.h"
 #include "ml_cpu_compute/math/math.h"
 #include "ml_cpu_compute/simd_level.h"
 
@@ -290,6 +291,38 @@ auto SelectHalfRoutine(GemmAlgorithm algorithm)
   throw std::logic_error("ml_cpu_compute::GemmHalfPlan: unsupported Gemm algorithm.");
 }
 
+constexpr std::size_t kNarrowRowColumns = 32;
+// Above this many multiply-adds a parallel routine pays off.
+constexpr std::size_t kNarrowRowSerialFmas = 64 * 1024;
+
+// One output row times a narrow B, such as a decode step reading an attention
+// cache. Widens A and B in blocks of K rows and accumulates every column in
+// float32, which is far cheaper than packing panels for a single row.
+void HalfRowTimesNarrowB(bool is_bfloat16, std::size_t n, std::size_t k, float alpha,
+                         const std::uint16_t *a, const std::uint16_t *b, float *y) {
+  constexpr std::size_t kBlockRows = 64;
+  std::array<float, kBlockRows> a_block;
+  std::array<float, kBlockRows * kNarrowRowColumns> b_block;
+  std::array<float, kNarrowRowColumns> sums{};
+  const auto widen =
+      is_bfloat16 ? &detail::ConvertBFloat16ToFloat32 : &detail::ConvertFloat16ToFloat32;
+  for (std::size_t first = 0; first < k; first += kBlockRows) {
+    const std::size_t rows = std::min(kBlockRows, k - first);
+    widen(a + first, a_block.data(), rows);
+    widen(b + first * n, b_block.data(), rows * n);
+    for (std::size_t row = 0; row < rows; ++row) {
+      const float value = a_block[row];
+      const float *b_row = b_block.data() + row * n;
+      for (std::size_t column = 0; column < n; ++column) {
+        sums[column] += value * b_row[column];
+      }
+    }
+  }
+  for (std::size_t column = 0; column < n; ++column) {
+    y[column] = alpha * sums[column];
+  }
+}
+
 std::size_t CeilDiv(std::size_t value, std::size_t divisor) {
   return value / divisor + static_cast<std::size_t>(value % divisor != 0);
 }
@@ -538,6 +571,21 @@ GemmAlgorithm SelectGemmAlgorithm(bool trans_a, bool trans_b, std::size_t m, std
   return GemmAlgorithm::kGeneral;
 }
 
+GemmAlgorithm SelectHalfGemmAlgorithm(bool is_bfloat16, bool trans_a, bool trans_b, std::size_t m,
+                                      std::size_t n, std::size_t k, std::size_t vector_lanes,
+                                      std::size_t register_rows) {
+  const auto algorithm =
+      SelectGemmAlgorithm(trans_a, trans_b, m, n, k, vector_lanes, register_rows);
+  // The FP16 skinny-N SIMD kernels only handle one output column. For a
+  // multi-column product with enough rows and depth to amortize packing, use
+  // SIMD tiles rather than converting both operands in each scalar dot product.
+  if (!is_bfloat16 && algorithm == GemmAlgorithm::kSkinnyN && !trans_b && n > 1 &&
+      m > register_rows && k >= 128) {
+    return GemmAlgorithm::kGeneral;
+  }
+  return algorithm;
+}
+
 } // namespace detail
 
 template <typename T>
@@ -743,9 +791,9 @@ void GemmPlan<T>::Execute(const T *a, const GemmEpilogue<T> &epilogue, T *y) con
 GemmHalfPlan::GemmHalfPlan(const GemmHalfPlanOptions &options)
     : is_bfloat16_(options.is_bfloat16), trans_a_(options.trans_a), trans_b_(options.trans_b),
       m_(options.m), n_(options.n), k_(options.k), alpha_(options.alpha),
-      algorithm_(detail::SelectGemmAlgorithm(options.trans_a, options.trans_b, options.m, options.n,
-                                             options.k, VectorLanes<float>(),
-                                             RegisterRows<float>())),
+      algorithm_(detail::SelectHalfGemmAlgorithm(options.is_bfloat16, options.trans_a,
+                                                 options.trans_b, options.m, options.n, options.k,
+                                                 VectorLanes<float>(), RegisterRows<float>())),
       participant_limit_(detail::SelectGemmParticipantCount(
           options.m, options.n, options.k, ConfiguredParticipantLimit(options.maximum_participants),
           algorithm_ == GemmAlgorithm::kGeneral
@@ -814,6 +862,13 @@ void GemmHalfPlan::Execute(const std::uint16_t *a, const std::uint16_t *b,
   if (k_ != 0 && b == nullptr) {
     throw std::invalid_argument(
         "ml_cpu_compute::GemmHalfPlan: B must not be null when K is nonzero.");
+  }
+  // A single row of A is contiguous whether or not it is transposed.
+  if (m_ == 1 && !trans_b_ && n_ <= kNarrowRowColumns && k_ != 0 &&
+      k_ <= kNarrowRowSerialFmas / n_) {
+    HalfRowTimesNarrowB(is_bfloat16_, n_, k_, alpha_, a, b, y);
+    ApplyGemmEpilogue(m_, n_, epilogue, y);
+    return;
   }
   // FP16/BF16 has no fused bias micro-tiles: the plan's routine writes the raw
   // ``alpha * op(A) @ op(B)`` float32 product, then the epilogue adds the
@@ -1007,6 +1062,78 @@ std::size_t MatMulPlan<T>::HalfScratchBytes(const GemmHalfPlan &half_plan,
 }
 
 template <typename T>
+bool MatMulPlan<T>::ExecuteHalfRowChunks(const GemmHalfPlan &half_plan, const std::uint16_t *a,
+                                         const std::uint16_t *b,
+                                         const GemmEpilogue<float> &epilogue, float *y) const {
+  // Too few batches to occupy the executor: also split each product by rows.
+  // Row slices of a non-transposed A and of Y stay contiguous, so every task
+  // runs a serial GEMM on its own slice. Broadcast bias and residual layouts
+  // are indexed by row and keep the per-batch path.
+  constexpr std::size_t kMinimumChunkRows = 64;
+  const std::size_t m = half_plan.m();
+  const std::size_t n = half_plan.n();
+  const std::size_t k = half_plan.k();
+  if (half_plan.trans_a() || epilogue.bias != nullptr || epilogue.residual != nullptr || k == 0 ||
+      ExecutionInParallelRegion()) {
+    return false;
+  }
+  const auto threads = static_cast<std::size_t>(ExecutionThreadCount());
+  if (batch_count_ >= threads || m < 2 * kMinimumChunkRows) {
+    return false;
+  }
+  const std::size_t wanted = CeilDiv(threads, batch_count_);
+  const std::size_t chunks = std::min(wanted, m / kMinimumChunkRows);
+  if (chunks <= 1) {
+    return false;
+  }
+  const std::size_t chunk_rows = CeilDiv(m, chunks);
+  const std::size_t tail_rows = m - (chunks - 1) * chunk_rows;
+  if (tail_rows == 0) {
+    return false;
+  }
+  const GemmHalfPlan chunk_plan({half_plan.is_bfloat16(),
+                                 false,
+                                 half_plan.trans_b(),
+                                 chunk_rows,
+                                 n,
+                                 k,
+                                 half_plan.alpha(),
+                                 {},
+                                 {},
+                                 1});
+  const GemmHalfPlan tail_plan({half_plan.is_bfloat16(),
+                                false,
+                                half_plan.trans_b(),
+                                tail_rows,
+                                n,
+                                k,
+                                half_plan.alpha(),
+                                {},
+                                {},
+                                1});
+  const std::size_t tasks = CheckedProduct(batch_count_, chunks, "MatMul row chunks");
+  const double cost = static_cast<double>(chunk_rows) * n * k / kGemmFmasPerParallelWorkUnit;
+  const std::size_t scratch_bytes = std::max(chunk_plan.ScratchBytes(1), tail_plan.ScratchBytes(1));
+  ExecuteBatchRanges(
+      tasks, cost, [&](std::int64_t, std::int64_t) { return scratch_bytes; },
+      [&](std::int64_t begin, std::int64_t end, detail::GemmScratch *scratch) {
+        for (std::int64_t task = begin; task < end; ++task) {
+          const std::size_t batch = static_cast<std::size_t>(task) / chunks;
+          const std::size_t chunk = static_cast<std::size_t>(task) % chunks;
+          const std::size_t row = chunk * chunk_rows;
+          const GemmHalfPlan &plan = chunk + 1 == chunks ? tail_plan : chunk_plan;
+          const std::size_t output = batch * output_matrix_elements_ + row * n;
+          GemmEpilogue<float> chunk_epilogue = epilogue;
+          chunk_epilogue.converted_output += output;
+          plan.Execute(a + BatchOffset(batch, a_batch_strides_) + row * k,
+                       b + BatchOffset(batch, b_batch_strides_), chunk_epilogue, y + output,
+                       scratch);
+        }
+      });
+  return true;
+}
+
+template <typename T>
 void MatMulPlan<T>::ExecuteHalf(const GemmHalfPlan &half_plan, const std::uint16_t *a,
                                 const std::uint16_t *b, const GemmEpilogue<float> &epilogue,
                                 float *y) const {
@@ -1029,6 +1156,10 @@ void MatMulPlan<T>::ExecuteHalf(const GemmHalfPlan &half_plan, const std::uint16
   }
 
   ValidateGemmEpilogue(half_plan.m(), half_plan.n(), epilogue);
+  if (PreferMatMulBatchParallelism(batch_count_, half_plan.useful_threads()) &&
+      ExecuteHalfRowChunks(half_plan, a, b, epilogue, y)) {
+    return;
+  }
   const auto execute = [&](std::int64_t begin, std::int64_t end, detail::GemmScratch *scratch) {
     for (std::int64_t offset = begin; offset < end; ++offset) {
       const std::size_t batch = static_cast<std::size_t>(offset);
