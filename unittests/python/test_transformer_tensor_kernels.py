@@ -11,6 +11,44 @@ from onnx_light.onnx.reference import ReferenceEvaluator
 from onnx_light_cpu import register_kernels, set_kernel_usage_recording, used_kernel_names
 
 
+def _special_mean_case(dtype, proto):
+    """Returns a ReduceMean model, an input with special values and the output of
+    onnx-light's built-in kernel, computed before ``register_kernels`` replaces it."""
+    big = numpy.finfo(dtype).max
+    x = numpy.array(
+        [
+            [-numpy.inf] + [big] * 15,
+            [big] * 15 + [-numpy.inf],
+            [numpy.inf] + [1] * 14 + [-numpy.inf],
+            [numpy.nan] + [big] * 15,
+            [big] * 16,
+        ],
+        dtype=dtype,
+    )
+    model = oh.make_model(
+        oh.make_graph(
+            [oh.make_node("ReduceMean", ["X", "axes"], ["Y"], keepdims=0)],
+            "special_mean",
+            [oh.make_tensor_value_info("X", proto, x.shape)],
+            [oh.make_tensor_value_info("Y", proto, [x.shape[0]])],
+            [oh.make_tensor("axes", TensorProto.INT64, [1], [-1])],
+        ),
+        opset_imports=[oh.make_opsetid("", 18)],
+    )
+    (expected,) = ReferenceEvaluator(model).run(None, {"X": x})
+    return model, x, expected
+
+
+_SPECIAL_MEAN_CASES = {
+    dtype.__name__: _special_mean_case(dtype, proto)
+    for dtype, proto in (
+        (numpy.float64, TensorProto.DOUBLE),
+        (numpy.float32, TensorProto.FLOAT),
+        (numpy.float16, TensorProto.FLOAT16),
+    )
+}
+
+
 class TestTransformerTensorKernels(ExtTestCase):
     def run_kernel(self, node, value, dtype, output_shape, initializers=()):
         actual, used = self.run_graph(
@@ -60,37 +98,14 @@ class TestTransformerTensorKernels(ExtTestCase):
                 self.assertIn("onnx_light_cpu::ReduceMean", used)
 
     def test_reduce_mean_special_values(self):
-        for dtype, proto in (
-            (numpy.float64, TensorProto.DOUBLE),
-            (numpy.float32, TensorProto.FLOAT),
-            (numpy.float16, TensorProto.FLOAT16),
-        ):
-            big = numpy.finfo(dtype).max
-            rows = [
-                [-numpy.inf] + [big] * 15,
-                [big] * 15 + [-numpy.inf],
-                [numpy.inf] + [1] * 14 + [-numpy.inf],
-                [numpy.nan] + [big] * 15,
-                [big] * 16,
-            ]
-            x = numpy.array(rows, dtype=dtype)
-            # Built-in semantics: input-order sum, in float32 for half precision.
-            accumulator = numpy.float32 if dtype == numpy.float16 else dtype
-            expected = []
-            for row in x:
-                total = accumulator(0)
-                for value in row:
-                    total = accumulator(total + accumulator(value))
-                expected.append(total / accumulator(len(row)))
-            expected = numpy.array(expected, dtype=dtype)
-            expected[-1] = big
+        for dtype, (model, x, expected) in _SPECIAL_MEAN_CASES.items():
             with self.subTest(dtype=dtype):
-                node = oh.make_node("ReduceMean", ["X", "axes"], ["Y"], keepdims=0)
-                init = oh.make_tensor("axes", TensorProto.INT64, [1], [-1])
-                with numpy.errstate(over="ignore", invalid="ignore"):
-                    actual, used = self.run_kernel(node, x, proto, expected.shape, [init])
+                register_kernels()
+                session = ReferenceEvaluator(model, cpu_execution={"num_threads": 4})
+                set_kernel_usage_recording(session, True)
+                (actual,) = session.run(None, {"X": x})
                 self.assertEqualArray(expected, actual)
-                self.assertIn("onnx_light_cpu::ReduceMean", used)
+                self.assertIn("onnx_light_cpu::ReduceMean", used_kernel_names(session))
 
     def test_where_strings(self):
         cases = [
