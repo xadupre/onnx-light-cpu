@@ -107,13 +107,18 @@ int64_t ReducedOffset(const Reduction &reduction, int64_t index) {
 
 // Mirrors the built-in kernel: an overflowed sum of finite inputs is
 // recomputed with power-of-two scaling and compensated long double summation.
-template <typename Load>
+// A row containing an infinity or a NaN gets the built-in result, its
+// input-order sum in ``Acc``, independent of how the lanes split the row.
+template <typename Acc, typename Load>
 double RepairMean(const Reduction &reduction, int64_t base, Load load, double mean) {
   long double magnitude = 0;
   for (int64_t j = 0; j < reduction.count; ++j) {
     const long double value = load(base + ReducedOffset(reduction, j));
     if (!std::isfinite(value)) {
-      return mean;
+      Acc sum = 0;
+      for (int64_t k = 0; k < reduction.count; ++k)
+        sum += static_cast<Acc>(load(base + ReducedOffset(reduction, k)));
+      return static_cast<double>(sum / static_cast<Acc>(reduction.count));
     }
     magnitude = std::max(magnitude, std::abs(value));
   }
@@ -157,7 +162,7 @@ void MeanTyped(const T *x, T *y, int64_t outputs, const Kept &kept, const Reduct
           }
           T mean = sum / divisor;
           if (!std::isfinite(mean)) {
-            mean = static_cast<T>(RepairMean(reduction, base, load, static_cast<double>(mean)));
+            mean = static_cast<T>(RepairMean<T>(reduction, base, load, static_cast<double>(mean)));
           }
           y[out] = mean;
         }
@@ -200,7 +205,7 @@ void MeanHalf(const std::uint16_t *x, std::uint16_t *y, int64_t outputs, const K
           }
           float mean = sum / divisor;
           if (!std::isfinite(mean)) {
-            mean = static_cast<float>(RepairMean(reduction, base, load, mean));
+            mean = static_cast<float>(RepairMean<float>(reduction, base, load, mean));
           }
           y[out] = is_bfloat16 ? ml_cpu_compute::detail::FloatToBFloat16Bits(mean)
                                : ml_cpu_compute::detail::FloatToFloat16Bits(mean);
@@ -300,8 +305,14 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
     }
   }
   const int64_t outputs = output_shape.product(0, output_shape.size(), "ReduceMean output");
-  Tensor output = rt.MakeOutputTensor(0, data.data_type, output_shape,
-                                      static_cast<std::size_t>(outputs) * width);
+  int64_t output_bytes = 0;
+  if (ONNX_LIGHT_NAMESPACE::checked_mul_overflow(outputs, static_cast<int64_t>(width),
+                                                 &output_bytes)) {
+    Invalid("output byte size overflows.");
+  }
+  Tensor output =
+      rt.MakeOutputTensor(0, data.data_type, output_shape,
+                          ONNX_LIGHT_NAMESPACE::safe_cast_to_size(output_bytes, Invalid));
   if (outputs != 0 && reduction.count == 0) {
     // The mean of an empty set is undefined.
     for (int64_t out = 0; out < outputs; ++out) {

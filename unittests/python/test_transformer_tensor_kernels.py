@@ -59,6 +59,67 @@ class TestTransformerTensorKernels(ExtTestCase):
                 self.assertEqualArray(expected, actual)
                 self.assertIn("onnx_light_cpu::ReduceMean", used)
 
+    def test_reduce_mean_special_values(self):
+        for dtype, proto in (
+            (numpy.float64, TensorProto.DOUBLE),
+            (numpy.float32, TensorProto.FLOAT),
+            (numpy.float16, TensorProto.FLOAT16),
+        ):
+            big = numpy.finfo(dtype).max
+            rows = [
+                [-numpy.inf] + [big] * 15,
+                [big] * 15 + [-numpy.inf],
+                [numpy.inf] + [1] * 14 + [-numpy.inf],
+                [numpy.nan] + [big] * 15,
+                [big] * 16,
+            ]
+            x = numpy.array(rows, dtype=dtype)
+            # Built-in semantics: input-order sum, in float32 for half precision.
+            accumulator = numpy.float32 if dtype == numpy.float16 else dtype
+            expected = []
+            for row in x:
+                total = accumulator(0)
+                for value in row:
+                    total = accumulator(total + accumulator(value))
+                expected.append(total / accumulator(len(row)))
+            expected = numpy.array(expected, dtype=dtype)
+            expected[-1] = big
+            with self.subTest(dtype=dtype):
+                node = oh.make_node("ReduceMean", ["X", "axes"], ["Y"], keepdims=0)
+                init = oh.make_tensor("axes", TensorProto.INT64, [1], [-1])
+                with numpy.errstate(over="ignore", invalid="ignore"):
+                    actual, used = self.run_kernel(node, x, proto, expected.shape, [init])
+                self.assertEqualArray(expected, actual)
+                self.assertIn("onnx_light_cpu::ReduceMean", used)
+
+    def test_where_strings(self):
+        cases = [
+            ((2, 3), (), (2, 3)),
+            ((3, 1), (1, 4), (3, 1)),
+            ((0, 2), (1, 2), ()),
+        ]
+        for cond_shape, x_shape, y_shape in cases:
+            with self.subTest(cond=cond_shape, x=x_shape, y=y_shape):
+                cond = (numpy.arange(int(numpy.prod(cond_shape))) % 2 == 0).reshape(cond_shape)
+                x = numpy.array(
+                    [f"x{i}" for i in range(int(numpy.prod(x_shape)))], dtype=object
+                ).reshape(x_shape)
+                y = numpy.array(
+                    [f"y{i}" for i in range(int(numpy.prod(y_shape)))], dtype=object
+                ).reshape(y_shape)
+                expected = numpy.where(cond, x, y)
+                node = oh.make_node("Where", ["C", "X", "Z"], ["Y"])
+                actual, used = self.run_graph(
+                    node,
+                    {"C": cond, "X": x, "Z": y},
+                    {"C": TensorProto.BOOL, "X": TensorProto.STRING, "Z": TensorProto.STRING},
+                    TensorProto.STRING,
+                    expected.shape,
+                )
+                self.assertEqual(expected.shape, actual.shape)
+                self.assertEqual(expected.tolist(), actual.tolist())
+                self.assertIn("onnx_light_cpu::Where", used)
+
     def test_where_broadcasting(self):
         rng = numpy.random.default_rng(3)
         cases = [
