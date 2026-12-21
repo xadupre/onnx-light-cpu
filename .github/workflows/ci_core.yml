@@ -105,7 +105,7 @@ jobs:
         run: cmake --build build --config Release --target ml_cpu_compute
 
       - name: Run C++ unit tests
-        run: ctest --test-dir build --output-on-failure -C Release --timeout 240
+        run: ctest --test-dir build --verbose -C Release --timeout 240
 
       - name: Select onnx-light Python tests
         shell: bash
@@ -162,7 +162,6 @@ jobs:
               "test_moe.py",
               "test_qmoe.py",
               "test_tanh.py",
-              "test_benchmark_model.py",
               "test_tree_ensemble_parity_benchmark.py",
           ]
           arguments = "" if compatible else " ".join(
@@ -417,13 +416,11 @@ jobs:
       - name: Configure
         run: cmake -S ml_cpu_compute -B build -DCMAKE_BUILD_TYPE=Release -DML_CPU_COMPUTE_BUILD_TESTS=ON -DML_CPU_COMPUTE_INSTALL=OFF
 
-      - name: Build GEMM tests
+      - name: Build compute tests
         run: cmake --build build --parallel --target ml_cpu_compute_tests
 
-      - name: Run GEMM tests
-        run: >-
-          ctest --test-dir build --output-on-failure --timeout 240 --no-tests=error
-          -R '^(Gemm(Float|Half|Fp16Native|Bf16|PreparedB|Plan|Scratch\.)|Integer(MatMul2D|Packed4Bit|VnniKernel)|MatMulPlan|StridedBatchedGemm|GroupedGemm)'
+      - name: Run compute tests
+        run: ctest --test-dir build --verbose --timeout 240 --no-tests=error
 
   arm_gemm_sve:
     name: ARM64 GEMM (SVE emulation)

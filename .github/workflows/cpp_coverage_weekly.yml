@@ -126,7 +126,7 @@ jobs:
         run: cmake --build build --parallel $(nproc)
 
       - name: Run C++ unit tests
-        run: ctest --test-dir build --output-on-failure --timeout 600 --parallel $(nproc)
+        run: ctest --test-dir build --verbose --timeout 600 --parallel $(nproc)
 
       - name: Generate coverage report
         run: |

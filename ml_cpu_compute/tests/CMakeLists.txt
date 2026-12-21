@@ -18,12 +18,6 @@ if(ML_CPU_COMPUTE_BUILD_TESTS)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
   endif()
-  # Ignore empty test launchers when GoogleTest discovers the cases.
-  if(POLICY CMP0178)
-    cmake_policy(SET CMP0178 OLD)
-  endif()
-  include(GoogleTest)
-
   file(GLOB _compute_test_sources CONFIGURE_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/test_*.cc"
       "${CMAKE_CURRENT_SOURCE_DIR}/*/test_*.cc")
@@ -120,12 +114,7 @@ if(ML_CPU_COMPUTE_BUILD_TESTS)
       set_property(SOURCE "${_src}" APPEND PROPERTY COMPILE_DEFINITIONS ${_definitions})
     endif()
   endforeach()
-  # Delay discovery until ctest, so cross-builds need not execute target binaries.
-  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
-    gtest_discover_tests(ml_cpu_compute_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
-  else()
-    gtest_discover_tests(ml_cpu_compute_tests)
-  endif()
+  add_test(NAME ml_cpu_compute_tests COMMAND ml_cpu_compute_tests)
   if(COMMAND ml_cpu_compute_apply_hardening)
     ml_cpu_compute_apply_hardening(ml_cpu_compute_tests)
   endif()

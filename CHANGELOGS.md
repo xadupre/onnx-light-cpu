@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [0.2.17] – Unreleased
 
+- Removed the standalone `benchmark_model.py` script. Use `python -m onnx_light benchmark` for model benchmarks.
+
 ### Improvements
 
 - Added `Transpose`, `ReduceMean` and `Where` CPU kernels, split few-batch FP16 `MatMul` products by rows, added a single-row FP16 GEMM fast path for decode attention, used AVX512-FP16 tiles for column tails, and avoided subnormal arithmetic in masked `Softmax`; a 4-layer Qwen2 FP16 prefill of 1024 tokens drops from 62 ms to 14 ms ([#1265](https://github.com/xadupre/onnx-light-cpu/pull/1265)).
