@@ -160,56 +160,7 @@ The C++ standalone CI tests both default and AVX2-ceiling builds under
 AVX2/FMA). It checks the detected level and runs kernel tests on each
 feature-masked CPU, rather than merely limiting dispatch on a modern host.
 
-## Model CPU benchmark
-
-Compare ONNX Runtime and onnx-light-cpu on a local ONNX LLM export with
-past/present KV caches. Keep any external weight files next to the model and
-install `onnxruntime` in addition to onnx-light-cpu:
-
-```bash
-python -m tools_ol_cpu.benchmark_model path/to/model.onnx \
-    --prompt-length 256 --threads 1 2 4 8 --warmup 10 --repeat 50
-```
-
-Both benchmark scripts can instead generate the model from a Hugging Face
-model ID with the block builder of a sibling
-[yet-another-onnx-builder](https://github.com/xadupre/yet-another-onnx-builder)
-checkout (`../yet-another-onnx-builder`), which requires `torch` and
-`transformers`. `--pretrained` downloads the trained weights (random weights by
-default), `--model-dtype` selects `float32` or `float16`, and
-`--num-hidden-layers` sets the number of decoder layers (`-1`, the default,
-keeps the architecture). Generated models are stored under `--model-cache`
-(default `~/.cache/onnx-light-cpu/benchmark-models`) and reused when they
-already exist. `--help` shows this example with a four-layer Qwen2 model:
-
-```bash
-python -m tools_ol_cpu.benchmark_model --model-id Qwen/Qwen2.5-0.5B-Instruct \
-    --no-pretrained --model-dtype float32 --num-hidden-layers 4
-```
-
-Use `--dtype float32 float16 bfloat16` to compare all three precisions. Local
-FP32 models are converted; generated models are exported at each precision
-from the original checkpoint and cached separately. ONNX Runtime CPU may
-report a precision as unsupported when it has no matching kernel.
-For a native FP16 model with the same input naming convention, use
-`--dtype float16`. The original model is used unchanged, and the benchmark
-uses the key and value caches of every layer.
-
-Run this command from the source checkout. It reports median prefill and
-one-token decode latencies in milliseconds and the ORT/CPU speedup for
-each thread count. Omit `--threads` to benchmark only 4 threads. Progress is
-printed on stderr by default. `-v` adds session and conversion details,
-`-vv` shows each run, and `--quiet` keeps only the final report on stdout.
-Both runtimes use identical inputs, including the reference prefill KV cache
-for decode, prepared once with the first thread count. Logits and all cache
-outputs are checked against ONNX Runtime before timing. Use
-`--allow-mismatch` to report numerical tolerance violations and still
-collect timings. Preparation and each backend configuration run in separate
-spawned processes; model loading, input conversion, and correctness checks
-are not timed. Backend order alternates across thread counts to reduce
-order bias.
-
-### Generation benchmark
+## CPU generation benchmark
 
 Use an onnx-light version that provides the unified `benchmark` command.
 Select CPU generation and register the onnx-light-cpu kernels:

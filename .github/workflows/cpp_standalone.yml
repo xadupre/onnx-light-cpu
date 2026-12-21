@@ -38,7 +38,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/install-compute" \
             -DML_CPU_COMPUTE_BUILD_TESTS=ON
           cmake --build "${RUNNER_TEMP}/build-compute" --config Release --parallel 2
-          ctest --test-dir "${RUNNER_TEMP}/build-compute" -C Release --output-on-failure --timeout 60
+          ctest --test-dir "${RUNNER_TEMP}/build-compute" -C Release --output-on-failure --timeout 240
           cmake --install "${RUNNER_TEMP}/build-compute" --config Release
 
       - name: Build and run an installed CMake consumer

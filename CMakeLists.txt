@@ -21,17 +21,6 @@ if(NOT ONNX_LIGHT_CPU_ONNX_LIGHT_MIN_VERSION)
   message(FATAL_ERROR "Missing onnx-light version pin in pyproject.toml")
 endif()
 
-# CMake 4.1 introduced CMP0178, which stops silently discarding empty test
-# launcher / crosscompiling-emulator arguments. With the NEW behaviour,
-# gtest_discover_tests passes an empty executor (``-- ""``) to its discovery
-# script, so the discovery run tries to execute ``""`` before the test binary.
-# On Windows this fails and yields an empty JSON test list, breaking the build
-# during POST_BUILD test discovery. Keep the OLD behaviour so empty executor
-# arguments are dropped and discovery runs the test binary directly.
-if(POLICY CMP0178)
-  cmake_policy(SET CMP0178 OLD)
-endif()
-
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(ONNX_LIGHT_CPU_BUILD_TESTS "Build C++ unit tests." OFF)
@@ -817,8 +806,6 @@ endif()
 # C++ unit tests (GTest)
 # ---------------------------------------------------------------------------
 if(ONNX_LIGHT_CPU_BUILD_TESTS)
-  include(GoogleTest)
-
   if(ONNX_LIGHT_CPU_WITH_ONNX_LIGHT)
     file(GLOB _test_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/unittests/cc/*/test_*.cc")
@@ -883,12 +870,7 @@ if(ONNX_LIGHT_CPU_BUILD_TESTS)
       set_target_properties(onnx_light_cpu_tests PROPERTIES
           BUILD_RPATH "${ONNX_LIGHT_CPU_ONNX_LIGHT_PY_LIBDIR}")
     endif()
-    # Avoid executing the freshly linked binary at build time on macOS.
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
-      gtest_discover_tests(onnx_light_cpu_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
-    else()
-      gtest_discover_tests(onnx_light_cpu_tests)
-    endif()
+    add_test(NAME onnx_light_cpu_tests COMMAND onnx_light_cpu_tests)
     ml_cpu_compute_apply_hardening(onnx_light_cpu_tests)
   endif()
 
