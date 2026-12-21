@@ -117,6 +117,17 @@ NodeProto MakeMatMulNBitsNode(bool bias = false, int64_t bits = 4) {
   return node;
 }
 
+shapes_ns::PeakMemoryEstimate
+EstimateShapeOnlyPeakMemory(const char *op_type,
+                            const shapes_ns::ComputePeakMemoryNodeFn &estimator,
+                            const std::vector<sym_ns::SymShape> &input_shapes) {
+  // Global kernel registration can replace the shape-only memory estimator.
+  NodeProto node;
+  node.set_domain(onnx_light_cpu::kMicrosoftDomain);
+  node.set_op_type(op_type);
+  return shapes_ns::ComputePeakMemory(estimator, sym_ns::Device::kCPU, node, input_shapes);
+}
+
 TEST(CustomOperatorSupport, GeluSchemaSymbolicShapeAndZeroScratch) {
   NodeProto node;
   node.set_domain(onnx_light_cpu::kMicrosoftDomain);
@@ -1893,39 +1904,44 @@ TEST(CustomOperatorSupport, RegisteredLinearAttentionPreservesFloatingTypes) {
 }
 
 TEST(CustomOperatorSupport, MissingAndSymbolicScratchBoundsRemainUnresolved) {
-  onnx_light_cpu::RegisterMicrosoftShapeAndMemoryFunctions();
   using sym_ns::SymShape;
-  const std::vector<std::pair<std::string, std::vector<SymShape>>> cases = {
+  struct Case {
+    const char *op_type;
+    shapes_ns::ComputePeakMemoryNodeFn estimator;
+    std::vector<SymShape> input_shapes;
+  };
+  const std::vector<Case> cases = {
       {"MoE",
+       onnx_light_cpu::ComputePeakMemoryMoE,
        {{SymDim("B"), SymDim(8)},
         {SymDim("B"), SymDim(3)},
         {SymDim(3), SymDim(10), SymDim(8)},
         {SymDim(3), SymDim(8), SymDim(5)}}},
       {"QMoE",
+       onnx_light_cpu::ComputePeakMemoryQMoE,
        {{SymDim("B"), SymDim(8)},
         {SymDim("B"), SymDim(3)},
         {SymDim(3), SymDim(10), SymDim(4)},
         {SymDim(3), SymDim(10), SymDim(1)}}},
-      {"GroupQueryAttention", {{SymDim("B"), SymDim(3), SymDim(16)}, {}, {}}},
+      {"GroupQueryAttention",
+       onnx_light_cpu::ComputePeakMemoryGroupQueryAttention,
+       {{SymDim("B"), SymDim(3), SymDim(16)}, {}, {}}},
       {"MultiHeadAttention",
+       onnx_light_cpu::ComputePeakMemoryMultiHeadAttention,
        {{SymDim("B"), SymDim(3), SymDim(8)}, {SymDim(2), SymDim(5), SymDim(8)}}},
       {"LinearAttention",
+       onnx_light_cpu::ComputePeakMemoryLinearAttention,
        {{SymDim(2), SymDim(3), SymDim(8)},
         {SymDim(2), SymDim(3), SymDim(8)},
         {SymDim("B"), SymDim(3), SymDim(12)}}},
   };
-  for (const auto &[op_type, input_shapes] : cases) {
+  for (const auto &[op_type, estimator, input_shapes] : cases) {
     SCOPED_TRACE(op_type);
-    NodeProto node;
-    node.set_domain(onnx_light_cpu::kMicrosoftDomain);
-    node.set_op_type(op_type);
     for (const auto &shapes : {std::vector<SymShape>{}, input_shapes}) {
-      const auto estimate = shapes_ns::ComputePeakMemory(sym_ns::Device::kCPU, node, shapes);
-      EXPECT_TRUE(estimate.worst_case.IsExpr());
+      const auto estimate = EstimateShapeOnlyPeakMemory(op_type, estimator, shapes);
+      ASSERT_TRUE(estimate.worst_case.IsExpr());
       EXPECT_FALSE(estimate.worst_case.AsExpr().empty());
       EXPECT_FALSE(estimate.average_case.has_value());
-      EXPECT_EQ(estimate, shapes_ns::ComputePeakMemory(node.domain(), node.op_type(),
-                                                       sym_ns::Device::kCPU, shapes));
     }
   }
 }
@@ -1934,34 +1950,36 @@ TEST(CustomOperatorSupport, RegistersShapeMemoryGradientAndPatternHooks) {
   onnx_light_cpu::RegisterMicrosoftShapeAndMemoryFunctions();
   EXPECT_NE(shapes_ns::DispatchTable().find("com.microsoft:CDist"),
             shapes_ns::DispatchTable().end());
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(onnx_light_cpu::kMicrosoftDomain, "BiasGelu",
-                                         sym_ns::Device::kCPU, {}),
+  const auto &memory_hooks = shapes_ns::PeakMemoryDispatchTable();
+  for (const char *op_type : {"BiasGelu", "GroupQueryAttention", "LinearAttention", "MatMulNBits",
+                              "MoE", "MultiHeadAttention", "QMoE"}) {
+    EXPECT_TRUE(
+        memory_hooks.contains(std::string(onnx_light_cpu::kMicrosoftDomain) + ":" + op_type))
+        << op_type;
+  }
+  using sym_ns::SymShape;
+  const auto group_query_attention = [](const std::vector<SymShape> &shapes) {
+    return EstimateShapeOnlyPeakMemory(
+        "GroupQueryAttention", onnx_light_cpu::ComputePeakMemoryGroupQueryAttention, shapes);
+  };
+  EXPECT_EQ(EstimateShapeOnlyPeakMemory("BiasGelu", onnx_light_cpu::ComputePeakMemoryBiasGelu, {}),
             shapes_ns::PeakMemoryEstimate::Exact(int64_t{0}));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(onnx_light_cpu::kMicrosoftDomain, "GroupQueryAttention",
-                                         sym_ns::Device::kCPU, {}),
+  EXPECT_EQ(group_query_attention({}),
             shapes_ns::UnknownPeakMemory(onnx_light_cpu::kMicrosoftDomain, "GroupQueryAttention"));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(
-                onnx_light_cpu::kMicrosoftDomain, "GroupQueryAttention", sym_ns::Device::kCPU,
-                {sym_ns::SymShape({2, 3, 16}), sym_ns::SymShape(), sym_ns::SymShape()}),
+  EXPECT_EQ(group_query_attention({SymShape({2, 3, 16}), {}, {}}),
             shapes_ns::PeakMemoryEstimate(1164));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(onnx_light_cpu::kMicrosoftDomain, "GroupQueryAttention",
-                                         sym_ns::Device::kCPU,
-                                         {sym_ns::SymShape({2, 3, 8}), sym_ns::SymShape({2, 3, 4}),
-                                          sym_ns::SymShape({2, 3, 4})}),
+  EXPECT_EQ(group_query_attention({SymShape({2, 3, 8}), SymShape({2, 3, 4}), SymShape({2, 3, 4})}),
             shapes_ns::PeakMemoryEstimate(492));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(
-                onnx_light_cpu::kMicrosoftDomain, "GroupQueryAttention", sym_ns::Device::kCPU,
-                {sym_ns::SymShape({2, 3, 16}), sym_ns::SymShape(), sym_ns::SymShape(),
-                 sym_ns::SymShape({2, 1, 5, 4}), sym_ns::SymShape({2, 1, 5, 4})}),
+  EXPECT_EQ(group_query_attention(
+                {SymShape({2, 3, 16}), {}, {}, SymShape({2, 1, 5, 4}), SymShape({2, 1, 5, 4})}),
             shapes_ns::PeakMemoryEstimate(1504));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(onnx_light_cpu::kMicrosoftDomain, "LinearAttention",
-                                         sym_ns::Device::kCPU,
-                                         {sym_ns::SymShape({2, 3, 8}), sym_ns::SymShape({2, 3, 8}),
-                                          sym_ns::SymShape({2, 3, 12})}),
+  EXPECT_EQ(EstimateShapeOnlyPeakMemory(
+                "LinearAttention", onnx_light_cpu::ComputePeakMemoryLinearAttention,
+                {SymShape({2, 3, 8}), SymShape({2, 3, 8}), SymShape({2, 3, 12})}),
             shapes_ns::PeakMemoryEstimate(96));
-  EXPECT_EQ(shapes_ns::ComputePeakMemory(onnx_light_cpu::kMicrosoftDomain, "MatMulNBits",
-                                         sym_ns::Device::kCPU, {}),
-            shapes_ns::PeakMemoryEstimate::Exact(int64_t{0}));
+  EXPECT_EQ(
+      EstimateShapeOnlyPeakMemory("MatMulNBits", onnx_light_cpu::ComputePeakMemoryMatMulNBits, {}),
+      shapes_ns::PeakMemoryEstimate::Exact(int64_t{0}));
 
   grad_ns::GradRegistry gradients;
   onnx_light_cpu::RegisterCustomOperatorGradients(gradients);
