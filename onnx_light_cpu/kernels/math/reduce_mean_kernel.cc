@@ -275,17 +275,25 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
   Shape output_shape;
   Kept kept;
   Reduction reduction;
+  // An empty input may have other dimensions whose product overflows: it reads
+  // no element, so no stride or element count is computed. Its outputs, if any,
+  // reduce an empty set (a zero dimension is reduced).
+  const bool empty_input = data.element_count() == 0;
   std::array<int64_t, Shape::kMaxRank> strides{};
-  int64_t stride = 1;
-  for (std::size_t axis = rank; axis-- > 0;) {
-    strides[axis] = stride;
-    stride *= data.shape[axis];
-  }
-  int64_t expected_stride = 1;
-  for (std::size_t axis = rank; axis-- > 0;) {
-    if (reduced[axis] && data.shape[axis] != 1) {
-      reduction.contiguous = reduction.contiguous && strides[axis] == expected_stride;
-      expected_stride *= data.shape[axis];
+  if (empty_input) {
+    reduction.count = 0;
+  } else {
+    int64_t stride = 1;
+    for (std::size_t axis = rank; axis-- > 0;) {
+      strides[axis] = stride;
+      stride *= data.shape[axis];
+    }
+    int64_t expected_stride = 1;
+    for (std::size_t axis = rank; axis-- > 0;) {
+      if (reduced[axis] && data.shape[axis] != 1) {
+        reduction.contiguous = reduction.contiguous && strides[axis] == expected_stride;
+        expected_stride *= data.shape[axis];
+      }
     }
   }
   for (std::size_t axis = 0; axis < rank; ++axis) {
@@ -296,7 +304,8 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
       reduction.dims[reduction.rank] = data.shape[axis];
       reduction.strides[reduction.rank] = strides[axis];
       ++reduction.rank;
-      reduction.count *= data.shape[axis];
+      if (!empty_input)
+        reduction.count *= data.shape[axis];
     } else {
       output_shape.push_back(data.shape[axis]);
       kept.dims[kept.rank] = data.shape[axis];
