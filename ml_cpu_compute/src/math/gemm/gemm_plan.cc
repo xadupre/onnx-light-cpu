@@ -534,6 +534,37 @@ std::size_t MatMulBatchOffset(std::size_t batch, std::span<const std::size_t> sh
   return offset;
 }
 
+// Row-chunk split of a few-batch FP16/BF16 product; ``chunks == 0`` disables it.
+struct HalfRowChunks {
+  std::size_t chunks = 0;
+  std::size_t chunk_rows = 0;
+  std::size_t tail_rows = 0;
+};
+
+HalfRowChunks PlanHalfRowChunks(const GemmHalfPlan &half_plan, std::size_t batch_count,
+                                std::size_t threads) {
+  constexpr std::size_t kMinimumChunkRows = 64;
+  const std::size_t m = half_plan.m();
+  if (half_plan.trans_a() || half_plan.k() == 0 || batch_count == 0 || batch_count >= threads ||
+      m < 2 * kMinimumChunkRows) {
+    return {};
+  }
+  const std::size_t wanted = CeilDiv(threads, batch_count);
+  const std::size_t chunk_rows = CeilDiv(m, std::min(wanted, m / kMinimumChunkRows));
+  // Rounding chunk_rows up can leave fewer chunks than requested.
+  const std::size_t chunks = CeilDiv(m, chunk_rows);
+  if (chunks <= 1) {
+    return {};
+  }
+  return {chunks, chunk_rows, m - (chunks - 1) * chunk_rows};
+}
+
+GemmHalfPlan MakeHalfRowChunkPlan(const GemmHalfPlan &half_plan, std::size_t rows) {
+  return GemmHalfPlan({half_plan.is_bfloat16(), false, half_plan.trans_b(), rows, half_plan.n(),
+                       half_plan.k(), half_plan.alpha(), half_plan.blocking(),
+                       half_plan.compact_blocking(), 1});
+}
+
 } // namespace
 
 namespace detail {
@@ -1055,10 +1086,25 @@ std::size_t MatMulPlan<T>::HalfScratchBytes(const GemmHalfPlan &half_plan,
                    : CheckedMultiply(concurrent_batches,
                                      detail::GemmBatchScratchBytes(half_plan.ScratchBytes(1)),
                                      "MatMul", "half scratch"));
+  std::size_t row_chunk_packing = 0;
+  const HalfRowChunks row_chunks =
+      PlanHalfRowChunks(half_plan, batch_count_, static_cast<std::size_t>(ExecutionThreadCount()));
+  if (row_chunks.chunks != 0) {
+    const std::size_t task_scratch =
+        std::max(MakeHalfRowChunkPlan(half_plan, row_chunks.chunk_rows).ScratchBytes(1),
+                 MakeHalfRowChunkPlan(half_plan, row_chunks.tail_rows).ScratchBytes(1));
+    const std::size_t concurrent_tasks =
+        std::min(CheckedProduct(batch_count_, row_chunks.chunks, "MatMul row chunks"),
+                 ConfiguredParticipantLimit(maximum_participants));
+    row_chunk_packing =
+        CheckedMultiply(concurrent_tasks, detail::GemmBatchScratchBytes(task_scratch), "MatMul",
+                        "row chunk scratch");
+  }
   const std::size_t workspace =
       CheckedMultiply(CheckedMultiply(batch_count_, output_matrix_elements_, "MatMul", "workspace"),
                       sizeof(float), "MatMul", "workspace bytes");
-  return CheckedAdd(workspace, packing, "MatMul", "half scratch bytes");
+  return CheckedAdd(workspace, std::max(packing, row_chunk_packing), "MatMul",
+                    "half scratch bytes");
 }
 
 template <typename T>
@@ -1069,48 +1115,20 @@ bool MatMulPlan<T>::ExecuteHalfRowChunks(const GemmHalfPlan &half_plan, const st
   // Row slices of a non-transposed A and of Y stay contiguous, so every task
   // runs a serial GEMM on its own slice. Broadcast bias and residual layouts
   // are indexed by row and keep the per-batch path.
-  constexpr std::size_t kMinimumChunkRows = 64;
-  const std::size_t m = half_plan.m();
+  if (epilogue.bias != nullptr || epilogue.residual != nullptr || ExecutionInParallelRegion()) {
+    return false;
+  }
+  const HalfRowChunks layout =
+      PlanHalfRowChunks(half_plan, batch_count_, static_cast<std::size_t>(ExecutionThreadCount()));
+  if (layout.chunks == 0) {
+    return false;
+  }
   const std::size_t n = half_plan.n();
   const std::size_t k = half_plan.k();
-  if (half_plan.trans_a() || epilogue.bias != nullptr || epilogue.residual != nullptr || k == 0 ||
-      ExecutionInParallelRegion()) {
-    return false;
-  }
-  const auto threads = static_cast<std::size_t>(ExecutionThreadCount());
-  if (batch_count_ >= threads || m < 2 * kMinimumChunkRows) {
-    return false;
-  }
-  const std::size_t wanted = CeilDiv(threads, batch_count_);
-  const std::size_t chunks = std::min(wanted, m / kMinimumChunkRows);
-  if (chunks <= 1) {
-    return false;
-  }
-  const std::size_t chunk_rows = CeilDiv(m, chunks);
-  const std::size_t tail_rows = m - (chunks - 1) * chunk_rows;
-  if (tail_rows == 0) {
-    return false;
-  }
-  const GemmHalfPlan chunk_plan({half_plan.is_bfloat16(),
-                                 false,
-                                 half_plan.trans_b(),
-                                 chunk_rows,
-                                 n,
-                                 k,
-                                 half_plan.alpha(),
-                                 {},
-                                 {},
-                                 1});
-  const GemmHalfPlan tail_plan({half_plan.is_bfloat16(),
-                                false,
-                                half_plan.trans_b(),
-                                tail_rows,
-                                n,
-                                k,
-                                half_plan.alpha(),
-                                {},
-                                {},
-                                1});
+  const std::size_t chunks = layout.chunks;
+  const std::size_t chunk_rows = layout.chunk_rows;
+  const GemmHalfPlan chunk_plan = MakeHalfRowChunkPlan(half_plan, chunk_rows);
+  const GemmHalfPlan tail_plan = MakeHalfRowChunkPlan(half_plan, layout.tail_rows);
   const std::size_t tasks = CheckedProduct(batch_count_, chunks, "MatMul row chunks");
   const double cost = static_cast<double>(chunk_rows) * n * k / kGemmFmasPerParallelWorkUnit;
   const std::size_t scratch_bytes = std::max(chunk_plan.ScratchBytes(1), tail_plan.ScratchBytes(1));
