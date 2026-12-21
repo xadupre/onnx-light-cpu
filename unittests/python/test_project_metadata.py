@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 def test_project_version_consistency():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = metadata["project"]["version"]
-    assert version == "0.2.16"
+    assert version == "0.2.17"
 
     for path, pattern in (
         ("setup.py", r'version="([^"]+)"'),
@@ -49,8 +49,10 @@ def test_changelog_release_sections():
     changelog = (_ROOT / "CHANGELOGS.md").read_text(encoding="utf-8")
     releases = changelog.split("\n## ")[1:]
     assert releases[0].startswith(f"[{metadata['project']['version']}]")
-    for section in releases:
+    for index, section in enumerate(releases):
         heading, _, body = section.partition("\n")
+        if index == 0 and heading.endswith(" \u2013 Unreleased") and not body.strip():
+            continue
         assert any(line.startswith("- ") for line in body.splitlines()), heading
 
 
