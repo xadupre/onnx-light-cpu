@@ -9,14 +9,24 @@ All notable changes to this project are documented in this file. The format is b
 - `benchmark_model.py` and `benchmark_model_generate.py` generate their model from a Hugging Face model ID with the block builder of `../yet-another-onnx-builder`, with pretrained or random weights, a selected dtype and number of layers, and reuse a model already generated ([#1229](https://github.com/xadupre/onnx-light-cpu/pull/1229)).
 - Added an `ai.onnx::Tile` kernel that copies contiguous blocks, doubles repeated ones and uses the runtime executor, replacing the per-element built-in kernel; the grouped-query KV-cache expansion of a Qwen2 decode step drops from 6.1 ms to 18 µs ([#1230](https://github.com/xadupre/onnx-light-cpu/pull/1230)).
 - Added structured libFuzzer harnesses comparing the registered kernels and every per-ISA compute routine available on the host with the onnx-light built-in kernels under ASan and UBSan, with a CI smoke run ([#1236](https://github.com/xadupre/onnx-light-cpu/pull/1236)).
+- Added CPU support for signed `BitShift` inputs in ONNX opset 28 and later, and for `INT32`, `INT64`, `UINT32`, and `UINT64` inputs to `MatMul` ([#1252](https://github.com/xadupre/onnx-light-cpu/pull/1252), [#1253](https://github.com/xadupre/onnx-light-cpu/pull/1253)).
+- Added `DOUBLE` support to the `Tanh` CPU kernel and `FLOAT` and `DOUBLE` support to the `ReduceSum` CPU kernel ([#1254](https://github.com/xadupre/onnx-light-cpu/pull/1254), [#1255](https://github.com/xadupre/onnx-light-cpu/pull/1255)).
 
 ### Fixes
 
 - `LayerNormalization` and `RMSNormalization` return an empty output for an empty normalized region instead of raising, as onnx-light does ([#1236](https://github.com/xadupre/onnx-light-cpu/pull/1236)).
 
-### Documentation
+### Packaging
+
+- Embedded a versioned CycloneDX software bill of materials in Python wheels and validated it against wheel metadata before release upload ([#1235](https://github.com/xadupre/onnx-light-cpu/pull/1235)).
+
+### Documentation & CI
 
 - Simplified the changelog by removing version-only entries and unnecessary line wraps.
+- Simplified the benchmark gallery and clarified how to read the runtime comparisons and processor performance plots. Added a `GatherBlockQuantized` latency chart for a larger embedding workload ([#1243](https://github.com/xadupre/onnx-light-cpu/pull/1243), [#1244](https://github.com/xadupre/onnx-light-cpu/pull/1244)).
+- Committed a Pixi lockfile for reproducible environments and automated weekly dependency update pull requests ([#1234](https://github.com/xadupre/onnx-light-cpu/pull/1234)).
+- Consolidated the C++ tests into `ml_cpu_compute_tests` and `onnx_light_cpu_tests` while keeping individual CTest case discovery ([#1256](https://github.com/xadupre/onnx-light-cpu/pull/1256)).
+- Standardized ONNX helper imports in Python benchmarks, examples, and tests, and added a regression check for the aliases ([#1257](https://github.com/xadupre/onnx-light-cpu/pull/1257)).
 
 ## [0.2.15] – 2026-12-17
 
