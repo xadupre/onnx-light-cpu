@@ -417,13 +417,11 @@ jobs:
       - name: Configure
         run: cmake -S ml_cpu_compute -B build -DCMAKE_BUILD_TYPE=Release -DML_CPU_COMPUTE_BUILD_TESTS=ON -DML_CPU_COMPUTE_INSTALL=OFF
 
-      - name: Build GEMM tests
+      - name: Build compute tests
         run: cmake --build build --parallel --target ml_cpu_compute_tests
 
-      - name: Run GEMM tests
-        run: >-
-          ctest --test-dir build --output-on-failure --timeout 240 --no-tests=error
-          -R '^(Gemm(Float|Half|Fp16Native|Bf16|PreparedB|Plan|Scratch\.)|Integer(MatMul2D|Packed4Bit|VnniKernel)|MatMulPlan|StridedBatchedGemm|GroupedGemm)'
+      - name: Run compute tests
+        run: ctest --test-dir build --output-on-failure --timeout 240 --no-tests=error
 
   arm_gemm_sve:
     name: ARM64 GEMM (SVE emulation)
