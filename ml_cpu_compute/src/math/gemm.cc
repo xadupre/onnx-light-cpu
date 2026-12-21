@@ -3283,7 +3283,7 @@ void GemmHalfPlanned(bool is_bfloat16, bool trans_a, bool trans_b, std::size_t M
     // while packing. It requires a non-transposed ``B`` so the routine can read
     // it with a plain row stride; every other shape keeps the converting path.
     if constexpr (Algorithm == GemmAlgorithm::kGeneral) {
-      static const bool use_avx512fp16 = CpuSupportsAvx512Fp16();
+      static const bool use_avx512fp16 = CpuSupportsAvx512Fp16() && CpuSupportsAvx512BW();
       if (use_avx512fp16 && !trans_b) {
         const std::size_t mr = std::min<std::size_t>(selected.mr, kGemmAVX512MR);
         GemmFp16NativeGeneral(trans_a, M, N, K, alpha, A, B, Y, &GemmMicroTile_AVX512FP16, mr,
@@ -3347,15 +3347,16 @@ void GemmHalfPlanned(bool is_bfloat16, bool trans_a, bool trans_b, std::size_t M
 }
 
 // Runtime-dispatched FP16/BF16 GEMM used by the non-plan entry point. It
-// selects the algorithm the same way the FP32 path does and forwards to the
+// selects the algorithm the same way as GemmHalfPlan and forwards to the
 // typed :cpp:func:`GemmHalfPlanned` so every algorithm reads the half operands
 // directly, without a full-tensor widening buffer.
 void GemmHalfToFloat(bool is_bfloat16, bool trans_a, bool trans_b, std::size_t M, std::size_t N,
                      std::size_t K, float alpha, const std::uint16_t *A, const std::uint16_t *B,
                      float *Y, detail::GemmScratch *scratch) {
   const GemmImplementation kind = SelectGemmImplementation<float>();
-  const GemmAlgorithm algorithm = SelectGemmAlgorithm(
-      trans_a, trans_b, M, N, K, GemmVectorLanes<float>(kind), GemmRegisterRows<float>(kind));
+  const GemmAlgorithm algorithm =
+      SelectHalfGemmAlgorithm(is_bfloat16, trans_a, trans_b, M, N, K, GemmVectorLanes<float>(kind),
+                              GemmRegisterRows<float>(kind));
   switch (algorithm) {
   case GemmAlgorithm::kDirect:
     return GemmHalfPlanned<GemmAlgorithm::kDirect>(is_bfloat16, trans_a, trans_b, M, N, K, alpha, A,

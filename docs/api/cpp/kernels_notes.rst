@@ -275,6 +275,36 @@ one contiguous block. Consecutive copies of a block double the bytes already
 written instead of mapping each output element back to the input. Large
 outputs use the runtime executor; small ones remain serial.
 
+Transpose
+^^^^^^^^^
+
+Transpose supports the same fixed-width data types as Gather and an empty
+``perm`` reverses the axes. Unit dimensions are dropped and input axes that
+stay adjacent in the output are merged first, so an order-preserving
+permutation is one copy and a permutation that keeps the innermost axis
+copies contiguous rows. Other permutations copy strided rows. Large outputs
+use the runtime executor; small ones remain serial.
+
+Where
+^^^^^
+
+Where supports the same fixed-width data types as Gather with a ``BOOL``
+condition and multidirectional broadcasting. Adjacent axes with the same
+broadcast layout are merged, so selecting between two scalars with a full
+condition, as attention masks do, is one contiguous loop. Large outputs use
+the runtime executor; ``STRING`` values are selected sequentially.
+
+ReduceMean
+^^^^^^^^^^
+
+ReduceMean handles FLOAT, DOUBLE, FLOAT16 and BFLOAT16 for any axes. When the
+reduced axes are the trailing non-unit axes, as in RMS normalization, each
+output is the mean of one contiguous row; other axes walk the reduced indices.
+Half inputs accumulate in FLOAT and large inputs use the runtime executor. As
+in onnx-light's built-in kernel, a mean whose sum of finite inputs overflows is
+recomputed with power-of-two scaling, empty reductions produce NaN, and
+``noop_with_empty_axes`` without axes copies the input.
+
 RotaryEmbedding
 ^^^^^^^^^^^^^^^
 

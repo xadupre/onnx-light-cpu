@@ -162,6 +162,7 @@ jobs:
               "test_moe.py",
               "test_qmoe.py",
               "test_tanh.py",
+              "test_transformer_tensor_kernels.py",
               "test_tree_ensemble_parity_benchmark.py",
           ]
           arguments = "" if compatible else " ".join(

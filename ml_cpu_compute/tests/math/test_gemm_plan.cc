@@ -6,6 +6,7 @@
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/gemm/arm/gemm_arm.h"
 #include "ml_cpu_compute/math/gemm/gemm_plan.h"
+#include "ml_cpu_compute/math/half_conversion.h"
 
 #include <gtest/gtest.h>
 
@@ -356,6 +357,42 @@ TEST(GemmHalfPlan, Bfloat16ProjectionUsesBoundedConversion) {
   plan.Execute(a.data(), b.data(), epilogue, workspace.data());
   for (std::size_t i = 0; i < converted.size(); ++i) {
     ASSERT_NEAR(DecodeBFloat16(converted[i]), expected[i], 0.05f) << i;
+  }
+}
+
+TEST(GemmHalfPlan, Float16NarrowAttentionProductUsesPackedTiles) {
+  constexpr std::size_t m = 65, n = 8, k = 1025;
+  EXPECT_EQ(ml_cpu_compute::detail::SelectGemmAlgorithm(false, false, m, n, k, 16, 12),
+            GemmAlgorithm::kSkinnyN);
+  EXPECT_EQ(ml_cpu_compute::detail::SelectHalfGemmAlgorithm(false, false, false, m, n, k, 16, 12),
+            GemmAlgorithm::kGeneral);
+  EXPECT_EQ(ml_cpu_compute::detail::SelectHalfGemmAlgorithm(false, false, false, m, 1, k, 16, 12),
+            GemmAlgorithm::kSkinnyN);
+
+  std::vector<std::uint16_t> a(m * k), b(k * n), converted(m * n);
+  std::vector<float> workspace(m * n);
+  const auto left = [](std::size_t i) { return static_cast<int>(i % 7) - 3; };
+  const auto right = [](std::size_t i) { return static_cast<int>(i % 11) - 5; };
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    a[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(left(i)));
+  }
+  for (std::size_t i = 0; i < b.size(); ++i) {
+    b[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(right(i)));
+  }
+  const GemmHalfPlan plan(GemmHalfPlanOptions{false, false, false, m, n, k, 1.0f});
+  ml_cpu_compute::GemmEpilogue<float> epilogue;
+  epilogue.output_conversion = ml_cpu_compute::GemmOutputConversion::kFloat16;
+  epilogue.converted_output = converted.data();
+  plan.Execute(a.data(), b.data(), epilogue, workspace.data());
+  for (std::size_t row = 0; row < m; ++row) {
+    for (std::size_t col = 0; col < n; ++col) {
+      int expected = 0;
+      for (std::size_t depth = 0; depth < k; ++depth) {
+        expected += left(row * k + depth) * right(depth * n + col);
+      }
+      ASSERT_EQ(converted[row * n + col],
+                ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(expected)));
+    }
   }
 }
 
@@ -1288,6 +1325,151 @@ TEST(MatMulPlan, ExecutesBroadcastHalfPlan) {
   std::vector<float> actual(converted.size());
   std::transform(converted.begin(), converted.end(), actual.begin(), DecodeBFloat16);
   ExpectValues(actual, std::array<float, 12>{3, 7, 4, 10, 7, 15, 11, 15, 16, 22, 23, 31});
+}
+
+TEST(GemmHalfPlan, SingleRowNarrowProductMatchesExactSums) {
+  for (const bool bfloat16 : {false, true}) {
+    for (const bool trans_a : {false, true}) {
+      for (const std::size_t n : {std::size_t{1}, std::size_t{8}, std::size_t{32}}) {
+        SCOPED_TRACE(testing::Message() << bfloat16 << "," << trans_a << "," << n);
+        constexpr std::size_t k = 1025;
+        const auto encode = [bfloat16](float value) {
+          return bfloat16 ? ml_cpu_compute::detail::FloatToBFloat16Bits(value)
+                          : ml_cpu_compute::detail::FloatToFloat16Bits(value);
+        };
+        std::vector<std::uint16_t> a(k), b(k * n), converted(n);
+        std::vector<float> expected(n, 0.0f), workspace(n);
+        for (std::size_t depth = 0; depth < k; ++depth) {
+          const float left = static_cast<float>(depth % 3) - 1.0f;
+          a[depth] = encode(left);
+          for (std::size_t col = 0; col < n; ++col) {
+            const float right = static_cast<float>((depth + col) % 4);
+            b[depth * n + col] = encode(right);
+            expected[col] += 0.5f * left * right;
+          }
+        }
+        const ml_cpu_compute::GemmHalfPlan plan(
+            ml_cpu_compute::GemmHalfPlanOptions{bfloat16, trans_a, false, 1, n, k, 0.5f});
+        ml_cpu_compute::GemmEpilogue<float> epilogue;
+        epilogue.output_conversion = bfloat16 ? ml_cpu_compute::GemmOutputConversion::kBFloat16
+                                              : ml_cpu_compute::GemmOutputConversion::kFloat16;
+        epilogue.converted_output = converted.data();
+        plan.Execute(a.data(), b.data(), epilogue, workspace.data());
+        for (std::size_t col = 0; col < n; ++col) {
+          EXPECT_EQ(workspace[col], expected[col]) << col;
+          EXPECT_EQ(converted[col], encode(expected[col])) << col;
+        }
+      }
+    }
+  }
+}
+
+TEST(MatMulPlan, SplitsFewHalfBatchesByRows) {
+  // Two attention heads on 48 threads: each product is also split by rows,
+  // including an uneven tail, with exact small-integer results.
+  for (const std::size_t k : {std::size_t{8}, std::size_t{40}}) {
+    SCOPED_TRACE(k);
+    constexpr std::size_t batch = 2, m = 2051, n = 512;
+    const std::array<std::size_t, 3> a_shape = {batch, m, k};
+    const std::array<std::size_t, 3> b_shape = {batch, k, n};
+    const ml_cpu_compute::MatMulPlan<float> plan(a_shape, b_shape);
+    std::vector<std::uint16_t> a(batch * m * k), b(batch * k * n);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      a[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(i % 3));
+    }
+    for (std::size_t i = 0; i < b.size(); ++i) {
+      b[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(i % 2));
+    }
+    const ml_cpu_compute::GemmHalfPlan half_plan(
+        ml_cpu_compute::GemmHalfPlanOptions{false, false, false, m, n, k});
+    std::vector<float> workspace(batch * m * n);
+    std::vector<std::uint16_t> converted(batch * m * n);
+    ml_cpu_compute::GemmEpilogue<float> epilogue;
+    epilogue.output_conversion = ml_cpu_compute::GemmOutputConversion::kFloat16;
+    epilogue.converted_output = converted.data();
+    InlineExecutor executor;
+    ml_cpu_compute::ExecutionExecutorView view{&executor, 48, &InlineExecutor::Run};
+    {
+      ml_cpu_compute::ExecutionExecutorScope scope(&view);
+      plan.ExecuteHalf(half_plan, a.data(), b.data(), epilogue, workspace.data());
+    }
+    EXPECT_GT(executor.maximum_blocks, static_cast<std::int64_t>(batch));
+    for (std::size_t h = 0; h < batch; ++h) {
+      for (std::size_t row = 0; row < m; ++row) {
+        for (std::size_t col = 0; col < n; ++col) {
+          float expected = 0.0f;
+          for (std::size_t depth = 0; depth < k; ++depth) {
+            expected += static_cast<float>(((h * m + row) * k + depth) % 3) *
+                        static_cast<float>(((h * k + depth) * n + col) % 2);
+          }
+          const std::size_t index = (h * m + row) * n + col;
+          ASSERT_EQ(converted[index], ml_cpu_compute::detail::FloatToFloat16Bits(expected))
+              << h << "," << row << "," << col;
+        }
+      }
+    }
+  }
+}
+
+TEST(MatMulPlan, SplitsHalfRowsWhenRoundingLeavesFewerChunks) {
+  // 96 threads request 96 chunks of 65 rows for 6145 rows: only 95 fit, so
+  // the chunk count must follow the rounded chunk size.
+  constexpr std::size_t m = 6145, n = 8, k = 8;
+  const ml_cpu_compute::MatMulPlan<float> plan(m, n, k, false, false);
+  std::vector<std::uint16_t> a(m * k), b(k * n), converted(m * n);
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    a[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(i % 5));
+  }
+  for (std::size_t i = 0; i < b.size(); ++i) {
+    b[i] = ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(i % 3));
+  }
+  const ml_cpu_compute::GemmHalfPlan half_plan(
+      ml_cpu_compute::GemmHalfPlanOptions{false, false, false, m, n, k});
+  std::vector<float> workspace(m * n);
+  ml_cpu_compute::GemmEpilogue<float> epilogue;
+  epilogue.output_conversion = ml_cpu_compute::GemmOutputConversion::kFloat16;
+  epilogue.converted_output = converted.data();
+  InlineExecutor executor;
+  ml_cpu_compute::ExecutionExecutorView view{&executor, 96, &InlineExecutor::Run};
+  {
+    ml_cpu_compute::ExecutionExecutorScope scope(&view);
+    plan.ExecuteHalf(half_plan, a.data(), b.data(), epilogue, workspace.data());
+  }
+  for (std::size_t row = 0; row < m; ++row) {
+    for (std::size_t col = 0; col < n; ++col) {
+      float expected = 0.0f;
+      for (std::size_t depth = 0; depth < k; ++depth) {
+        expected +=
+            static_cast<float>((row * k + depth) % 5) * static_cast<float>((depth * n + col) % 3);
+      }
+      ASSERT_EQ(converted[row * n + col], ml_cpu_compute::detail::FloatToFloat16Bits(expected))
+          << row << "," << col;
+    }
+  }
+}
+
+TEST(MatMulPlan, HalfScratchBytesCoversRowChunksWithCustomBlocking) {
+  constexpr std::size_t m = 1024, n = 256, k = 512;
+  const ml_cpu_compute::MatMulPlan<float> plan(m, n, k, false, false);
+  ml_cpu_compute::GemmHalfPlanOptions options{false, false, false, m, n, k};
+  options.blocking = {64, 64, 16};
+  options.maximum_participants = 1;
+  const ml_cpu_compute::GemmHalfPlan half_plan(options);
+  std::vector<std::uint16_t> a(m * k, 0x3c00), b(k * n, 0x3c00), converted(m * n);
+  std::vector<float> workspace(m * n);
+  ml_cpu_compute::GemmEpilogue<float> epilogue;
+  epilogue.output_conversion = ml_cpu_compute::GemmOutputConversion::kFloat16;
+  epilogue.converted_output = converted.data();
+  InlineExecutor executor;
+  ml_cpu_compute::ExecutionExecutorView view{&executor, 16, &InlineExecutor::Run};
+  ml_cpu_compute::ExecutionExecutorScope scope(&view);
+  const std::size_t scratch = plan.HalfScratchBytes(half_plan) - m * n * sizeof(float);
+  const auto stats = test_heap::MeasureAllocations(
+      [&] { plan.ExecuteHalf(half_plan, a.data(), b.data(), epilogue, workspace.data()); },
+      test_heap::AllocationMode::kLiveAlignedBytes);
+  EXPECT_GT(executor.maximum_blocks, 1);
+  EXPECT_LE(stats.peak, scratch);
+  EXPECT_EQ(converted.front(), ml_cpu_compute::detail::FloatToFloat16Bits(static_cast<float>(k)));
 }
 
 TEST(MatMulPlan, BatchSchedulingTakesPriorityOverSplitK) {

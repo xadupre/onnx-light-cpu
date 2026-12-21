@@ -106,11 +106,24 @@ ML_CPU_COMPUTE_FORCE_INLINE __m256 ExpNormalNegativePs256Fma(__m256 x) {
 ML_CPU_COMPUTE_FORCE_INLINE __m256 ExpNegativePs256Fma(__m256 x) {
   constexpr float kLogSmallestNormal = -87.3365447505531f;
   // Sigmoid and max-subtracted Softmax only pass non-positive values.
-  const __m256 in_fast_range = _mm256_cmp_ps(x, _mm256_set1_ps(kLogSmallestNormal), _CMP_GE_OQ);
-  if (_mm256_movemask_ps(in_fast_range) != 0xff) {
+  const __m256 smallest_normal = _mm256_set1_ps(kLogSmallestNormal);
+  const __m256 in_fast_range = _mm256_cmp_ps(x, smallest_normal, _CMP_GE_OQ);
+  const int fast_lanes = _mm256_movemask_ps(in_fast_range);
+  if (fast_lanes == 0xff) {
+    return ExpNormalNegativePs256Fma(x);
+  }
+  // Below kExpLo the exact result rounds to zero. Masked attention scores and
+  // -inf land there; returning zero avoids subnormal arithmetic, which is an
+  // order of magnitude slower. Only lanes with a subnormal result, or NaN,
+  // need the general routine.
+  const __m256 underflow = _mm256_cmp_ps(x, _mm256_set1_ps(kExpLo), _CMP_LT_OQ);
+  if ((fast_lanes | _mm256_movemask_ps(underflow)) != 0xff) {
     return ExpPs256Fma(x);
   }
-  return ExpNormalNegativePs256Fma(x);
+  // Clamp underflowing lanes well inside the normal range so the discarded
+  // value cannot be subnormal either, then mask it to zero.
+  const __m256 clamped = Select(in_fast_range, x, _mm256_set1_ps(-80.0f));
+  return _mm256_and_ps(in_fast_range, ExpNormalNegativePs256Fma(clamped));
 }
 
 ML_CPU_COMPUTE_FORCE_INLINE __m256 LogPs256Fma(__m256 x) {

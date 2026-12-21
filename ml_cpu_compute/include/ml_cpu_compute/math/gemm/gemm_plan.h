@@ -221,7 +221,8 @@ public:
   std::size_t ScratchBytes(std::size_t maximum_participants = 0) const;
   /// As above for compact inputs, including the full caller-owned FP32 output workspace.
   std::size_t HalfScratchBytes(bool is_bfloat16, std::size_t maximum_participants = 0) const;
-  /// As above, using the exact half-precision plan passed to ExecuteHalf.
+  /// As above, using the exact half-precision plan passed to ExecuteHalf. Includes the
+  /// concurrent row-chunk scratch selected for the current executor's thread count.
   std::size_t HalfScratchBytes(const GemmHalfPlan &half_plan,
                                std::size_t maximum_participants = 0) const;
 
@@ -230,6 +231,9 @@ private:
              std::span<const T> constant_b);
 
   std::size_t BatchOffset(std::size_t batch, std::span<const std::size_t> strides) const;
+  bool ExecuteHalfRowChunks(const GemmHalfPlan &half_plan, const std::uint16_t *a,
+                            const std::uint16_t *b, const GemmEpilogue<float> &epilogue,
+                            float *y) const;
 
   std::vector<std::size_t> output_shape_;
   std::vector<std::size_t> batch_shape_;

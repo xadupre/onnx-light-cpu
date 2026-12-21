@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -1347,6 +1348,34 @@ TEST(BinaryOperationDescriptor, IntegerPReluWrapsSignedMultiplication) {
   std::int32_t output = 0;
   adapter.bulk_contiguous(&input, &slope, &output, 1);
   EXPECT_EQ(std::bit_cast<std::uint32_t>(output), std::bit_cast<std::uint32_t>(input));
+}
+
+TEST(BinaryOperationDescriptor, IntegerMulWrapsWithoutSignedOverflow) {
+  const ml_cpu_compute::BinaryOperationDescriptor mul("Mul", 14, {});
+  const auto check = [&]<typename T>(BinaryDataType type) {
+    using U = std::make_unsigned_t<T>;
+    const auto &adapter = mul.ResolveAdapter(type, type, type);
+    const T left = std::bit_cast<T>(static_cast<U>(std::numeric_limits<U>::max() - 14));
+    const T right = std::bit_cast<T>(static_cast<U>(std::numeric_limits<U>::max() - 5641));
+    const U expected = static_cast<U>(84630);
+    T output{};
+    adapter.scalar(&left, &right, &output);
+    EXPECT_EQ(std::bit_cast<U>(output), expected);
+    adapter.bulk_contiguous(&left, &right, &output, 1);
+    EXPECT_EQ(std::bit_cast<U>(output), expected);
+    adapter.bulk_left_scalar(&left, &right, &output, 1);
+    EXPECT_EQ(std::bit_cast<U>(output), expected);
+    adapter.bulk_right_scalar(&left, &right, &output, 1);
+    EXPECT_EQ(std::bit_cast<U>(output), expected);
+  };
+  check.template operator()<std::int8_t>(BinaryDataType::INT8);
+  check.template operator()<std::uint8_t>(BinaryDataType::UINT8);
+  check.template operator()<std::int16_t>(BinaryDataType::INT16);
+  check.template operator()<std::uint16_t>(BinaryDataType::UINT16);
+  check.template operator()<std::int32_t>(BinaryDataType::INT32);
+  check.template operator()<std::uint32_t>(BinaryDataType::UINT32);
+  check.template operator()<std::int64_t>(BinaryDataType::INT64);
+  check.template operator()<std::uint64_t>(BinaryDataType::UINT64);
 }
 
 } // namespace
