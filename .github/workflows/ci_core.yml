@@ -163,7 +163,6 @@ jobs:
               "test_qmoe.py",
               "test_tanh.py",
               "test_benchmark_model.py",
-              "test_benchmark_model_generate.py",
               "test_tree_ensemble_parity_benchmark.py",
           ]
           arguments = "" if compatible else " ".join(
@@ -537,16 +536,4 @@ jobs:
 
       - name: Run onnx-light integration tests
         shell: bash
-        run: |
-          GENERATION_PYTEST_ARGS=$(python - <<'PY'
-          from onnx_light.onnx_py._onnxpykernels import runtime
-
-          state = getattr(runtime, "GenerationState", None)
-          if not (hasattr(state, "prepare") and hasattr(runtime, "LoadedRuntimePipeline")):
-              print("--ignore=unittests/python/test_benchmark_model_generate.py")
-          PY
-          )
-          if [ -n "$GENERATION_PYTEST_ARGS" ]; then
-            echo "Skipping generation benchmark tests: the onnx-light release lacks the required APIs."
-          fi
-          python -m pytest unittests $GENERATION_PYTEST_ARGS
+        run: python -m pytest unittests

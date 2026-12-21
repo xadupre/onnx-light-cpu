@@ -211,33 +211,19 @@ order bias.
 
 ### Generation benchmark
 
-`tools_ol_cpu/benchmark_model_generate.py` compares onnxruntime-genai with onnx-light's
-native `Generate` loop and onnx-light-cpu kernels. It uses the local or
-generated model unchanged at its native precision, with no `--dtype` option.
-Install `onnxruntime-genai`; the script writes the `genai_config.json`
-next to links to the model files, and onnx-light keeps the KV caches in
-persistent bindings after its standard graph optimization:
+Use an onnx-light version that provides the unified `benchmark` command.
+Select CPU generation and register the onnx-light-cpu kernels:
 
 ```bash
-python -m tools_ol_cpu.benchmark_model_generate path/to/model.onnx \
-    --prompt-length 256 --new-tokens 10 --threads 1 4 8 --warmup 2 --repeat 10 -v
+python -m onnx_light benchmark path/to/model.onnx \
+    --mode generate --device cpu --register onnx_light_cpu \
+    --prefill-length 256 --new-tokens 10 --threads 1 4 8 --warmup 2 --repeat 10
 ```
 
-Each run greedily generates `--new-tokens` consecutive tokens from one random
-prompt. Prefill is the median latency of the prompt plus the first token;
-decode is the median latency of each following token. Progress is printed on
-stderr by default; `-v` shows model setup and individual generations, and
-`--quiet` keeps only the final report. Session and generator creation and
-native weight preparation are not timed. Both onnx-light modes reuse the same
-generation state and prepared sessions between runs, resetting the prompt and
-KV caches. This requires an onnx-light build with `GenerationState.prepare()`.
-The `onnx-light-pipeline` row saves the optimized model as a `PipelineProto`,
-and loads it once with `runtime.LoadedRuntimePipeline`, which holds the
-pipeline's prepared weights.
-These APIs are available in onnx-light main
-([xadupre/onnx-light#6035](https://github.com/xadupre/onnx-light/pull/6035)),
-but not in onnx-light 0.2.8.
-A warning is printed if both runtimes generate different tokens.
+Install `onnxruntime-genai` for the CPU reference or pass `--no-compare`
+to measure only onnx-light. The report shows median prefill latency and
+median decode latency per token. See `python -m onnx_light benchmark --help`
+for model generation and CSV/Excel output options.
 
 ## C++ usage
 
