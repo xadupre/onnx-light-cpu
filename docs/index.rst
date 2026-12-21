@@ -5,6 +5,10 @@ onnx-light-cpu
    :target: https://github.com/xadupre/onnx-light-cpu/actions/workflows/cq_fuzz.yml
    :alt: Fuzz
 
+.. image:: https://github.com/xadupre/onnx-light-cpu/actions/workflows/cq_asan_ubsan.yml/badge.svg
+   :target: https://github.com/xadupre/onnx-light-cpu/actions/workflows/cq_asan_ubsan.yml
+   :alt: ASan/UBSan
+
 Version |release|. Last generated on |today|.
 
 Highly optimized CPU kernels for
