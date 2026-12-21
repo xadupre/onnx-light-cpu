@@ -136,7 +136,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$smoke_dir/onnx-light-cpu-cpp;$RUNNER_TEMP/onnx-light-cpp"
           cmake --build build --config Release
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          ctest --test-dir build -C Release --verbose --no-tests=error
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
