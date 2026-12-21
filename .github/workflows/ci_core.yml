@@ -105,7 +105,7 @@ jobs:
         run: cmake --build build --config Release --target ml_cpu_compute
 
       - name: Run C++ unit tests
-        run: ctest --test-dir build --output-on-failure -C Release --timeout 240
+        run: ctest --test-dir build --verbose -C Release --timeout 240
 
       - name: Select onnx-light Python tests
         shell: bash
@@ -420,7 +420,7 @@ jobs:
         run: cmake --build build --parallel --target ml_cpu_compute_tests
 
       - name: Run compute tests
-        run: ctest --test-dir build --output-on-failure --timeout 240 --no-tests=error
+        run: ctest --test-dir build --verbose --timeout 240 --no-tests=error
 
   arm_gemm_sve:
     name: ARM64 GEMM (SVE emulation)

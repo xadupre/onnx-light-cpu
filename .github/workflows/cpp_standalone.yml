@@ -38,7 +38,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/install-compute" \
             -DML_CPU_COMPUTE_BUILD_TESTS=ON
           cmake --build "${RUNNER_TEMP}/build-compute" --config Release --parallel 2
-          ctest --test-dir "${RUNNER_TEMP}/build-compute" -C Release --output-on-failure --timeout 240
+          ctest --test-dir "${RUNNER_TEMP}/build-compute" -C Release --verbose --timeout 240
           cmake --install "${RUNNER_TEMP}/build-compute" --config Release
 
       - name: Build and run an installed CMake consumer
@@ -48,7 +48,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/install-compute"
           cmake --build "${RUNNER_TEMP}/consumer" --config Release --parallel 2
-          ctest --test-dir "${RUNNER_TEMP}/consumer" -C Release --output-on-failure --timeout 60
+          ctest --test-dir "${RUNNER_TEMP}/consumer" -C Release --verbose --timeout 60
 
       - name: Build and run the standalone compute example
         shell: bash
@@ -57,7 +57,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/install-compute"
           cmake --build "${RUNNER_TEMP}/build-compute-example" --config Release --parallel 2
-          ctest --test-dir "${RUNNER_TEMP}/build-compute-example" -C Release --output-on-failure --no-tests=error --timeout 60
+          ctest --test-dir "${RUNNER_TEMP}/build-compute-example" -C Release --verbose --no-tests=error --timeout 60
 
   fallback_isa:
     name: fallback ISA (${{ matrix.simd }})
@@ -87,7 +87,7 @@ jobs:
             -DML_CPU_COMPUTE_BUILD_TESTS=ON
           cmake --build build-fallback -j2 --target ml_cpu_compute_tests
           ctest --test-dir build-fallback -R '^compute_avx_instructions$' \
-            --output-on-failure --no-tests=error
+            --verbose --no-tests=error
 
       - name: Exercise SSE2 and AVX fallbacks without AVX2 exposure
         run: |
