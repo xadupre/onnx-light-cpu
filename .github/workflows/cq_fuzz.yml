@@ -1,21 +1,8 @@
 name: acq - fuzz
 
 on:
-  pull_request:
-    paths:
-      - "fuzz/**"
-      - "onnx_light_cpu/kernels/**"
-      - "ml_cpu_compute/**"
-      - "CMakeLists.txt"
-      - ".github/workflows/cq_fuzz.yml"
-  push:
-    branches: ["main"]
-    paths:
-      - "fuzz/**"
-      - "onnx_light_cpu/kernels/**"
-      - "ml_cpu_compute/**"
-      - "CMakeLists.txt"
-      - ".github/workflows/cq_fuzz.yml"
+  schedule:
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 concurrency:

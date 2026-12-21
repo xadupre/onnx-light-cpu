@@ -1,6 +1,10 @@
 onnx-light-cpu
 ==============
 
+.. image:: https://github.com/xadupre/onnx-light-cpu/actions/workflows/cq_fuzz.yml/badge.svg
+   :target: https://github.com/xadupre/onnx-light-cpu/actions/workflows/cq_fuzz.yml
+   :alt: Fuzz
+
 Version |release|. Last generated on |today|.
 
 Highly optimized CPU kernels for
