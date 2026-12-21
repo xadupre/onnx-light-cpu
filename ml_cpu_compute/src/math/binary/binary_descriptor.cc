@@ -88,7 +88,8 @@ template <typename T> T WrapSub(T left, T right) {
 
 template <typename T> T WrapMul(T left, T right) {
   using U = std::make_unsigned_t<T>;
-  const U wrapped = static_cast<U>(static_cast<U>(left) * static_cast<U>(right));
+  const U wrapped = static_cast<U>(static_cast<std::uint64_t>(static_cast<U>(left)) *
+                                   static_cast<std::uint64_t>(static_cast<U>(right)));
   return std::bit_cast<T>(wrapped);
 }
 
