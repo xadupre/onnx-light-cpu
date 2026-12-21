@@ -90,7 +90,9 @@ jobs:
           echo "LD_LIBRARY_PATH=${ONNX_LIGHT_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" >> "$GITHUB_ENV"
           export LD_LIBRARY_PATH="${ONNX_LIGHT_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
           export CMAKE_ARGS="-DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=${ONNX_LIGHT_ABI}"
+          pixi run --locked -e ${{ matrix.environment }} python -m pip uninstall -y onnx-light-cpu
           pixi run --locked -e ${{ matrix.environment }} python setup.py build_ext --inplace --onnx-light-source
+          echo "PYTHONPATH=${GITHUB_WORKSPACE}${PYTHONPATH:+:${PYTHONPATH}}" >> "$GITHUB_ENV"
 
       - name: pip freeze
         run: pixi run --locked -e ${{ matrix.environment }} pip freeze
