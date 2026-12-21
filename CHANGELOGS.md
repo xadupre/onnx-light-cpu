@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format is b
 ## [0.2.17] – Unreleased
 
 - Removed the standalone `benchmark_model.py` script. Use `python -m onnx_light benchmark` for model benchmarks.
+- Fixed the scheduled pixi workflow, which failed collecting the kernel end-to-end tests because the onnx-light integration extension was not built; it now builds it against the pinned onnx-light release ([#1266](https://github.com/xadupre/onnx-light-cpu/issues/1266)).
 
 ## [0.2.16] – 2026-12-21
 

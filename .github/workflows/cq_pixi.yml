@@ -78,6 +78,22 @@ jobs:
       - name: Build and install package in pixi environment
         run: pixi run --locked -e ${{ matrix.environment }} pip install --no-build-isolation -e .[dev] -v
 
+      # The onnx-light integration extension (kernel registration and backend
+      # tests) is not built by the editable install above. The pinned wheel
+      # provides the runtime libraries; the matching tag, cloned as the
+      # sibling ../onnx-light, provides the C++ headers.
+      - name: Build onnx-light integration in pixi environment
+        shell: bash
+        run: |
+          pixi run --locked -e ${{ matrix.environment }} python tools_ol_cpu/onnx_light_release.py clone "${GITHUB_WORKSPACE}/../onnx-light"
+          eval "$(pixi run --locked -e ${{ matrix.environment }} python -c "from onnx_light import get_cpp_build_info; info = get_cpp_build_info(); print('ONNX_LIGHT_ABI=' + str(info['python_stable_abi'])); print('ONNX_LIGHT_LIBDIR=' + info['library_dir'])")"
+          echo "LD_LIBRARY_PATH=${ONNX_LIGHT_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" >> "$GITHUB_ENV"
+          export LD_LIBRARY_PATH="${ONNX_LIGHT_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          export CMAKE_ARGS="-DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=${ONNX_LIGHT_ABI}"
+          pixi run --locked -e ${{ matrix.environment }} python -m pip uninstall -y onnx-light-cpu
+          pixi run --locked -e ${{ matrix.environment }} python setup.py build_ext --inplace --onnx-light-source
+          echo "PYTHONPATH=${GITHUB_WORKSPACE}${PYTHONPATH:+:${PYTHONPATH}}" >> "$GITHUB_ENV"
+
       - name: pip freeze
         run: pixi run --locked -e ${{ matrix.environment }} pip freeze
 
