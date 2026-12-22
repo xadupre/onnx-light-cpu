@@ -438,8 +438,7 @@ void MatMulNBitsKernel::DeclarePreparations(const std::unordered_set<std::string
   preparation.estimate_memory = [this, encoded](const rt_ns::RuntimeContext &rt) {
     if (encoded) {
       const auto &name = node_->input(1);
-      const auto kind =
-          rt.Has(name) ? rt_ns::RuntimeValue::Kind::kTensor : rt.values().at(name).kind;
+      const auto kind = rt.Has(name) ? rt_ns::RuntimeValue::Kind::kTensor : rt.GetValue(name).kind;
       if (kind != rt_ns::RuntimeValue::Kind::kEncoded) {
         const char *description = kind == rt_ns::RuntimeValue::Kind::kTensor     ? "tensor"
                                   : kind == rt_ns::RuntimeValue::Kind::kStruct   ? "structure"
@@ -449,7 +448,7 @@ void MatMulNBitsKernel::DeclarePreparations(const std::unordered_set<std::string
                                     "' must contain encoded weights for MatMulNBits; received " +
                                     description + ".");
       }
-      const auto &value = rt.values().at(name);
+      const auto &value = rt.GetValue(name);
       const std::size_t bytes = value.Encoded().raw_data().size();
       return rt_ns::KernelPreparationMemory{bytes, attributes_.bits == 3 ? 0 : bytes, 0};
     }
@@ -478,20 +477,21 @@ void MatMulNBitsKernel::DeclarePreparations(const std::unordered_set<std::string
 
 void MatMulNBitsKernel::PrepareImmutableInputs(
     rt_ns::RuntimeContext &rt, const std::unordered_set<std::string> &immutable_inputs) {
-  const auto encoded = node_ != nullptr && node_->input_size() >= 2
-                           ? rt.values().find(node_->input(1))
-                           : rt.values().end();
-  if (encoded != rt.values().end()) {
-    if (encoded->second.kind != rt_ns::RuntimeValue::Kind::kEncoded) {
+  const rt_ns::RuntimeValue *encoded =
+      node_ != nullptr && node_->input_size() >= 2 && rt.HasStructuredValue(node_->input(1))
+          ? &rt.GetValue(node_->input(1))
+          : nullptr;
+  if (encoded != nullptr) {
+    if (encoded->kind != rt_ns::RuntimeValue::Kind::kEncoded) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulNBits: B must be a Tensor or EncodedValueProto.");
     }
-    if (encoded->second.Encoded().has_parameter_ref()) {
+    if (encoded->Encoded().has_parameter_ref()) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulNBits: shared EncodedValueProto parameters are not supported.");
     }
     if (attributes_.bits == 3) {
-      const auto &value = encoded->second.Encoded();
+      const auto &value = encoded->Encoded();
       if (!value.has_struct_type()) {
         throw std::invalid_argument("MatMulNBits INT3: expected an inline structured layout.");
       }
@@ -502,8 +502,8 @@ void MatMulNBitsKernel::PrepareImmutableInputs(
       return;
     }
     const rt_ns::MatMulNBitsInputs inputs =
-        ValidateEncodedWeights(encoded->second.Encoded(), rt.struct_type_catalogue());
-    const auto &raw_data = encoded->second.Encoded().raw_data();
+        ValidateEncodedWeights(encoded->Encoded(), rt.struct_type_catalogue());
+    const auto &raw_data = encoded->Encoded().raw_data();
     const std::size_t weight_bytes = inputs.weights.raw_data().size();
     Tensor weights =
         Tensor::Borrow("B", inputs.weights.data_type(),
@@ -519,7 +519,7 @@ void MatMulNBitsKernel::PrepareImmutableInputs(
           raw_data.data() + weight_bytes + inputs.scales.raw_data().size(), zero.raw_data().size());
     }
     prepared_encoded_ = std::make_unique<PreparedEncodedState>(
-        encoded->second.encoded, std::move(weights), std::move(scales), std::move(zero_points));
+        encoded->encoded, std::move(weights), std::move(scales), std::move(zero_points));
     return;
   }
   if (attributes_.bits == 3) {
@@ -889,9 +889,10 @@ void MatMulNBitsKernel::Run(rt_ns::RuntimeContext &rt) {
         "kernel.");
   }
   const Tensor *bias = rt_ns::GetOptionalInput(node, 5, rt);
-  const auto encoded = rt.values().find(node.input(1));
-  if (encoded != rt.values().end()) {
-    if (encoded->second.kind != rt_ns::RuntimeValue::Kind::kEncoded) {
+  const rt_ns::RuntimeValue *encoded =
+      rt.HasStructuredValue(node.input(1)) ? &rt.GetValue(node.input(1)) : nullptr;
+  if (encoded != nullptr) {
+    if (encoded->kind != rt_ns::RuntimeValue::Kind::kEncoded) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulNBits: B must be a Tensor or EncodedValueProto.");
     }
@@ -900,7 +901,7 @@ void MatMulNBitsKernel::Run(rt_ns::RuntimeContext &rt) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulNBits: scales and zero_points must be omitted when B is encoded.");
     }
-    if (encoded->second.Encoded().has_parameter_ref()) {
+    if (encoded->Encoded().has_parameter_ref()) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulNBits: shared EncodedValueProto parameters are not supported.");
     }
@@ -914,7 +915,7 @@ void MatMulNBitsKernel::Run(rt_ns::RuntimeContext &rt) {
       return;
     }
     rt_ns::SetOutput(node, 0,
-                     (*this)(rt_ns::GetInput(node, 0, rt), encoded->second.Encoded(), bias,
+                     (*this)(rt_ns::GetInput(node, 0, rt), encoded->Encoded(), bias,
                              rt.struct_type_catalogue(), &rt),
                      rt);
     return;

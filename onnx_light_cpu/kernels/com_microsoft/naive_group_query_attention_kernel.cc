@@ -922,7 +922,7 @@ void NaiveGroupQueryAttentionKernel::Run(RuntimeContext &rt) {
   rt.RecordKernelUsage(kName);
   const NodeProto &node = *node_;
   const auto lookup = [&node, &rt](int index) -> const Tensor & {
-    return rt_ns::GetInput(node, index, rt.tensors());
+    return rt_ns::GetInput(node, index, rt);
   };
   const GqaArgs args = ResolveAndValidate(node, lookup);
 

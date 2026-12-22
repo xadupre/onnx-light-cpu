@@ -212,9 +212,9 @@ void SplitKernel::Run(rt_ns::RuntimeContext &rt) {
   if ((!legacy && split_attr) || (!modern && num_attr)) {
     Invalid("attribute is not supported in this opset.");
   }
-  const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &data = rt_ns::GetInput(node, 0, rt);
   const int64_t axis = rt_ns::GetAttributeIntOrDefault(node, "axis", 0);
-  const Tensor *split_input = legacy ? nullptr : rt_ns::GetOptionalInput(node, 1, rt.tensors());
+  const Tensor *split_input = legacy ? nullptr : rt_ns::GetOptionalInput(node, 1, rt);
   const bool explicit_split = split_attr != nullptr || split_input != nullptr;
   std::vector<int64_t> sizes;
   if (split_input) {

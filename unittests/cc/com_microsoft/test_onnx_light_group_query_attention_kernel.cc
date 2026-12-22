@@ -433,13 +433,13 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvSupportsFloat16AndBFloat16Acro
 
     const auto check_runtime = [&](auto &kernel) {
       rt_ns::RuntimeContext rt(MakeCtx());
-      rt.tensors()["query"] = qkv;
-      rt.tensors()["seqlens_k"] = Tensor::FromInt32("seqlens_k", {1}, {1});
-      rt.tensors()["total_sequence_length"] = Tensor::FromInt32("total_sequence_length", {}, {2});
+      rt.Put("query", qkv);
+      rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
+      rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
       kernel.Run(rt);
-      ExpectFloatingTensorsNear(rt.tensors().at("output"), expected, tolerance);
-      ExpectFloatingTensorsNear(rt.tensors().at("present_key"), expected_key, tolerance);
-      ExpectFloatingTensorsNear(rt.tensors().at("present_value"), expected_value, tolerance);
+      ExpectFloatingTensorsNear(rt.Get("output"), expected, tolerance);
+      ExpectFloatingTensorsNear(rt.Get("present_key"), expected_key, tolerance);
+      ExpectFloatingTensorsNear(rt.Get("present_value"), expected_value, tolerance);
     };
     check_runtime(optimized_packed_kernel);
     check_runtime(naive);
@@ -738,15 +738,15 @@ TEST(OnnxLightGroupQueryAttentionKernel, RegisteredKernelRunsThroughRuntimeConte
   const NodeProto node = MakeGqaNode(2, 1, /*with_cache=*/false, /*with_rotary=*/false,
                                      /*with_present=*/false);
   rt_ns::RuntimeContext rt(MakeCtx());
-  rt.tensors()["query"] = Tensor::FromFloat("query", {1, 2, 8}, std::vector<float>(16, 0.1f));
-  rt.tensors()["key"] = Tensor::FromFloat("key", {1, 2, 4}, std::vector<float>(8, 0.1f));
-  rt.tensors()["value"] = Tensor::FromFloat("value", {1, 2, 4}, std::vector<float>(8, 0.1f));
-  rt.tensors()["seqlens_k"] = Tensor::FromInt32("seqlens_k", {1}, {1});
-  rt.tensors()["total_sequence_length"] = Tensor::FromInt32("total_sequence_length", {}, {2});
+  rt.Put("query", Tensor::FromFloat("query", {1, 2, 8}, std::vector<float>(16, 0.1f)));
+  rt.Put("key", Tensor::FromFloat("key", {1, 2, 4}, std::vector<float>(8, 0.1f)));
+  rt.Put("value", Tensor::FromFloat("value", {1, 2, 4}, std::vector<float>(8, 0.1f)));
+  rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
+  rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
   kernel.Run(rt);
-  ASSERT_TRUE(rt.tensors().count("output"));
-  const Tensor &output = rt.tensors().at("output");
+  ASSERT_TRUE(rt.Has("output"));
+  const Tensor &output = rt.Get("output");
   ASSERT_EQ(output.shape.size(), 3u);
   EXPECT_EQ(output.shape[0], 1);
   EXPECT_EQ(output.shape[1], 2);
@@ -759,17 +759,17 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvRunsThroughRuntimeContext) {
   node.ref_input()[2] = "";
   const auto check = [&](auto &kernel) {
     rt_ns::RuntimeContext rt(MakeCtx());
-    rt.tensors()["query"] =
-        Tensor::FromFloat("query", {1, 2, 16}, {1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2, 3, 4, 5,
-                                                0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 6, 7, 8, 9});
-    rt.tensors()["seqlens_k"] = Tensor::FromInt32("seqlens_k", {1}, {1});
-    rt.tensors()["total_sequence_length"] = Tensor::FromInt32("total_sequence_length", {}, {2});
+    rt.Put("query", Tensor::FromFloat("query", {1, 2, 16},
+                                      {1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2, 3, 4, 5,
+                                       0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 6, 7, 8, 9}));
+    rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
+    rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
     kernel.Run(rt);
-    EXPECT_EQ(rt.tensors().at("output").shape, rt_ns::Shape({1, 2, 8}));
-    EXPECT_EQ(rt.tensors().at("present_key").shape, rt_ns::Shape({1, 1, 2, 4}));
-    EXPECT_EQ(rt.tensors().at("present_value").shape, rt_ns::Shape({1, 1, 2, 4}));
-    EXPECT_EQ(rt.tensors().at("present_value").AsFloat()[0], 2);
-    EXPECT_EQ(rt.tensors().at("present_value").AsFloat()[4], 6);
+    EXPECT_EQ(rt.Get("output").shape, rt_ns::Shape({1, 2, 8}));
+    EXPECT_EQ(rt.Get("present_key").shape, rt_ns::Shape({1, 1, 2, 4}));
+    EXPECT_EQ(rt.Get("present_value").shape, rt_ns::Shape({1, 1, 2, 4}));
+    EXPECT_EQ(rt.Get("present_value").AsFloat()[0], 2);
+    EXPECT_EQ(rt.Get("present_value").AsFloat()[4], 6);
   };
   onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
   check(optimized);
@@ -830,24 +830,23 @@ TEST(OnnxLightGroupQueryAttentionKernel, BothKernelsRunLocalWindowThroughRuntime
   AddIntAttribute(node, "local_window_size", 2);
   auto check = [&](auto &kernel) {
     rt_ns::RuntimeContext rt(MakeCtx());
-    rt.tensors()["query"] = Tensor::FromFloat("query", {1, 3, 4}, std::vector<float>(12));
-    rt.tensors()["key"] = Tensor::FromFloat("key", {1, 3, 2}, std::vector<float>(6));
-    rt.tensors()["value"] =
-        Tensor::FromFloat("value", {1, 3, 2}, {2.0f, -2.0f, 4.0f, -4.0f, 8.0f, -8.0f});
-    rt.tensors()["seqlens_k"] = Tensor::FromInt32("seqlens_k", {1}, {2});
-    rt.tensors()["total_sequence_length"] = Tensor::FromInt32("total_sequence_length", {}, {3});
+    rt.Put("query", Tensor::FromFloat("query", {1, 3, 4}, std::vector<float>(12)));
+    rt.Put("key", Tensor::FromFloat("key", {1, 3, 2}, std::vector<float>(6)));
+    rt.Put("value", Tensor::FromFloat("value", {1, 3, 2}, {2.0f, -2.0f, 4.0f, -4.0f, 8.0f, -8.0f}));
+    rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {2}));
+    rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {3}));
     kernel.Run(rt);
-    ASSERT_TRUE(rt.tensors().count("output"));
-    const Tensor &output = rt.tensors().at("output");
+    ASSERT_TRUE(rt.Has("output"));
+    const Tensor &output = rt.Get("output");
     const std::vector<float> expected = {2, -2, 2, -2, 3, -3, 3, -3, 6, -6, 6, -6};
     ASSERT_EQ(output.element_count(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
       EXPECT_NEAR(output.AsFloat()[i], expected[i], 1e-5f);
     }
-    ASSERT_TRUE(rt.tensors().count("present_key"));
-    ASSERT_TRUE(rt.tensors().count("present_value"));
-    EXPECT_EQ(rt.tensors().at("present_key").shape, (rt_ns::Shape{1, 1, 3, 2}));
-    EXPECT_EQ(rt.tensors().at("present_value").shape, (rt_ns::Shape{1, 1, 3, 2}));
+    ASSERT_TRUE(rt.Has("present_key"));
+    ASSERT_TRUE(rt.Has("present_value"));
+    EXPECT_EQ(rt.Get("present_key").shape, (rt_ns::Shape{1, 1, 3, 2}));
+    EXPECT_EQ(rt.Get("present_value").shape, (rt_ns::Shape{1, 1, 3, 2}));
   };
   onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
   check(optimized);

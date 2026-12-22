@@ -121,7 +121,7 @@ void VariadicElementwiseKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::Tensors inputs;
   inputs.reserve(node.input_size());
   for (int input = 0; input < node.input_size(); ++input) {
-    inputs.push_back(rt_ns::GetInput(node, input, rt.tensors()));
+    inputs.push_back(rt_ns::GetInput(node, input, rt));
   }
   rt_ns::SetOutput(node, 0, (*this)(inputs, &rt), rt);
 }

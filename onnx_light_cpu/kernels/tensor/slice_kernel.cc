@@ -277,7 +277,7 @@ void SliceKernel::Run(rt_ns::RuntimeContext &rt) {
     const Shape starts = rt_ns::GetAttributeShapeOrDefault(node, "starts", {});
     const Shape ends = rt_ns::GetAttributeShapeOrDefault(node, "ends", {});
     const Shape axes = rt_ns::GetAttributeShapeOrDefault(node, "axes", {});
-    const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
+    const Tensor &data = rt_ns::GetInput(node, 0, rt);
     const SlicePlan plan = PrepareSlice(
         data, starts, ends, rt_ns::FindAttribute(node, "axes") ? &axes : nullptr, nullptr);
     Tensor output = Allocate(data, plan, &rt, ctx_.allocator);
@@ -289,11 +289,11 @@ void SliceKernel::Run(rt_ns::RuntimeContext &rt) {
   if (node.input_size() > 5) {
     Invalid("expected between three and five inputs.");
   }
-  const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &starts = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor &ends = rt_ns::GetInput(node, 2, rt.tensors());
-  const Tensor *axes = rt_ns::GetOptionalInput(node, 3, rt.tensors());
-  const Tensor *steps = rt_ns::GetOptionalInput(node, 4, rt.tensors());
+  const Tensor &data = rt_ns::GetInput(node, 0, rt);
+  const Tensor &starts = rt_ns::GetInput(node, 1, rt);
+  const Tensor &ends = rt_ns::GetInput(node, 2, rt);
+  const Tensor *axes = rt_ns::GetOptionalInput(node, 3, rt);
+  const Tensor *steps = rt_ns::GetOptionalInput(node, 4, rt);
   rt_ns::SetOutput(node, 0, (*this)(data, starts, ends, axes, steps, &rt), rt);
 }
 

@@ -411,10 +411,10 @@ void MatMulIntegerKernel::Run(RuntimeContext &rt) {
     throw std::invalid_argument("MatMulInteger expects at most four inputs.");
   }
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &a = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &b = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor *a_zero_point = rt_ns::GetOptionalInput(node, 2, rt.tensors());
-  const Tensor *b_zero_point = rt_ns::GetOptionalInput(node, 3, rt.tensors());
+  const Tensor &a = rt_ns::GetInput(node, 0, rt);
+  const Tensor &b = rt_ns::GetInput(node, 1, rt);
+  const Tensor *a_zero_point = rt_ns::GetOptionalInput(node, 2, rt);
+  const Tensor *b_zero_point = rt_ns::GetOptionalInput(node, 3, rt);
   rt_ns::SetOutput(node, 0, (*this)(a, b, a_zero_point, b_zero_point, &rt), rt);
 }
 
@@ -514,13 +514,12 @@ void QLinearMatMulKernel::Run(RuntimeContext &rt) {
   const NodeProto &node = *node_;
   rt_ns::RequireInputCount(node, 8);
   rt_ns::RequireOutputCount(node, 1);
-  rt_ns::SetOutput(
-      node, 0,
-      (*this)(rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()),
-              rt_ns::GetInput(node, 2, rt.tensors()), rt_ns::GetInput(node, 3, rt.tensors()),
-              rt_ns::GetInput(node, 4, rt.tensors()), rt_ns::GetInput(node, 5, rt.tensors()),
-              rt_ns::GetInput(node, 6, rt.tensors()), rt_ns::GetInput(node, 7, rt.tensors()), &rt),
-      rt);
+  rt_ns::SetOutput(node, 0,
+                   (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+                           rt_ns::GetInput(node, 2, rt), rt_ns::GetInput(node, 3, rt),
+                           rt_ns::GetInput(node, 4, rt), rt_ns::GetInput(node, 5, rt),
+                           rt_ns::GetInput(node, 6, rt), rt_ns::GetInput(node, 7, rt), &rt),
+                   rt);
 }
 
 void RegisterIntegerMatMulKernels() {

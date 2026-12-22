@@ -147,9 +147,9 @@ void ScatterNDKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 3);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &indices = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor &updates = rt_ns::GetInput(node, 2, rt.tensors());
+  const Tensor &data = rt_ns::GetInput(node, 0, rt);
+  const Tensor &indices = rt_ns::GetInput(node, 1, rt);
+  const Tensor &updates = rt_ns::GetInput(node, 2, rt);
   rt_ns::SetOutput(node, 0, (*this)(data, indices, updates, &rt), rt);
 }
 

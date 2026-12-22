@@ -48,9 +48,8 @@ void RunCausalConvWithState(Kernel &kernel, const ONNX_LIGHT_NAMESPACE::NodeProt
         "CausalConvWithState: requires two outputs, ndim=1 and state_window=0.");
   }
   auto [output, state] =
-      kernel(rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()),
-             rt_ns::GetOptionalInput(node, 2, rt.tensors()),
-             rt_ns::GetOptionalInput(node, 3, rt.tensors()),
+      kernel(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+             rt_ns::GetOptionalInput(node, 2, rt), rt_ns::GetOptionalInput(node, 3, rt),
              rt_ns::GetAttributeStringOrDefault(node, "activation", "none"),
              rt_ns::GetAttributeIntOrDefault(node, "channels_last", 0) == 1,
              rt_ns::GetAttributeIntOrDefault(node, "dilation", 1), &rt);

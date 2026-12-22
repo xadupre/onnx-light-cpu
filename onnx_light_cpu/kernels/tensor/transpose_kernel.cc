@@ -270,7 +270,7 @@ void TransposeKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &data = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &data = rt_ns::GetInput(node, 0, rt);
   const Shape perm(rt_ns::GetAttributeIntsOrDefault(node, "perm", {}));
   rt_ns::SetOutput(node, 0, (*this)(data, perm, &rt), rt);
 }

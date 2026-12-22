@@ -112,11 +112,9 @@ void NaiveMicrosoftLinearAttentionKernel::Run(RuntimeContext &rt) {
   attributes.chunk_size = rt_ns::GetAttributeIntOrDefault(node, "chunk_size", 64);
   attributes.state_window = rt_ns::GetAttributeIntOrDefault(node, "state_window", 0);
   auto result =
-      (*this)(rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()),
-              rt_ns::GetInput(node, 2, rt.tensors()), attributes,
-              rt_ns::GetOptionalInput(node, 3, rt.tensors()),
-              rt_ns::GetOptionalInput(node, 4, rt.tensors()),
-              rt_ns::GetOptionalInput(node, 5, rt.tensors()), &rt);
+      (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+              rt_ns::GetInput(node, 2, rt), attributes, rt_ns::GetOptionalInput(node, 3, rt),
+              rt_ns::GetOptionalInput(node, 4, rt), rt_ns::GetOptionalInput(node, 5, rt), &rt);
   rt_ns::SetOutput(node, 0, std::move(result.output), rt);
   rt_ns::SetOutput(node, 1, std::move(result.present_state), rt);
 }

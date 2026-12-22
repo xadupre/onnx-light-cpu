@@ -744,9 +744,9 @@ void GemmKernel::Run(RuntimeContext &rt) {
   rt.RecordKernelUsage(kName);
   const NodeProto &node = *node_;
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &a = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &b = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor *c = rt_ns::GetOptionalInput(node, 2, rt.tensors());
+  const Tensor &a = rt_ns::GetInput(node, 0, rt);
+  const Tensor &b = rt_ns::GetInput(node, 1, rt);
+  const Tensor *c = rt_ns::GetOptionalInput(node, 2, rt);
   const float alpha = rt_ns::GetAttributeFloatOrDefault(node, "alpha", 1.0f);
   const float beta = rt_ns::GetAttributeFloatOrDefault(node, "beta", 1.0f);
   const bool trans_a = rt_ns::GetAttributeIntOrDefault(node, "transA", 0) != 0;

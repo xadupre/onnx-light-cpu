@@ -271,9 +271,9 @@ void WhereKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 3);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &condition = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &x = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor &y = rt_ns::GetInput(node, 2, rt.tensors());
+  const Tensor &condition = rt_ns::GetInput(node, 0, rt);
+  const Tensor &x = rt_ns::GetInput(node, 1, rt);
+  const Tensor &y = rt_ns::GetInput(node, 2, rt);
   if (x.is_device_resident()) {
     BuiltinWhere reference(ctx_);
     reference.set_node(node);

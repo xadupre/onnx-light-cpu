@@ -36,9 +36,10 @@ NodeProto Node(bool present = true, int64_t heads = 1) {
   return node;
 }
 rt::RuntimeContext Runtime() {
-  return rt::RuntimeContext{rt::KernelContext{rt::OpsetId("com.microsoft", 1)},
-                            rt::TensorMap{{"x", rt::Tensor::FromFloat("x", {1, 2, 1}, {1, 2})},
-                                          {"w", rt::Tensor::FromFloat("w", {1, 3}, {1, 1, 2})}}};
+  rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
+  runtime.Set("x", rt::Tensor::FromFloat("x", {1, 2, 1}, {1, 2}));
+  runtime.Set("w", rt::Tensor::FromFloat("w", {1, 3}, {1, 1, 2}));
+  return runtime;
 }
 void RunAttention(const NodeProto &node, rt::RuntimeContext &runtime) {
   onnx_light_cpu::MicrosoftAttentionKernel kernel(

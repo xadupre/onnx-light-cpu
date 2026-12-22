@@ -189,7 +189,7 @@ void ConcatKernel::Run(rt_ns::RuntimeContext &rt) {
   const ConcatPlan plan = PrepareConcat(
       static_cast<std::size_t>(node.input_size()),
       [&](std::size_t i) -> const Tensor & {
-        return rt_ns::GetInput(node, static_cast<int>(i), rt.tensors());
+        return rt_ns::GetInput(node, static_cast<int>(i), rt);
       },
       axis);
   Tensor output = Allocate(plan, &rt, ctx_.allocator);

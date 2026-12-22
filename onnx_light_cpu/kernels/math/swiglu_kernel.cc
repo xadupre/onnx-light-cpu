@@ -95,8 +95,8 @@ void SwiGLUKernel::Run(RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
   const float alpha = rt_ns::GetAttributeFloatOrDefault(node, "alpha", 1.0f);
-  const Tensor &gate = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &value = rt_ns::GetInput(node, 1, rt.tensors());
+  const Tensor &gate = rt_ns::GetInput(node, 0, rt);
+  const Tensor &value = rt_ns::GetInput(node, 1, rt);
   rt_ns::SetOutput(node, 0, (*this)(gate, value, alpha, &rt), rt);
 }
 

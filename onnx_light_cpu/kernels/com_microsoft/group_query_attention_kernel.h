@@ -48,7 +48,7 @@ public:
   /// Direct invocation used by backend test cases and unit tests. ``node``
   /// carries the operator attributes and is also used to decide, from its
   /// declared inputs/outputs, which optional tensors participate (matching
-  /// :cpp:func:`Run`'s reading of ``rt.tensors()``): a non-null optional
+  /// :cpp:func:`Run`'s reading of the inputs from ``rt``): a non-null optional
   /// tensor pointer is only honored when the corresponding ``node`` input is
   /// wired (non-empty name), and ``present_key``/``present_value`` are only
   /// populated when ``node`` declares the corresponding output.
