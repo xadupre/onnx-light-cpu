@@ -297,12 +297,11 @@ void QMoEKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::SetOutput(node, 0,
                    (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
                            rt_ns::GetInput(node, 2, rt), rt_ns::GetInput(node, 3, rt),
-                           rt_ns::GetOptionalInput(node, 4, rt.tensors()),
-                           rt_ns::GetInput(node, 5, rt), rt_ns::GetInput(node, 6, rt),
-                           rt_ns::GetOptionalInput(node, 7, rt.tensors()),
-                           rt_ns::GetOptionalInput(node, 8, rt.tensors()),
-                           rt_ns::GetOptionalInput(node, 9, rt.tensors()),
-                           rt_ns::GetOptionalInput(node, 10, rt.tensors()), &rt),
+                           rt_ns::GetOptionalInput(node, 4, rt), rt_ns::GetInput(node, 5, rt),
+                           rt_ns::GetInput(node, 6, rt), rt_ns::GetOptionalInput(node, 7, rt),
+                           rt_ns::GetOptionalInput(node, 8, rt),
+                           rt_ns::GetOptionalInput(node, 9, rt),
+                           rt_ns::GetOptionalInput(node, 10, rt), &rt),
                    rt);
 }
 

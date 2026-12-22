@@ -183,12 +183,11 @@ void MoEKernel::Run(rt_ns::RuntimeContext &rt) {
     throw std::invalid_argument("MoE: FC3 inputs are not supported on CPU.");
   }
   rt_ns::RequireOutputCount(node, 1);
-  rt_ns::SetOutput(
-      node, 0,
-      (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
-              rt_ns::GetInput(node, 2, rt), rt_ns::GetOptionalInput(node, 3, rt.tensors()),
-              rt_ns::GetInput(node, 4, rt), rt_ns::GetOptionalInput(node, 5, rt.tensors()), &rt),
-      rt);
+  rt_ns::SetOutput(node, 0,
+                   (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+                           rt_ns::GetInput(node, 2, rt), rt_ns::GetOptionalInput(node, 3, rt),
+                           rt_ns::GetInput(node, 4, rt), rt_ns::GetOptionalInput(node, 5, rt), &rt),
+                   rt);
 }
 
 void RegisterMoEKernel() {

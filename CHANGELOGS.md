@@ -2,8 +2,9 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [0.2.17] – Unreleased
+## [0.3.0] – Unreleased
 
+- Migrated kernels and tests to the slot-based `RuntimeContext` API of onnx-light main ([xadupre/onnx-light#6306](https://github.com/xadupre/onnx-light/pull/6306)): inputs are read with `GetInput(node, i, rt)` instead of `rt.tensors()`, and encoded `MatMulNBits` weights are looked up with `HasStructuredValue`/`GetValue` instead of `rt.values()`.
 - Removed the standalone `benchmark_model.py` script. Use `python -m onnx_light benchmark` for model benchmarks.
 - Fixed the scheduled pixi workflow, which failed collecting the kernel end-to-end tests because the onnx-light integration extension was not built; it now builds it against the pinned onnx-light release ([#1266](https://github.com/xadupre/onnx-light-cpu/issues/1266)).
 

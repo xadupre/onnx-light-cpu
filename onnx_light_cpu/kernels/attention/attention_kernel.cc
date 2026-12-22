@@ -489,17 +489,14 @@ void AttentionKernel::Run(RuntimeContext &rt) {
   rt.RecordKernelUsage(kName);
   const NodeProto &node = *node_;
   const ml_cpu_compute::AttentionDescriptor descriptor = BuildAttentionDescriptor(node);
-  const Tensor &q = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &k = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor &v = rt_ns::GetInput(node, 2, rt.tensors());
-  const Tensor *mask =
-      descriptor.has_attn_mask ? rt_ns::GetOptionalInput(node, 3, rt.tensors()) : nullptr;
-  const Tensor *past_k =
-      descriptor.has_past_key ? rt_ns::GetOptionalInput(node, 4, rt.tensors()) : nullptr;
-  const Tensor *past_v =
-      descriptor.has_past_value ? rt_ns::GetOptionalInput(node, 5, rt.tensors()) : nullptr;
+  const Tensor &q = rt_ns::GetInput(node, 0, rt);
+  const Tensor &k = rt_ns::GetInput(node, 1, rt);
+  const Tensor &v = rt_ns::GetInput(node, 2, rt);
+  const Tensor *mask = descriptor.has_attn_mask ? rt_ns::GetOptionalInput(node, 3, rt) : nullptr;
+  const Tensor *past_k = descriptor.has_past_key ? rt_ns::GetOptionalInput(node, 4, rt) : nullptr;
+  const Tensor *past_v = descriptor.has_past_value ? rt_ns::GetOptionalInput(node, 5, rt) : nullptr;
   const Tensor *nonpad =
-      descriptor.has_nonpad_kv_seqlen ? rt_ns::GetOptionalInput(node, 6, rt.tensors()) : nullptr;
+      descriptor.has_nonpad_kv_seqlen ? rt_ns::GetOptionalInput(node, 6, rt) : nullptr;
   Tensor qk_output, present_key, present_value;
   Tensor y = Compute(q, k, v, mask, past_k, past_v, nonpad, descriptor, &rt, &qk_output,
                      &present_key, &present_value);

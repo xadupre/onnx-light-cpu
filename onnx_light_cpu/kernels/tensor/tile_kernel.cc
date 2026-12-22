@@ -181,8 +181,8 @@ void TileKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &input = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &repeats = rt_ns::GetInput(node, 1, rt.tensors());
+  const Tensor &input = rt_ns::GetInput(node, 0, rt);
+  const Tensor &repeats = rt_ns::GetInput(node, 1, rt);
   rt_ns::SetOutput(node, 0, (*this)(input, repeats, &rt), rt);
 }
 

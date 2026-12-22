@@ -215,8 +215,8 @@ void BiasGeluKernel::Run(RuntimeContext &rt) {
   const NodeProto &node = *node_;
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &a = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &b = rt_ns::GetInput(node, 1, rt.tensors());
+  const Tensor &a = rt_ns::GetInput(node, 0, rt);
+  const Tensor &b = rt_ns::GetInput(node, 1, rt);
   rt_ns::SetOutput(node, 0, (*this)(a, b, &rt), rt);
 }
 

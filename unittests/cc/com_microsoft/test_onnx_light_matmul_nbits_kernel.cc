@@ -1244,7 +1244,7 @@ TEST(MatMulNBitsKernel, BorrowsEncodedWeightsWithoutRepackingThem) {
       ASSERT_EQ(preparations.size(), 1U);
       EXPECT_EQ(preparations.front().info.source_inputs, (std::vector<std::string>{"B"}));
       const auto memory = preparations.front().estimate_memory(rt);
-      EXPECT_EQ(memory.source_bytes, rt.values().at("B").Encoded().raw_data().size());
+      EXPECT_EQ(memory.source_bytes, rt.GetValue("B").Encoded().raw_data().size());
       EXPECT_EQ(memory.temporary_bytes, memory.source_bytes);
       EXPECT_EQ(memory.prepared_bytes, 0U);
       preparations.front().execute(rt);

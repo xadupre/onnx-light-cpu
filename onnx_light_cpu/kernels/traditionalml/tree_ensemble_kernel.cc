@@ -250,7 +250,7 @@ TreeEnsembleKernel::TreeEnsembleKernel(const NodeProto &node, RuntimeContext &rt
   set_node(node);
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &input = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &input = rt_ns::GetInput(node, 0, rt);
   if (input.shape.size() != 2) {
     throw std::invalid_argument("onnx_light_cpu::TreeEnsemble: input must have rank 2.");
   }
@@ -301,7 +301,7 @@ void TreeEnsembleKernel::Run(RuntimeContext &rt) {
   const NodeProto &node = *node_;
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &input = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &input = rt_ns::GetInput(node, 0, rt);
   if (input.shape.size() != 2) {
     throw std::invalid_argument("onnx_light_cpu::TreeEnsemble: input must have rank 2.");
   }

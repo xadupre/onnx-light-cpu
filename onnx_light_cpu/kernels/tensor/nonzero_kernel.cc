@@ -81,7 +81,7 @@ void NonZeroKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &x = rt_ns::GetInput(node, 0, rt.tensors());
+  const Tensor &x = rt_ns::GetInput(node, 0, rt);
   rt_ns::SetOutput(node, 0, (*this)(x, &rt), rt);
 }
 

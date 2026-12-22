@@ -188,8 +188,8 @@ void RmsNormalizationKernel::Run(RuntimeContext &rt) {
   const NodeProto &node = *node_;
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
-  const Tensor &x = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &scale = rt_ns::GetInput(node, 1, rt.tensors());
+  const Tensor &x = rt_ns::GetInput(node, 0, rt);
+  const Tensor &scale = rt_ns::GetInput(node, 1, rt);
   const std::int64_t axis = rt_ns::GetAttributeIntOrDefault(node, "axis", -1);
   const float epsilon = rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5f);
   const std::int64_t stash_type = rt_ns::GetAttributeIntOrDefault(node, "stash_type", 1);

@@ -1008,13 +1008,12 @@ void BatchNormalizationKernel::Run(RuntimeContext &rt) {
     throw std::invalid_argument(std::string(kBatchOp) +
                                 ": inference mode cannot request running statistics.");
   }
-  BatchNormalizationResult result =
-      Compute(rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()),
-              rt_ns::GetInput(node, 2, rt.tensors()), rt_ns::GetInput(node, 3, rt.tensors()),
-              rt_ns::GetInput(node, 4, rt.tensors()), training_mode == 1,
-              rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F),
-              rt_ns::GetAttributeFloatOrDefault(node, "momentum", 0.9F), &rt, output_running_mean,
-              output_running_variance);
+  BatchNormalizationResult result = Compute(
+      rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt), rt_ns::GetInput(node, 2, rt),
+      rt_ns::GetInput(node, 3, rt), rt_ns::GetInput(node, 4, rt), training_mode == 1,
+      rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F),
+      rt_ns::GetAttributeFloatOrDefault(node, "momentum", 0.9F), &rt, output_running_mean,
+      output_running_variance);
   rt_ns::SetOutput(node, 0, std::move(result.y), rt);
   if (result.running_mean) {
     rt_ns::SetOutput(node, 1, std::move(*result.running_mean), rt);
@@ -1084,9 +1083,8 @@ void GroupNormalizationKernel::Run(RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 3);
   rt_ns::RequireOutputCount(node, 1);
   rt_ns::SetOutput(node, 0,
-                   (*this)(rt_ns::GetInput(node, 0, rt.tensors()),
-                           rt_ns::GetInput(node, 1, rt.tensors()),
-                           rt_ns::GetInput(node, 2, rt.tensors()),
+                   (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+                           rt_ns::GetInput(node, 2, rt),
                            rt_ns::GetAttributeIntOrDefault(node, "num_groups", 0),
                            rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F),
                            rt_ns::GetAttributeIntOrDefault(node, "stash_type", 1), &rt),
@@ -1129,9 +1127,8 @@ void InstanceNormalizationKernel::Run(RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 3);
   rt_ns::RequireOutputCount(node, 1);
   rt_ns::SetOutput(node, 0,
-                   (*this)(rt_ns::GetInput(node, 0, rt.tensors()),
-                           rt_ns::GetInput(node, 1, rt.tensors()),
-                           rt_ns::GetInput(node, 2, rt.tensors()),
+                   (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt),
+                           rt_ns::GetInput(node, 2, rt),
                            rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F), &rt),
                    rt);
 }
@@ -1211,11 +1208,11 @@ void LayerNormalizationKernel::Run(RuntimeContext &rt) {
     throw std::invalid_argument(
         "onnx_light_cpu::LayerNormalization: expected one to three outputs.");
   }
-  const Tensor *bias = rt_ns::GetOptionalInput(node, 2, rt.tensors());
+  const Tensor *bias = rt_ns::GetOptionalInput(node, 2, rt);
   const bool output_mean = node.output_size() > 1 && !node.output(1).empty();
   const bool output_inv_std_dev = node.output_size() > 2 && !node.output(2).empty();
   LayerNormalizationResult result = (*this)(
-      rt_ns::GetInput(node, 0, rt.tensors()), rt_ns::GetInput(node, 1, rt.tensors()), bias,
+      rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, 1, rt), bias,
       rt_ns::GetAttributeIntOrDefault(node, "axis", -1),
       rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-5F),
       rt_ns::GetAttributeIntOrDefault(node, "stash_type", 1), output_mean, output_inv_std_dev, &rt);
@@ -1262,7 +1259,7 @@ void LpNormalizationKernel::Run(RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
   rt_ns::SetOutput(node, 0,
-                   (*this)(rt_ns::GetInput(node, 0, rt.tensors()),
+                   (*this)(rt_ns::GetInput(node, 0, rt),
                            rt_ns::GetAttributeIntOrDefault(node, "axis", -1),
                            rt_ns::GetAttributeIntOrDefault(node, "p", 2), &rt),
                    rt);
@@ -1398,7 +1395,7 @@ void MeanVarianceNormalizationKernel::Run(RuntimeContext &rt) {
                             ? rt_ns::GetAttributeFloatOrDefault(node, "epsilon", 1.0e-9F)
                             : 1.0e-9F;
   rt_ns::SetOutput(node, 0,
-                   (*this)(rt_ns::GetInput(node, 0, rt.tensors()),
+                   (*this)(rt_ns::GetInput(node, 0, rt),
                            std::vector<std::int64_t>(axes.begin(), axes.end()), &rt, epsilon),
                    rt);
 }

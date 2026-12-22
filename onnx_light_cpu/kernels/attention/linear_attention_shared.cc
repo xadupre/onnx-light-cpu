@@ -464,12 +464,12 @@ void RunLinearAttentionKernelNode(const LinearAttentionKernelConfig &config,
     throw std::invalid_argument(std::string(config.kernel_name) +
                                 ": invalid LinearAttention input or output count.");
   }
-  const Tensor &query = rt_ns::GetInput(node, 0, rt.tensors());
-  const Tensor &key = rt_ns::GetInput(node, 1, rt.tensors());
-  const Tensor &value = rt_ns::GetInput(node, 2, rt.tensors());
-  const Tensor *past_state = rt_ns::GetOptionalInput(node, 3, rt.tensors());
-  const Tensor *decay = rt_ns::GetOptionalInput(node, 4, rt.tensors());
-  const Tensor *beta = rt_ns::GetOptionalInput(node, 5, rt.tensors());
+  const Tensor &query = rt_ns::GetInput(node, 0, rt);
+  const Tensor &key = rt_ns::GetInput(node, 1, rt);
+  const Tensor &value = rt_ns::GetInput(node, 2, rt);
+  const Tensor *past_state = rt_ns::GetOptionalInput(node, 3, rt);
+  const Tensor *decay = rt_ns::GetOptionalInput(node, 4, rt);
+  const Tensor *beta = rt_ns::GetOptionalInput(node, 5, rt);
   LinearAttentionKernelAttributes attributes;
   attributes.update_rule = rt_ns::GetAttributeStringOrDefault(node, "update_rule", "gated_delta");
   attributes.query_heads = rt_ns::GetAttributeIntOrDefault(node, "q_num_heads", 0);

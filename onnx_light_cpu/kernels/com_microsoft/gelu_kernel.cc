@@ -33,7 +33,7 @@ void MicrosoftGeluKernel::Run(rt_ns::RuntimeContext &rt) {
   rt.RecordKernelUsage(kName);
   rt_ns::RequireInputCount(*node_, 1);
   rt_ns::RequireOutputCount(*node_, 1);
-  const auto &x = rt_ns::GetInput(*node_, 0, rt.tensors());
+  const auto &x = rt_ns::GetInput(*node_, 0, rt);
   const auto type = static_cast<DataType>(x.data_type);
   if (type != DataType::FLOAT && type != DataType::DOUBLE && type != DataType::FLOAT16 &&
       type != DataType::BFLOAT16) {

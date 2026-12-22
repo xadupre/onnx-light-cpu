@@ -242,22 +242,21 @@ void RotaryEmbeddingKernel::Run(rt_ns::RuntimeContext &rt) {
   if (microsoft && rt_ns::GetAttributeIntOrDefault(node, "is_packed_batching", 0) != 0) {
     Invalid("is_packed_batching is not supported.");
   }
-  const Tensor *positions = microsoft ? &rt_ns::GetInput(node, 1, rt.tensors())
+  const Tensor *positions = microsoft ? &rt_ns::GetInput(node, 1, rt)
                             : node.input_size() == 4 && !node.input(3).empty()
-                                ? &rt_ns::GetInput(node, 3, rt.tensors())
+                                ? &rt_ns::GetInput(node, 3, rt)
                                 : nullptr;
   const auto interleaved = rt_ns::GetAttributeIntOrDefault(node, "interleaved", 0);
   if (interleaved != 0 && interleaved != 1) {
     Invalid("interleaved must be 0 or 1.");
   }
-  rt_ns::SetOutput(node, 0,
-                   (*this)(rt_ns::GetInput(node, 0, rt.tensors()),
-                           rt_ns::GetInput(node, microsoft ? 2 : 1, rt.tensors()),
-                           rt_ns::GetInput(node, microsoft ? 3 : 2, rt.tensors()), positions,
-                           interleaved != 0,
-                           rt_ns::GetAttributeIntOrDefault(node, "rotary_embedding_dim", 0),
-                           rt_ns::GetAttributeIntOrDefault(node, "num_heads", 0), microsoft, &rt),
-                   rt);
+  rt_ns::SetOutput(
+      node, 0,
+      (*this)(rt_ns::GetInput(node, 0, rt), rt_ns::GetInput(node, microsoft ? 2 : 1, rt),
+              rt_ns::GetInput(node, microsoft ? 3 : 2, rt), positions, interleaved != 0,
+              rt_ns::GetAttributeIntOrDefault(node, "rotary_embedding_dim", 0),
+              rt_ns::GetAttributeIntOrDefault(node, "num_heads", 0), microsoft, &rt),
+      rt);
 }
 
 void RegisterRotaryEmbeddingKernels() {
