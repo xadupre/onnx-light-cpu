@@ -21,6 +21,7 @@ void CollectCpuMicrosoftTestCases(std::vector<TestCase> &registry, const std::st
 
   static const OpRegisterModeMap kEntries = {
       {"BiasGelu", &RegisterCpuBiasGeluCases},
+      {"FusedMatMul", &RegisterCpuFusedMatMulCases},
       {"Gelu", &RegisterCpuMicrosoftGeluCases},
       {"CDist", &RegisterCpuCDistCases},
       {"CausalConvWithState", &RegisterCpuCausalConvWithStateCases},

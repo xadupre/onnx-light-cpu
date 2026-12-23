@@ -49,6 +49,44 @@ public:
 };
 
 /**
+ * Folds a Transpose swapping the last two axes of a MatMul operand into FusedMatMul.
+ *
+ * @code
+ * Before:
+ *          ┌────────────────────────────────┐
+ *   B ────→│ Transpose(perm=[.., r-1, r-2]) │──────┐
+ *          └────────────────────────────────┘      │
+ *                                                  ↓
+ *                                             ┌────────┐
+ *   A ───────────────────────────────────────→│ MatMul │────→ Y
+ *                                             └────────┘
+ *
+ * After:
+ *              ┌───────────────────────┐
+ *   A, B ─────→│ FusedMatMul(transB=1) │────→ Y
+ *              └───────────────────────┘
+ * @endcode
+ *
+ * The symmetric rewrite sets transA=1 for a transposed A, and both sides may be
+ * folded together. Each Transpose must keep every leading axis in place, act on
+ * a floating-point tensor of rank two or more, and feed only this MatMul; its
+ * output must not be a graph output nor be captured by a subgraph.
+ */
+class FusedMatMulFusionPattern final
+    : public ONNX_LIGHT_NAMESPACE::core::builder::PatternOptimization {
+public:
+  FusedMatMulFusionPattern() : PatternOptimization(3, "MicrosoftFusedMatMul") {}
+
+  std::set<std::string> FastOpType() const override;
+  ONNX_LIGHT_NAMESPACE::core::builder::MatchResult
+  Match(ONNX_LIGHT_NAMESPACE::core::builder::GraphGraph &graph,
+        const ONNX_LIGHT_NAMESPACE::NodeProto &candidate) const override;
+  ONNX_LIGHT_NAMESPACE::utils::RepeatedProtoField<ONNX_LIGHT_NAMESPACE::NodeProto>
+  Apply(ONNX_LIGHT_NAMESPACE::core::builder::GraphGraph &graph,
+        const std::vector<const ONNX_LIGHT_NAMESPACE::NodeProto *> &nodes) const override;
+};
+
+/**
  * Fuses the squared-Euclidean distance expansion into CDist.
  *
  * @code

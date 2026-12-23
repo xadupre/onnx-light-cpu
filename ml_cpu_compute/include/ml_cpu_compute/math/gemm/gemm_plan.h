@@ -201,8 +201,10 @@ public:
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "MatMulPlan supports float and double.");
 
+  /// ``alpha`` scales every product, as in ``com.microsoft::FusedMatMul``.
   MatMulPlan(std::span<const std::size_t> a_shape, std::span<const std::size_t> b_shape,
-             bool trans_a = false, bool trans_b = false, std::span<const T> constant_b = {});
+             bool trans_a = false, bool trans_b = false, std::span<const T> constant_b = {},
+             T alpha = T(1));
   MatMulPlan(std::size_t m, std::size_t n, std::size_t k, bool trans_a = false,
              bool trans_b = false, std::span<const T> constant_b = {});
 
@@ -228,7 +230,7 @@ public:
 
 private:
   MatMulPlan(detail::MatMulDimensions dimensions, bool trans_a, bool trans_b,
-             std::span<const T> constant_b);
+             std::span<const T> constant_b, T alpha);
 
   std::size_t BatchOffset(std::size_t batch, std::span<const std::size_t> strides) const;
   bool ExecuteHalfRowChunks(const GemmHalfPlan &half_plan, const std::uint16_t *a,

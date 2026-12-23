@@ -11,6 +11,7 @@
 #include "onnx_light_cpu/kernels/com_microsoft/bias_gelu_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/causal_conv_with_state_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/cdist_kernel.h"
+#include "onnx_light_cpu/kernels/com_microsoft/fused_matmul_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/gather_block_quantized_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/gelu_kernel.h"
 #include "onnx_light_cpu/kernels/com_microsoft/group_query_attention_kernel.h"
@@ -172,6 +173,7 @@ rt_ns::ContextualCustomKernelFn detail::AsSessionKernel(rt_ns::NodeKernelFn fact
 void RegisterMicrosoftKernels(MicrosoftKernelImplementation implementation) {
   KernelRegistrationScope scope;
   RegisterMicrosoftGeluKernel();
+  RegisterFusedMatMulKernel();
   switch (implementation) {
   case MicrosoftKernelImplementation::NAIVE:
     RegisterNaiveBiasGeluKernel();

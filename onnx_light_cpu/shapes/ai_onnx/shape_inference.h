@@ -19,6 +19,14 @@ ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryMatMul(
     const ONNX_LIGHT_NAMESPACE::NodeProto &node,
     const std::vector<ONNX_LIGHT_NAMESPACE::core::symbolic::SymShape> &input_shapes);
 
+/// Same as :cpp:func:`ComputePeakMemoryMatMul` for a product whose operands may be
+/// transposed on their last two axes, such as ``com.microsoft::FusedMatMul``.
+ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryMatMulProduct(
+    ONNX_LIGHT_NAMESPACE::core::symbolic::Device device,
+    const ONNX_LIGHT_NAMESPACE::NodeProto &node,
+    const std::vector<ONNX_LIGHT_NAMESPACE::core::symbolic::SymShape> &input_shapes,
+    const char *domain, const char *op_type, bool trans_a, bool trans_b);
+
 /// Conservative CPU Attention peak memory bound, excluding declared outputs.
 /// Unresolved dimensions remain unknown.
 ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryAttention(

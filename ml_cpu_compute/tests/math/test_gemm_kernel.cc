@@ -1757,6 +1757,34 @@ TEST(GemmHalf, Float16SingleRowDepthAndColumnTails) {
   }
 }
 
+TEST(GemmHalf, SingleRowTransposedBAcrossRowBlocks) {
+  // Decode attention scores: one row of A against contiguous rows of B. N
+  // spans several widened row blocks with a tail; K = 257 takes the general path.
+  const float alpha = 0.375f;
+  for (const bool is_bfloat16 : {false, true}) {
+    for (const std::size_t n : {1, 7, 512, 513, 1034, 4097}) {
+      for (const std::size_t k : {1, 8, 63, 256, 257}) {
+        if (n * k > 64 * 1024 && k != 257) {
+          continue;
+        }
+        SCOPED_TRACE(::testing::Message() << is_bfloat16 << "," << n << "," << k);
+        const auto a = NarrowHalf(RandomVector(k, 977), is_bfloat16);
+        const auto b = NarrowHalf(RandomVector(n * k, 978), is_bfloat16);
+        const auto a_float = WidenHalf(a, is_bfloat16);
+        const auto b_float = WidenHalf(b, is_bfloat16);
+        const auto expected =
+            ReferenceGemm<float>(false, true, 1, n, k, alpha, a_float, b_float, 0.0f, nullptr);
+        const ml_cpu_compute::GemmHalfPlan half_plan({is_bfloat16, false, true, 1, n, k, alpha});
+        std::vector<float> actual(n, -1.0f);
+        half_plan.Execute(a.data(), b.data(), {}, actual.data());
+        for (std::size_t i = 0; i < n; ++i) {
+          EXPECT_NEAR(actual[i], expected[i], 1e-4f * std::max(1.0f, std::abs(expected[i]))) << i;
+        }
+      }
+    }
+  }
+}
+
 TEST(GemmHalf, Float16SkinnyMTwoColumnTailUsesPhysicalStride) {
   for (const std::size_t N : {18, 34, 66}) {
     for (const std::size_t M : {2, 3}) {

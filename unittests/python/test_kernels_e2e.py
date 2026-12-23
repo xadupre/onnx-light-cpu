@@ -933,7 +933,8 @@ class TestBackendCases(ExtTestCase):
                     "SimplifiedLayerNormalization",
                     "Transpose",
                 }
-                or (record.domain, record.op_type) == ("com.microsoft", "Attention")
+                or (record.domain, record.op_type)
+                in {("com.microsoft", "Attention"), ("com.microsoft", "FusedMatMul")}
             ):
                 assert record.since_version == 1
             elif (record.domain, record.op_type) in {

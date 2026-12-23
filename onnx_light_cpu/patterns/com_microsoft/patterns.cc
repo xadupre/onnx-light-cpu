@@ -192,7 +192,93 @@ bool IsSupportedMatMulNBitsNode(GraphGraph &graph, const NodeProto &node) {
   return graph.HasType(node.input(1)) && graph.GetType(node.input(1)) == sym_ns::TensorType::kUint8;
 }
 
+// Returns the Transpose producing ``value`` when it only swaps the last two axes of a
+// floating-point tensor and feeds ``consumer`` alone; otherwise returns null.
+const NodeProto *LastAxesTranspose(GraphGraph &graph, const std::string &value,
+                                   const NodeProto &consumer) {
+  const NodeProto *transpose = graph.NodeBefore(value);
+  if (!IsDefaultNode(transpose, "Transpose", 1) || !HasOnlyConsumer(graph, *transpose, &consumer) ||
+      !graph.HasType(transpose->input(0)) || !IsFloating(graph.GetType(transpose->input(0)))) {
+    return nullptr;
+  }
+  for (const AttributeProto &attribute : transpose->attribute()) {
+    if (attribute.name() != "perm") {
+      return nullptr;
+    }
+  }
+  const AttributeProto *perm = FindAttribute(*transpose, "perm");
+  if (perm == nullptr) {
+    // The default permutation reverses all axes, which only swaps the last two at rank two.
+    return graph.HasShape(transpose->input(0)) &&
+                   graph.GetShape(transpose->input(0)).Shape().Rank() == 2
+               ? transpose
+               : nullptr;
+  }
+  if (perm->type() != AttributeProto::AttributeType::INTS) {
+    return nullptr;
+  }
+  const auto &axes = perm->ints();
+  const std::size_t rank = axes.size();
+  if (rank < 2 || axes[rank - 2] != static_cast<int64_t>(rank - 1) ||
+      axes[rank - 1] != static_cast<int64_t>(rank - 2)) {
+    return nullptr;
+  }
+  for (std::size_t axis = 0; axis + 2 < rank; ++axis) {
+    if (axes[axis] != static_cast<int64_t>(axis)) {
+      return nullptr;
+    }
+  }
+  return transpose;
+}
+
 } // namespace
+
+std::set<std::string> FusedMatMulFusionPattern::FastOpType() const { return {"MatMul"}; }
+
+MatchResult FusedMatMulFusionPattern::Match(GraphGraph &graph, const NodeProto &candidate) const {
+  if (!IsDefaultNode(&candidate, "MatMul", 2) || candidate.input(0).empty() ||
+      candidate.input(1).empty()) {
+    return NoMatch(candidate, "candidate is not a default-domain two-input MatMul");
+  }
+  if (candidate.input(0) == candidate.input(1)) {
+    return NoMatch(candidate, "MatMul reads the same value twice");
+  }
+  const NodeProto *transpose_a = LastAxesTranspose(graph, candidate.input(0), candidate);
+  const NodeProto *transpose_b = LastAxesTranspose(graph, candidate.input(1), candidate);
+  if (transpose_a == nullptr && transpose_b == nullptr) {
+    return NoMatch(candidate,
+                   "no MatMul input is an exclusive floating Transpose of the last two axes");
+  }
+  return MatchResult{this, {transpose_a, transpose_b, &candidate}, nullptr};
+}
+
+ONNX_LIGHT_NAMESPACE::utils::RepeatedProtoField<NodeProto>
+FusedMatMulFusionPattern::Apply(GraphGraph &graph,
+                                const std::vector<const NodeProto *> &nodes) const {
+  if (nodes.size() != 3 || nodes[2] == nullptr || Match(graph, *nodes[2]).nodes != nodes) {
+    throw BuilderError("FusedMatMulFusionPattern::Apply received an invalid match.");
+  }
+  const NodeProto &matmul = *nodes[2];
+  const NodeProto *transpose_a = nodes[0];
+  const NodeProto *transpose_b = nodes[1];
+  const bool trans_a = transpose_a != nullptr;
+  const bool trans_b = transpose_b != nullptr;
+  NodeProto fused = MakeNode("FusedMatMul",
+                             {trans_a ? transpose_a->input(0) : matmul.input(0),
+                              trans_b ? transpose_b->input(0) : matmul.input(1)},
+                             {matmul.output(0)}, kMicrosoftDomain,
+                             ("FusedMatMulFusion--" + matmul.name()).c_str());
+  if (trans_a) {
+    ONNX_LIGHT_NAMESPACE::AddAttribute(fused, "transA", int64_t{1});
+  }
+  if (trans_b) {
+    ONNX_LIGHT_NAMESPACE::AddAttribute(fused, "transB", int64_t{1});
+  }
+  graph.Builder().SetOpsetVersion(kMicrosoftDomain, 1);
+  ONNX_LIGHT_NAMESPACE::utils::RepeatedProtoField<NodeProto> replacements;
+  replacements.push_back(std::move(fused));
+  return replacements;
+}
 
 std::set<std::string> BiasGeluFusionPattern::FastOpType() const { return {"Gelu"}; }
 
@@ -462,6 +548,8 @@ void RegisterCustomOperatorPatterns() {
                                 [] { return std::make_unique<BiasGeluFusionPattern>(); });
     builder_ns::RegisterPattern("MicrosoftCDist",
                                 [] { return std::make_unique<CDistFusionPattern>(); });
+    builder_ns::RegisterPattern("MicrosoftFusedMatMul",
+                                [] { return std::make_unique<FusedMatMulFusionPattern>(); });
     builder_ns::RegisterPattern("MicrosoftGroupQueryAttention", [] {
       return std::make_unique<GroupQueryAttentionFusionPattern>();
     });

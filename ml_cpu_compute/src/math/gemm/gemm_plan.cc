@@ -323,6 +323,36 @@ void HalfRowTimesNarrowB(bool is_bfloat16, std::size_t n, std::size_t k, float a
   }
 }
 
+// Longest reduction the transposed-B row path keeps widened on the stack.
+constexpr std::size_t kTransposedRowMaxK = 256;
+
+// One output row times a transposed B, such as decode attention scores against
+// an untransposed key cache. Every column of the product is the dot product of
+// A with one contiguous row of B, so rows are widened in blocks and reduced in
+// float32 without packing panels.
+void HalfRowTimesTransposedB(bool is_bfloat16, std::size_t n, std::size_t k, float alpha,
+                             const std::uint16_t *a, const std::uint16_t *b, float *y) {
+  constexpr std::size_t kBlockElements = 4096;
+  std::array<float, kTransposedRowMaxK> a_row;
+  std::array<float, kBlockElements> b_block;
+  const auto widen =
+      is_bfloat16 ? &detail::ConvertBFloat16ToFloat32 : &detail::ConvertFloat16ToFloat32;
+  widen(a, a_row.data(), k);
+  const std::size_t block_rows = kBlockElements / k;
+  for (std::size_t first = 0; first < n; first += block_rows) {
+    const std::size_t rows = std::min(block_rows, n - first);
+    widen(b + first * k, b_block.data(), rows * k);
+    for (std::size_t row = 0; row < rows; ++row) {
+      const float *b_row = b_block.data() + row * k;
+      float sum = 0.0f;
+      for (std::size_t index = 0; index < k; ++index) {
+        sum += a_row[index] * b_row[index];
+      }
+      y[first + row] = alpha * sum;
+    }
+  }
+}
+
 std::size_t CeilDiv(std::size_t value, std::size_t divisor) {
   return value / divisor + static_cast<std::size_t>(value % divisor != 0);
 }
@@ -901,6 +931,12 @@ void GemmHalfPlan::Execute(const std::uint16_t *a, const std::uint16_t *b,
     ApplyGemmEpilogue(m_, n_, epilogue, y);
     return;
   }
+  if (m_ == 1 && trans_b_ && k_ != 0 && k_ <= kTransposedRowMaxK &&
+      n_ <= kNarrowRowSerialFmas / k_) {
+    HalfRowTimesTransposedB(is_bfloat16_, n_, k_, alpha_, a, b, y);
+    ApplyGemmEpilogue(m_, n_, epilogue, y);
+    return;
+  }
   // FP16/BF16 has no fused bias micro-tiles: the plan's routine writes the raw
   // ``alpha * op(A) @ op(B)`` float32 product, then the epilogue adds the
   // broadcast bias/residual, applies the activation, and narrows the output.
@@ -912,26 +948,27 @@ void GemmHalfPlan::Execute(const std::uint16_t *a, const std::uint16_t *b,
 template <typename T>
 MatMulPlan<T>::MatMulPlan(std::span<const std::size_t> a_shape,
                           std::span<const std::size_t> b_shape, bool trans_a, bool trans_b,
-                          std::span<const T> constant_b)
+                          std::span<const T> constant_b, T alpha)
     : MatMulPlan(PrepareMatMulDimensions(a_shape, b_shape, trans_a, trans_b), trans_a, trans_b,
-                 constant_b) {}
+                 constant_b, alpha) {}
 
 template <typename T>
 MatMulPlan<T>::MatMulPlan(std::size_t m, std::size_t n, std::size_t k, bool trans_a, bool trans_b,
                           std::span<const T> constant_b)
     : MatMulPlan(PrepareRankTwoMatMulDimensions(m, n, k, trans_a, trans_b), trans_a, trans_b,
-                 constant_b) {}
+                 constant_b, T(1)) {}
 
 template <typename T>
 MatMulPlan<T>::MatMulPlan(detail::MatMulDimensions dimensions, bool trans_a, bool trans_b,
-                          std::span<const T> constant_b)
+                          std::span<const T> constant_b, T alpha)
     : output_shape_(std::move(dimensions.output_shape)),
       batch_shape_(std::move(dimensions.batch_shape)),
       a_batch_strides_(std::move(dimensions.a_batch_strides)),
       b_batch_strides_(std::move(dimensions.b_batch_strides)), batch_count_(dimensions.batch_count),
       output_matrix_elements_(CheckedProduct(dimensions.m, dimensions.n, "MatMul output matrix")),
       has_constant_b_(!constant_b.empty()), constant_b_(constant_b.begin(), constant_b.end()),
-      gemm_plan_(GemmPlanOptions<T>{trans_a, trans_b, dimensions.m, dimensions.n, dimensions.k}) {
+      gemm_plan_(
+          GemmPlanOptions<T>{trans_a, trans_b, dimensions.m, dimensions.n, dimensions.k, alpha}) {
   if (has_constant_b_ && constant_b_.size() != dimensions.b_element_count) {
     throw std::invalid_argument(
         "ml_cpu_compute::MatMulPlan: constant B size does not match its shape.");
