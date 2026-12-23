@@ -552,6 +552,7 @@ def test_native_kernel_tests_require_compatible_runtime_and_extension_in_standal
         "test_cpp_api_pages.py",
         "test_documentation_examples.py",
         "test_exp_log_parity_benchmark.py",
+        "test_fused_matmul.py",
         "test_gemm_parity_benchmark.py",
         "test_gather_block_quantized.py",
         "test_microsoft_gelu.py",
