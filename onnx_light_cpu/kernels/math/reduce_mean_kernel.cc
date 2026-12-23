@@ -8,6 +8,7 @@
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/math/half_conversion.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/tensor_buffer_validation.h"
 
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -40,7 +42,8 @@ namespace {
 }
 
 void ValidateHostBuffer(const Tensor &tensor, const char *message) {
-  const int64_t count = tensor.shape.product(0, tensor.shape.size(), "ReduceMean");
+  const int64_t count =
+      tensor_validation::CheckedProduct(tensor.shape, 0, tensor.shape.size(), "ReduceMean");
   int64_t bytes = 0;
   if (tensor.is_device_resident() ||
       ONNX_LIGHT_NAMESPACE::checked_mul_overflow(count, static_cast<int64_t>(tensor.element_size()),
@@ -221,6 +224,16 @@ ReduceMeanKernel::ReduceMeanKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
   set_node(node);
 }
 
+void ReduceMeanKernel::LoadAttributes(const ONNX_LIGHT_NAMESPACE::NodeProto &node) {
+  if (attributes_node_ == &node) {
+    return;
+  }
+  axes_ = rt_ns::GetAttributeIntsOrDefault(node, "axes", {});
+  keepdims_ = rt_ns::GetAttributeIntOrDefault(node, "keepdims", 1) != 0;
+  noop_with_empty_axes_ = rt_ns::GetAttributeIntOrDefault(node, "noop_with_empty_axes", 0) != 0;
+  attributes_node_ = &node;
+}
+
 void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
   const RuntimeExecutionScope execution_scope;
   const auto &node = *node_;
@@ -236,23 +249,21 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
   }
   ValidateHostBuffer(data, "expected a host data buffer matching the input shape.");
   const std::size_t rank = data.shape.size();
+  LoadAttributes(node);
 
-  std::vector<int64_t> axes = rt_ns::GetAttributeIntsOrDefault(node, "axes", {});
+  std::span<const int64_t> axes = axes_;
   if (const Tensor *axes_input = rt_ns::GetOptionalInput(node, 1, rt); axes_input != nullptr) {
     if (axes_input->data_type != DataType::INT64 || axes_input->shape.size() > 1) {
       Invalid("axes must be a scalar or 1-D INT64 tensor.");
     }
     ValidateHostBuffer(*axes_input, "expected a host axes buffer matching the axes shape.");
     const int64_t axes_count = axes_input->element_count();
-    axes.clear();
-    if (axes_count != 0) {
-      const int64_t *values = axes_input->AsInt64();
-      axes.assign(values, values + axes_count);
-    }
+    axes = axes_count == 0 ? std::span<const int64_t>()
+                           : std::span<const int64_t>(axes_input->AsInt64(),
+                                                      static_cast<std::size_t>(axes_count));
   }
-  const bool keepdims = rt_ns::GetAttributeIntOrDefault(node, "keepdims", 1) != 0;
-  const bool noop_with_empty_axes =
-      rt_ns::GetAttributeIntOrDefault(node, "noop_with_empty_axes", 0) != 0;
+  const bool keepdims = keepdims_;
+  const bool noop_with_empty_axes = noop_with_empty_axes_;
   rt.RecordKernelUsage(kName);
   const std::size_t width = data.element_size();
   if (axes.empty() && noop_with_empty_axes) {
@@ -263,7 +274,8 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
     rt_ns::SetOutput(node, 0, std::move(output), rt);
     return;
   }
-  std::vector<bool> reduced(rank, axes.empty());
+  std::array<bool, Shape::kMaxRank> reduced{};
+  std::fill_n(reduced.begin(), rank, axes.empty());
   for (int64_t axis : axes) {
     const int64_t resolved = axis < 0 ? axis + static_cast<int64_t>(rank) : axis;
     if (resolved < 0 || resolved >= static_cast<int64_t>(rank)) {
@@ -313,7 +325,8 @@ void ReduceMeanKernel::Run(rt_ns::RuntimeContext &rt) {
       ++kept.rank;
     }
   }
-  const int64_t outputs = output_shape.product(0, output_shape.size(), "ReduceMean output");
+  const int64_t outputs =
+      tensor_validation::CheckedProduct(output_shape, 0, output_shape.size(), "ReduceMean output");
   int64_t output_bytes = 0;
   if (ONNX_LIGHT_NAMESPACE::checked_mul_overflow(outputs, static_cast<int64_t>(width),
                                                  &output_bytes)) {

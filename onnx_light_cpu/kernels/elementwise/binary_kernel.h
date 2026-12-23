@@ -11,6 +11,7 @@
 #include "onnx_core/runtime/runtime_context.h"
 
 #include <cstdint>
+#include <string>
 
 #ifndef ONNX_LIGHT_NAMESPACE
 #define ONNX_LIGHT_NAMESPACE onnx_light
@@ -32,6 +33,10 @@ public:
   Configure(const ONNX_LIGHT_NAMESPACE::core::runtime::KernelTuningParameters &parameters) override;
 
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
+  /// Allows in-place execution for Add, Sub, Mul and Div only: other operators
+  /// (Pow's scalar fallback, comparisons changing the element type, ...) may
+  /// re-read an input after writing the aliased output.
+  bool MayRunInPlace(int input_index, int output_index) const noexcept override;
 
   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
   operator()(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &left,
@@ -47,7 +52,21 @@ public:
   }
 
 private:
+  ml_cpu_compute::BinaryBroadcastPlanCache::PlanPtr
+  Prepare(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &left,
+          const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &right,
+          ONNX_LIGHT_NAMESPACE::core::runtime::DataType &output_type) const;
+  void Execute(const ml_cpu_compute::BinaryBroadcastPlan &plan,
+               const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &left,
+               const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &right,
+               ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &output) const;
+  ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
+  Compute(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &left,
+          const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &right,
+          ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt) const;
+
   ml_cpu_compute::BinaryOperationDescriptor descriptor_;
+  std::string kernel_name_;
   ml_cpu_compute::BinaryExecutionTuning tuning_;
   mutable ml_cpu_compute::BinaryBroadcastPlanCache plan_cache_;
 };

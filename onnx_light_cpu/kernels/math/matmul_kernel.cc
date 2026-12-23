@@ -18,9 +18,11 @@
 #include "onnx_core/runtime/memory/temporary_buffer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -40,15 +42,22 @@ using Tensor = rt_ns::Tensor;
 
 namespace {
 
-std::vector<std::size_t> ShapeAsSize(const Shape &shape) {
-  std::vector<std::size_t> result;
-  result.reserve(shape.size());
+// Unsigned copy of a tensor shape kept on the stack; ``Shape`` never exceeds ``kMaxRank``.
+struct SizeShape {
+  std::array<std::size_t, Shape::kMaxRank> dims{};
+  std::size_t rank = 0;
+
+  operator std::span<const std::size_t>() const noexcept { return {dims.data(), rank}; }
+};
+
+SizeShape ShapeAsSize(const Shape &shape) {
+  SizeShape result;
   for (const std::int64_t dimension : shape) {
     if (dimension < 0) {
       throw std::invalid_argument(
           "onnx_light_cpu::MatMulKernel: dynamic dimensions are unsupported.");
     }
-    result.push_back(static_cast<std::size_t>(dimension));
+    result.dims[result.rank++] = static_cast<std::size_t>(dimension);
   }
   return result;
 }

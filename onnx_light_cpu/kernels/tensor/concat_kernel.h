@@ -30,6 +30,11 @@ public:
   /// Output must match the inferred dtype, shape and byte size, and not overlap any input.
   void operator()(std::span<const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor> inputs, int64_t axis,
                   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &output) const;
+
+private:
+  // ``axis`` attribute of ``axis_node_``, reparsed when another node is attached.
+  const ONNX_LIGHT_NAMESPACE::NodeProto *axis_node_ = nullptr;
+  int64_t axis_ = 0;
 };
 
 void RegisterConcatKernel();

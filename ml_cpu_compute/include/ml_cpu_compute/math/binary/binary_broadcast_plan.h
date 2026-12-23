@@ -119,7 +119,9 @@ private:
     std::vector<std::int64_t> left_shape;
     std::vector<std::int64_t> right_shape;
 
-    bool operator==(const Key &other) const noexcept;
+    bool Matches(std::uint64_t other_identity, DataType other_left_type, DataType other_right_type,
+                 DataType other_output_type, std::span<const std::int64_t> other_left_shape,
+                 std::span<const std::int64_t> other_right_shape) const noexcept;
   };
 
   struct Entry {

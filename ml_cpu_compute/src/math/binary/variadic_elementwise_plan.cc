@@ -141,7 +141,10 @@ void ExecuteContiguousRange(VariadicOperator op, std::span<const void *const> in
                             std::size_t begin, std::size_t end) {
   const auto *first = static_cast<const T *>(inputs[0]);
   if (inputs.size() == 1) {
-    std::copy(first + begin, first + end, output + begin);
+    // The runtime may hand the single input's buffer to the output.
+    if (output != first) {
+      std::copy(first + begin, first + end, output + begin);
+    }
     return;
   }
   if (inputs.size() == 3) {

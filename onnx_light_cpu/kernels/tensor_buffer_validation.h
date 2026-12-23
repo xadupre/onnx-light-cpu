@@ -25,10 +25,62 @@ namespace rt_ns = ONNX_LIGHT_NAMESPACE::core::runtime;
                               std::string(message));
 }
 
+// Computes the product of ``shape`` dimensions in [begin, end) and returns true when the
+// range is valid, no dimension is negative and the product fits in INT64. Returns false
+// otherwise without allocating, so callers can defer building an error context.
+inline bool TryProduct(const rt_ns::Shape &shape, std::size_t begin, std::size_t end,
+                       std::int64_t &product) noexcept {
+  if (begin > end || end > shape.size()) {
+    return false;
+  }
+  bool zero = false;
+  for (std::size_t i = begin; i < end; ++i) {
+    if (shape[i] < 0) {
+      return false;
+    }
+    zero |= shape[i] == 0;
+  }
+  if (zero) {
+    product = 0;
+    return true;
+  }
+  std::int64_t count = 1;
+  for (std::size_t i = begin; i < end; ++i) {
+    if (shape[i] > std::numeric_limits<std::int64_t>::max() / count) {
+      return false;
+    }
+    count *= shape[i];
+  }
+  product = count;
+  return true;
+}
+
+// Returns ``shape.product(begin, end, where)`` and only builds the error context string
+// when a check fails, in which case ``Shape::product`` throws its usual message.
+inline std::int64_t CheckedProduct(const rt_ns::Shape &shape, std::size_t begin, std::size_t end,
+                                   std::string_view where) {
+  std::int64_t product = 0;
+  if (TryProduct(shape, begin, end, product)) {
+    return product;
+  }
+  return shape.product(begin, end, std::string(where));
+}
+
+// Returns the element count of ``tensor`` with the checks of ``Shape::product``; the error
+// context ``kernel_name + " " + role`` is only built on failure.
+inline std::int64_t CheckedElementCount(const rt_ns::Tensor &tensor, std::string_view kernel_name,
+                                        std::string_view role) {
+  std::int64_t count = 0;
+  if (TryProduct(tensor.shape, 0, tensor.shape.size(), count)) {
+    return count;
+  }
+  return tensor.shape.product(0, tensor.shape.size(),
+                              std::string(kernel_name) + " " + std::string(role));
+}
+
 inline std::size_t RequiredBufferSize(const rt_ns::Tensor &tensor, std::string_view kernel_name,
                                       std::string_view role) {
-  const std::int64_t count = tensor.shape.product(
-      0, tensor.shape.size(), std::string(kernel_name) + " " + std::string(role));
+  const std::int64_t count = CheckedElementCount(tensor, kernel_name, role);
   const auto type = static_cast<rt_ns::DataType>(tensor.data_type);
   if (type == rt_ns::DataType::STRING) {
     return 0;
@@ -69,8 +121,7 @@ inline std::size_t ValidateBufferCapacity(const rt_ns::Tensor &tensor, std::stri
   const std::size_t required = RequiredBufferSize(tensor, kernel_name, role);
   if (tensor.data_type == static_cast<std::int32_t>(rt_ns::DataType::STRING)) {
     if (tensor.AsStrings().size() <
-        static_cast<std::size_t>(tensor.shape.product(
-            0, tensor.shape.size(), std::string(kernel_name) + " " + std::string(role)))) {
+        static_cast<std::size_t>(CheckedElementCount(tensor, kernel_name, role))) {
       InvalidCapacity(kernel_name, role,
                       "STRING storage has fewer entries than its shape requires.");
     }

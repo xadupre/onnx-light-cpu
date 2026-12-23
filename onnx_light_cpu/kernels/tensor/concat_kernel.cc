@@ -6,7 +6,9 @@
 #include "onnx_light_cpu/kernels/execution.h"
 
 #include "ml_cpu_compute/tensor/concat.h"
+#include "onnx_light_cpu/kernels/inline_buffer.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/tensor_buffer_validation.h"
 
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -57,7 +59,7 @@ int64_t Count(const Shape &shape) {
     }
     empty |= dim == 0;
   }
-  return empty ? 0 : shape.product(0, shape.size(), "Concat");
+  return empty ? 0 : tensor_validation::CheckedProduct(shape, 0, shape.size(), "Concat");
 }
 
 void ValidateBuffer(const Tensor &tensor, std::size_t bytes) {
@@ -72,7 +74,13 @@ struct ConcatPlan {
   int64_t outer = 0;
   std::size_t row_bytes = 0;
   std::size_t bytes = 0;
-  std::vector<ml_cpu_compute::ConcatInput> inputs;
+  // Nonempty inputs are the first ``input_count`` entries.
+  InlineBuffer<ml_cpu_compute::ConcatInput, 8> inputs;
+  std::size_t input_count = 0;
+
+  std::span<const ml_cpu_compute::ConcatInput> used_inputs() const noexcept {
+    return inputs.span().first(input_count);
+  }
 };
 
 template <typename GetInput>
@@ -112,17 +120,18 @@ ConcatPlan PrepareConcat(std::size_t count, GetInput input, int64_t axis) {
   if (plan.bytes == 0) {
     return plan;
   }
-  plan.outer = plan.shape.product(0, a, "Concat outer");
-  const int64_t inner = plan.shape.product(a + 1, plan.shape.size(), "Concat inner");
+  plan.outer = tensor_validation::CheckedProduct(plan.shape, 0, a, "Concat outer");
+  const int64_t inner =
+      tensor_validation::CheckedProduct(plan.shape, a + 1, plan.shape.size(), "Concat inner");
   const int64_t inner_bytes = Multiply(inner, width);
   plan.row_bytes = Size(Multiply(plan.shape[a], inner_bytes));
-  plan.inputs.reserve(count);
+  plan.inputs.resize(count);
   std::size_t offset = 0;
   for (std::size_t i = 0; i < count; ++i) {
     const Tensor &tensor = input(i);
     const std::size_t row_bytes = Size(Multiply(tensor.shape[a], inner_bytes));
     if (row_bytes != 0) {
-      plan.inputs.push_back({tensor.bytes(), row_bytes, offset});
+      plan.inputs[plan.input_count++] = {tensor.bytes(), row_bytes, offset};
       offset += row_bytes;
     }
   }
@@ -135,14 +144,15 @@ void Copy(const ConcatPlan &plan, Tensor &output) {
   }
   ValidateBuffer(output, plan.bytes);
   const auto destination = reinterpret_cast<std::uintptr_t>(output.bytes());
-  for (const auto &input : plan.inputs) {
+  for (const auto &input : plan.used_inputs()) {
     const auto source = reinterpret_cast<std::uintptr_t>(input.data);
     const std::size_t bytes = static_cast<std::size_t>(plan.outer) * input.row_bytes;
     if (source <= destination ? destination - source < bytes : source - destination < plan.bytes) {
       Invalid("output must not overlap any input.");
     }
   }
-  ml_cpu_compute::ConcatCopy(plan.inputs, output.mutable_bytes(), plan.outer, plan.row_bytes);
+  ml_cpu_compute::ConcatCopy(plan.used_inputs(), output.mutable_bytes(), plan.outer,
+                             plan.row_bytes);
 }
 
 Tensor Allocate(const ConcatPlan &plan, rt_ns::RuntimeContext *rt,
@@ -182,10 +192,14 @@ void ConcatKernel::Run(rt_ns::RuntimeContext &rt) {
   const auto &node = *node_;
   rt_ns::RequireMinInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  if (!rt_ns::FindAttribute(node, "axis")) {
-    Invalid("required axis attribute is missing.");
+  if (axis_node_ != &node) {
+    if (!rt_ns::FindAttribute(node, "axis")) {
+      Invalid("required axis attribute is missing.");
+    }
+    axis_ = rt_ns::GetAttributeIntOrDefault(node, "axis", 0);
+    axis_node_ = &node;
   }
-  const int64_t axis = rt_ns::GetAttributeIntOrDefault(node, "axis", 0);
+  const int64_t axis = axis_;
   const ConcatPlan plan = PrepareConcat(
       static_cast<std::size_t>(node.input_size()),
       [&](std::size_t i) -> const Tensor & {

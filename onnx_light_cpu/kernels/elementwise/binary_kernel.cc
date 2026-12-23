@@ -467,6 +467,14 @@ rt_ns::KernelTuningParameters CalibrateBinary(const rt_ns::KernelTuningKey &key,
   return CalibrationParameters(key, *best);
 }
 
+rt_ns::Shape ToShape(std::span<const std::int64_t> dims) {
+  rt_ns::Shape shape;
+  for (const std::int64_t dim : dims) {
+    shape.push_back(dim);
+  }
+  return shape;
+}
+
 bool SupportsElementType(const ml_cpu_compute::BinaryManifestEntry &entry, int32_t element_type) {
   return std::any_of(entry.signatures.begin(), entry.signatures.end(),
                      [element_type](const ml_cpu_compute::BinaryTypeSignature &signature) {
@@ -502,8 +510,24 @@ ParseBinaryAttributes(const ONNX_LIGHT_NAMESPACE::NodeProto &node) {
 BinaryElementwiseKernel::BinaryElementwiseKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
                                                  const rt_ns::KernelContext &ctx)
     : rt_ns::KernelBase(ctx),
-      descriptor_(node.op_type(), ctx.opset.version, ParseBinaryAttributes(node)) {
+      descriptor_(node.op_type(), ctx.opset.version, ParseBinaryAttributes(node)),
+      kernel_name_(KernelName(descriptor_.op_type())) {
   set_node(node);
+}
+
+bool BinaryElementwiseKernel::MayRunInPlace(int /*input_index*/, int output_index) const noexcept {
+  if (output_index != 0) {
+    return false;
+  }
+  switch (descriptor_.op()) {
+  case ml_cpu_compute::BinaryOperator::kAdd:
+  case ml_cpu_compute::BinaryOperator::kSub:
+  case ml_cpu_compute::BinaryOperator::kMul:
+  case ml_cpu_compute::BinaryOperator::kDiv:
+    return true;
+  default:
+    return false;
+  }
 }
 
 void BinaryElementwiseKernel::RegisterTuningSchemas() {
@@ -546,28 +570,44 @@ void BinaryElementwiseKernel::Configure(const rt_ns::KernelTuningParameters &par
   };
 }
 
-rt_ns::Tensor BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left,
-                                                  const rt_ns::Tensor &right,
-                                                  rt_ns::RuntimeContext *rt) const {
-  const RuntimeExecutionScope execution_scope(rt);
-  tensor_validation::ValidateBufferCapacity(left, KernelName(descriptor_.op_type()), "left input");
-  tensor_validation::ValidateBufferCapacity(right, KernelName(descriptor_.op_type()),
-                                            "right input");
-  const auto output_type = static_cast<rt_ns::DataType>(
-      descriptor_.ResolveOutputType(static_cast<ml_cpu_compute::DataType>(left.data_type),
-                                    static_cast<ml_cpu_compute::DataType>(right.data_type)));
-  const std::shared_ptr<const ml_cpu_compute::BinaryBroadcastPlan> plan = plan_cache_.GetOrCreate(
-      descriptor_, static_cast<ml_cpu_compute::DataType>(left.data_type),
-      static_cast<ml_cpu_compute::DataType>(right.data_type),
-      static_cast<ml_cpu_compute::DataType>(output_type), left.shape, right.shape);
-  const rt_ns::Shape output_shape(
-      std::vector<std::int64_t>(plan->output_shape().begin(), plan->output_shape().end()));
+ml_cpu_compute::BinaryBroadcastPlanCache::PlanPtr
+BinaryElementwiseKernel::Prepare(const rt_ns::Tensor &left, const rt_ns::Tensor &right,
+                                 rt_ns::DataType &output_type) const {
+  tensor_validation::ValidateBufferCapacity(left, kernel_name_, "left input");
+  tensor_validation::ValidateBufferCapacity(right, kernel_name_, "right input");
+  const auto left_type = static_cast<ml_cpu_compute::DataType>(left.data_type);
+  const auto right_type = static_cast<ml_cpu_compute::DataType>(right.data_type);
+  const ml_cpu_compute::DataType resolved = descriptor_.ResolveOutputType(left_type, right_type);
+  output_type = static_cast<rt_ns::DataType>(resolved);
+  return plan_cache_.GetOrCreate(descriptor_, left_type, right_type, resolved, left.shape,
+                                 right.shape);
+}
+
+void BinaryElementwiseKernel::Execute(const ml_cpu_compute::BinaryBroadcastPlan &plan,
+                                      const rt_ns::Tensor &left, const rt_ns::Tensor &right,
+                                      rt_ns::Tensor &output) const {
+  tensor_validation::ValidateBufferCapacity(output, kernel_name_, "output");
+  const void *left_data = static_cast<rt_ns::DataType>(left.data_type) == rt_ns::DataType::STRING
+                              ? static_cast<const void *>(left.AsStrings().data())
+                              : static_cast<const void *>(left.bytes());
+  const void *right_data = static_cast<rt_ns::DataType>(right.data_type) == rt_ns::DataType::STRING
+                               ? static_cast<const void *>(right.AsStrings().data())
+                               : static_cast<const void *>(right.bytes());
+  plan.Execute(left_data, right_data, output.mutable_bytes(), tuning_);
+}
+
+rt_ns::Tensor BinaryElementwiseKernel::Compute(const rt_ns::Tensor &left,
+                                               const rt_ns::Tensor &right,
+                                               rt_ns::RuntimeContext *rt) const {
+  rt_ns::DataType output_type;
+  const ml_cpu_compute::BinaryBroadcastPlanCache::PlanPtr plan = Prepare(left, right, output_type);
+  const rt_ns::Shape output_shape = ToShape(plan->output_shape());
   const std::size_t out_bytes =
       plan->inner_loop_elements() * plan->outer_block_count() * plan->adapter().output_size;
   rt_ns::Tensor output =
       rt != nullptr ? rt->MakeOutputTensor(0, output_type, output_shape, out_bytes)
                     : rt_ns::MakeOutputTensor(output_type, output_shape, out_bytes, nullptr);
-  (*this)(left, right, output);
+  Execute(*plan, left, right, output);
   if (rt != nullptr && rt->kernel_usage_enabled()) {
     rt->RecordKernelUsage("Binary." + std::string(descriptor_.op_type()) + "." +
                           plan->implementation_path());
@@ -575,46 +615,37 @@ rt_ns::Tensor BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left,
   return output;
 }
 
+rt_ns::Tensor BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left,
+                                                  const rt_ns::Tensor &right,
+                                                  rt_ns::RuntimeContext *rt) const {
+  const RuntimeExecutionScope execution_scope(rt);
+  return Compute(left, right, rt);
+}
+
 void BinaryElementwiseKernel::operator()(const rt_ns::Tensor &left, const rt_ns::Tensor &right,
                                          rt_ns::Tensor &output) const {
   const RuntimeExecutionScope execution_scope;
-  const std::string kernel_name = KernelName(descriptor_.op_type());
-  tensor_validation::ValidateBufferCapacity(left, kernel_name, "left input");
-  tensor_validation::ValidateBufferCapacity(right, kernel_name, "right input");
-  const auto output_type = static_cast<rt_ns::DataType>(
-      descriptor_.ResolveOutputType(static_cast<ml_cpu_compute::DataType>(left.data_type),
-                                    static_cast<ml_cpu_compute::DataType>(right.data_type)));
-  const std::shared_ptr<const ml_cpu_compute::BinaryBroadcastPlan> plan = plan_cache_.GetOrCreate(
-      descriptor_, static_cast<ml_cpu_compute::DataType>(left.data_type),
-      static_cast<ml_cpu_compute::DataType>(right.data_type),
-      static_cast<ml_cpu_compute::DataType>(output_type), left.shape, right.shape);
-  const rt_ns::Shape output_shape(
-      std::vector<std::int64_t>(plan->output_shape().begin(), plan->output_shape().end()));
-  if (output.data_type != static_cast<int32_t>(output_type) || output.shape != output_shape) {
+  rt_ns::DataType output_type;
+  const ml_cpu_compute::BinaryBroadcastPlanCache::PlanPtr plan = Prepare(left, right, output_type);
+  if (output.data_type != static_cast<int32_t>(output_type) ||
+      output.shape != ToShape(plan->output_shape())) {
     throw std::invalid_argument(
         "onnx_light_cpu::BinaryElementwiseKernel: output tensor metadata mismatch.");
   }
-  tensor_validation::ValidateBufferCapacity(output, kernel_name, "output");
-  const void *left_data = static_cast<rt_ns::DataType>(left.data_type) == rt_ns::DataType::STRING
-                              ? static_cast<const void *>(left.AsStrings().data())
-                              : static_cast<const void *>(left.bytes());
-  const void *right_data = static_cast<rt_ns::DataType>(right.data_type) == rt_ns::DataType::STRING
-                               ? static_cast<const void *>(right.AsStrings().data())
-                               : static_cast<const void *>(right.bytes());
-  plan->Execute(left_data, right_data, output.mutable_bytes(), tuning_);
+  Execute(*plan, left, right, output);
 }
 
 void BinaryElementwiseKernel::Run(rt_ns::RuntimeContext &rt) {
   const RuntimeExecutionScope execution_scope(&rt);
   const auto &node = *node_;
   if (rt.kernel_usage_enabled()) {
-    rt.RecordKernelUsage(KernelName(descriptor_.op_type()));
+    rt.RecordKernelUsage(kernel_name_);
   }
   rt_ns::RequireInputCount(node, 2);
   rt_ns::RequireOutputCount(node, 1);
   const rt_ns::Tensor &left = rt_ns::GetInput(node, 0, rt);
   const rt_ns::Tensor &right = rt_ns::GetInput(node, 1, rt);
-  rt_ns::SetOutput(node, 0, (*this)(left, right, &rt), rt);
+  rt_ns::SetOutput(node, 0, Compute(left, right, &rt), rt);
 }
 
 void RegisterBinaryKernels() {

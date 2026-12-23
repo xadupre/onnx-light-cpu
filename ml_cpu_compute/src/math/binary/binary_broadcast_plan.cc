@@ -708,10 +708,16 @@ void BinaryBroadcastPlan::Execute(const void *left, const void *right, void *out
   ExecuteMultiDimensional(left_bytes, right_bytes, output_bytes, tuning);
 }
 
-bool BinaryBroadcastPlanCache::Key::operator==(const Key &other) const noexcept {
-  return descriptor_identity == other.descriptor_identity && left_type == other.left_type &&
-         right_type == other.right_type && output_type == other.output_type &&
-         left_shape == other.left_shape && right_shape == other.right_shape;
+bool BinaryBroadcastPlanCache::Key::Matches(
+    std::uint64_t other_identity, DataType other_left_type, DataType other_right_type,
+    DataType other_output_type, std::span<const std::int64_t> other_left_shape,
+    std::span<const std::int64_t> other_right_shape) const noexcept {
+  return descriptor_identity == other_identity && left_type == other_left_type &&
+         right_type == other_right_type && output_type == other_output_type &&
+         std::equal(left_shape.begin(), left_shape.end(), other_left_shape.begin(),
+                    other_left_shape.end()) &&
+         std::equal(right_shape.begin(), right_shape.end(), other_right_shape.begin(),
+                    other_right_shape.end());
 }
 
 BinaryBroadcastPlanCache::PlanPtr
@@ -719,23 +725,22 @@ BinaryBroadcastPlanCache::GetOrCreate(const BinaryOperationDescriptor &descripto
                                       DataType left_type, DataType right_type, DataType output_type,
                                       std::span<const std::int64_t> left_shape,
                                       std::span<const std::int64_t> right_shape) {
-  Key key{descriptor.cache_identity(),
-          left_type,
-          right_type,
-          output_type,
-          std::vector<std::int64_t>(left_shape.begin(), left_shape.end()),
-          std::vector<std::int64_t>(right_shape.begin(), right_shape.end())};
-  auto it = std::find_if(entries_.begin(), entries_.end(),
-                         [&](const Entry &entry) { return entry.key == key; });
+  const std::uint64_t identity = descriptor.cache_identity();
+  auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry &entry) {
+    return entry.key.Matches(identity, left_type, right_type, output_type, left_shape, right_shape);
+  });
   if (it != entries_.end()) {
-    Entry hit = *it;
-    entries_.erase(it);
-    entries_.push_front(hit);
-    return hit.plan;
+    if (it != entries_.begin()) {
+      entries_.splice(entries_.begin(), entries_, it);
+    }
+    return entries_.front().plan;
   }
   PlanPtr plan = std::make_shared<BinaryBroadcastPlan>(descriptor, left_type, right_type,
                                                        output_type, left_shape, right_shape);
-  entries_.push_front(Entry{std::move(key), plan});
+  entries_.push_front(Entry{Key{identity, left_type, right_type, output_type,
+                                std::vector<std::int64_t>(left_shape.begin(), left_shape.end()),
+                                std::vector<std::int64_t>(right_shape.begin(), right_shape.end())},
+                            plan});
   if (entries_.size() > kCapacity) {
     entries_.pop_back();
   }

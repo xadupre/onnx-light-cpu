@@ -6,7 +6,9 @@
 #include "onnx_light_cpu/kernels/execution.h"
 
 #include "ml_cpu_compute/tensor/split.h"
+#include "onnx_light_cpu/kernels/inline_buffer.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/tensor_buffer_validation.h"
 
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -50,7 +52,7 @@ int64_t Count(const Shape &shape, std::size_t begin, std::size_t end) {
     }
     empty |= shape[i] == 0;
   }
-  return empty ? 0 : shape.product(begin, end, "Split");
+  return empty ? 0 : tensor_validation::CheckedProduct(shape, begin, end, "Split");
 }
 
 void ValidateBuffer(const Tensor &tensor, std::size_t bytes) {
@@ -67,7 +69,11 @@ std::size_t Axis(const Tensor &data, int64_t axis) {
   return static_cast<std::size_t>(axis < 0 ? axis + rank : axis);
 }
 
-std::vector<int64_t> Resolve(int64_t dim, std::span<const int64_t> split, int64_t num_outputs) {
+using SplitSizes = InlineBuffer<int64_t, 8>;
+
+// Returns ``split`` when it is given, otherwise the ``num_outputs`` sizes stored in ``scratch``.
+std::span<const int64_t> Resolve(int64_t dim, std::span<const int64_t> split, int64_t num_outputs,
+                                 SplitSizes &scratch) {
   if (num_outputs < 0 || (!split.empty() && num_outputs != 0)) {
     Invalid("split and num_outputs are mutually exclusive; num_outputs must be positive.");
   }
@@ -84,7 +90,7 @@ std::vector<int64_t> Resolve(int64_t dim, std::span<const int64_t> split, int64_
     if (sum != dim) {
       Invalid("split sizes must sum to the axis dimension.");
     }
-    return {split.begin(), split.end()};
+    return split;
   }
   if (num_outputs <= 0 || num_outputs > std::numeric_limits<int>::max()) {
     Invalid("a positive, representable number of outputs is required.");
@@ -94,12 +100,15 @@ std::vector<int64_t> Resolve(int64_t dim, std::span<const int64_t> split, int64_
   if (prefix > dim) {
     Invalid("num_outputs would produce a negative final split.");
   }
-  std::vector<int64_t> sizes(Size(num_outputs), chunk);
-  sizes.back() = dim - prefix;
-  return sizes;
+  scratch.resize(Size(num_outputs));
+  for (std::size_t i = 0; i < scratch.size(); ++i) {
+    scratch[i] = chunk;
+  }
+  scratch.back() = dim - prefix;
+  return scratch.span();
 }
 
-std::vector<int64_t> ReadSplit(const Tensor &tensor) {
+void ReadSplit(const Tensor &tensor, SplitSizes &sizes) {
   if (tensor.data_type != DataType::INT64 || tensor.shape.size() != 1) {
     Invalid("split must be a 1-D INT64 tensor.");
   }
@@ -109,9 +118,8 @@ std::vector<int64_t> ReadSplit(const Tensor &tensor) {
   }
   const auto bytes = Size(Multiply(count, sizeof(int64_t)));
   ValidateBuffer(tensor, bytes);
-  std::vector<int64_t> sizes(Size(count));
+  sizes.resize(Size(count));
   std::memcpy(sizes.data(), tensor.bytes(), bytes);
-  return sizes;
 }
 
 void RejectOverlap(const Tensor &left, const Tensor &right) {
@@ -148,7 +156,8 @@ std::vector<Tensor> SplitKernel::Compute(const Tensor &data, int64_t axis,
   const auto width = static_cast<int64_t>(data.element_size());
   const int64_t count = Count(data.shape, 0, data.shape.size());
   ValidateBuffer(data, Size(Multiply(count, width)));
-  const auto sizes = Resolve(data.shape[a], split, num_outputs);
+  SplitSizes scratch;
+  const std::span<const int64_t> sizes = Resolve(data.shape[a], split, num_outputs, scratch);
   // Empty tensors require no strides or pointer arithmetic, even with huge unused dimensions.
   const int64_t rows = count == 0 ? 0 : Count(data.shape, 0, a);
   const int64_t inner_bytes =
@@ -172,19 +181,17 @@ std::vector<Tensor> SplitKernel::Compute(const Tensor &data, int64_t axis,
     }
   }
   std::size_t offset = 0;
-  std::vector<void *> output_data;
-  std::vector<std::size_t> output_row_bytes;
-  output_data.reserve(outputs.size());
-  output_row_bytes.reserve(outputs.size());
+  InlineBuffer<void *, 8> output_data(sizes.size());
+  InlineBuffer<std::size_t, 8> output_row_bytes(sizes.size());
   for (std::size_t i = 0; i < sizes.size(); ++i) {
     const auto row_bytes = Size(Multiply(sizes[i], inner_bytes));
-    output_data.push_back(outputs[i].mutable_bytes());
-    output_row_bytes.push_back(row_bytes);
+    output_data[i] = outputs[i].mutable_bytes();
+    output_row_bytes[i] = row_bytes;
     offset += row_bytes;
   }
   if (rows > 0 && outputs.size() > 1 && offset == input_row_bytes) {
-    ml_cpu_compute::SplitCopyOutputs(data.bytes(), output_data, rows, input_row_bytes,
-                                     output_row_bytes);
+    ml_cpu_compute::SplitCopyOutputs(data.bytes(), output_data.span(), rows, input_row_bytes,
+                                     output_row_bytes.span());
   } else {
     offset = 0;
     for (std::size_t i = 0; i < sizes.size(); ++i) {
@@ -207,20 +214,38 @@ void SplitKernel::Run(rt_ns::RuntimeContext &rt) {
   if (node.input_size() > (legacy ? 1 : 2) || node.output_size() < 1) {
     Invalid("invalid input or output count.");
   }
-  const auto *split_attr = rt_ns::FindAttribute(node, "split");
-  const auto *num_attr = rt_ns::FindAttribute(node, "num_outputs");
+  if (attributes_node_ != &node) {
+    attributes_ = {};
+    attributes_.has_split = rt_ns::FindAttribute(node, "split") != nullptr;
+    attributes_.has_num_outputs = rt_ns::FindAttribute(node, "num_outputs") != nullptr;
+    attributes_node_ = &node;
+  }
+  const bool split_attr = attributes_.has_split;
+  const bool num_attr = attributes_.has_num_outputs;
   if ((!legacy && split_attr) || (!modern && num_attr)) {
     Invalid("attribute is not supported in this opset.");
   }
+  if (!attributes_.parsed) {
+    attributes_.axis = rt_ns::GetAttributeIntOrDefault(node, "axis", 0);
+    if (split_attr) {
+      attributes_.split = rt_ns::GetAttributeIntsOrDefault(node, "split", {});
+    }
+    if (num_attr) {
+      attributes_.num_outputs = rt_ns::GetAttributeIntOrDefault(node, "num_outputs", 0);
+    }
+    attributes_.parsed = true;
+  }
   const Tensor &data = rt_ns::GetInput(node, 0, rt);
-  const int64_t axis = rt_ns::GetAttributeIntOrDefault(node, "axis", 0);
+  const int64_t axis = attributes_.axis;
   const Tensor *split_input = legacy ? nullptr : rt_ns::GetOptionalInput(node, 1, rt);
-  const bool explicit_split = split_attr != nullptr || split_input != nullptr;
-  std::vector<int64_t> sizes;
+  const bool explicit_split = split_attr || split_input != nullptr;
+  SplitSizes split_values;
+  std::span<const int64_t> sizes;
   if (split_input) {
-    sizes = ReadSplit(*split_input);
+    ReadSplit(*split_input, split_values);
+    sizes = split_values.span();
   } else if (split_attr) {
-    sizes = rt_ns::GetAttributeIntsOrDefault(node, "split", {});
+    sizes = attributes_.split;
   }
   if (explicit_split && (sizes.empty() || num_attr)) {
     Invalid("split must be nonempty and cannot accompany num_outputs.");
@@ -231,7 +256,7 @@ void SplitKernel::Run(rt_ns::RuntimeContext &rt) {
       Invalid("split size count must match node output count.");
     }
   } else if (modern) {
-    num_outputs = rt_ns::GetAttributeIntOrDefault(node, "num_outputs", 0);
+    num_outputs = attributes_.num_outputs;
     if (num_outputs != node.output_size()) {
       Invalid("num_outputs is required and must match node output count.");
     }
@@ -240,7 +265,11 @@ void SplitKernel::Run(rt_ns::RuntimeContext &rt) {
     if (dim < 0 || dim % node.output_size() != 0) {
       Invalid("implicit splits before opset 18 require equal division.");
     }
-    sizes.assign(static_cast<std::size_t>(node.output_size()), dim / node.output_size());
+    split_values.resize(static_cast<std::size_t>(node.output_size()));
+    for (std::size_t i = 0; i < split_values.size(); ++i) {
+      split_values[i] = dim / node.output_size();
+    }
+    sizes = split_values.span();
   }
   // Copying the split values above avoids alignment assumptions and keeps allocation independent
   // of the optional input's storage.

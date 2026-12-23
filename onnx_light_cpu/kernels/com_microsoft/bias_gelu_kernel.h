@@ -52,6 +52,11 @@ public:
   /// Reads the node's ``A`` and ``B`` inputs, computes ``Gelu(A + B)`` and
   /// stores the single output back into ``rt``.
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
+  /// Allows the runtime to hand a released ``A`` buffer to the output; the
+  /// broadcast bias is never reused.
+  bool MayRunInPlace(int input_index, int output_index) const noexcept override {
+    return input_index == 0 && output_index == 0;
+  }
 
   /// Allocates a fresh output tensor with ``A``'s shape and writes
   /// ``Gelu(A + B)`` into it, broadcasting ``b`` over ``a``'s last dimension.
