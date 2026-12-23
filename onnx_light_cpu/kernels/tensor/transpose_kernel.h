@@ -8,6 +8,9 @@
 #include "onnx_core/runtime/memory/simple_tensor.h"
 #include "onnx_core/runtime/runtime_context.h"
 
+#include <cstdint>
+#include <vector>
+
 namespace onnx_light_cpu {
 
 /// ONNX Transpose for whole-byte element types.
@@ -36,6 +39,16 @@ public:
   void operator()(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &data,
                   const ONNX_LIGHT_NAMESPACE::core::runtime::Shape &perm,
                   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &output) const;
+
+private:
+  ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
+  Compute(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &data,
+          const ONNX_LIGHT_NAMESPACE::core::runtime::Shape &perm,
+          ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt) const;
+
+  // ``perm`` attribute of ``perm_node_``, reparsed when another node is attached.
+  const ONNX_LIGHT_NAMESPACE::NodeProto *perm_node_ = nullptr;
+  std::vector<int64_t> perm_;
 };
 
 void RegisterTransposeKernel();

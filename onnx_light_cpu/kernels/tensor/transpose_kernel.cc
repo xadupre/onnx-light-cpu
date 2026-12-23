@@ -7,6 +7,7 @@
 
 #include "ml_cpu_compute/execution.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/tensor_buffer_validation.h"
 
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -89,7 +90,7 @@ TransposePlan PrepareTranspose(const Tensor &data, const Shape &perm) {
 
   TransposePlan plan;
   plan.width = data.element_size();
-  const int64_t count = data.shape.product(0, rank, "Transpose");
+  const int64_t count = tensor_validation::CheckedProduct(data.shape, 0, rank, "Transpose");
   plan.bytes = Size(Multiply(count, static_cast<int64_t>(plan.width)));
   ValidateBuffer(data, plan.bytes);
   for (std::size_t i = 0; i < rank; ++i) {
@@ -251,6 +252,11 @@ TransposeKernel::TransposeKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node,
 Tensor TransposeKernel::operator()(const Tensor &data, const Shape &perm,
                                    rt_ns::RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope;
+  return Compute(data, perm, rt);
+}
+
+Tensor TransposeKernel::Compute(const Tensor &data, const Shape &perm,
+                                rt_ns::RuntimeContext *rt) const {
   const TransposePlan plan = PrepareTranspose(data, perm);
   Tensor output =
       rt ? rt->MakeOutputTensor(0, data.data_type, plan.shape, plan.bytes)
@@ -271,8 +277,12 @@ void TransposeKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
   const Tensor &data = rt_ns::GetInput(node, 0, rt);
-  const Shape perm(rt_ns::GetAttributeIntsOrDefault(node, "perm", {}));
-  rt_ns::SetOutput(node, 0, (*this)(data, perm, &rt), rt);
+  if (perm_node_ != &node) {
+    perm_ = rt_ns::GetAttributeIntsOrDefault(node, "perm", {});
+    perm_node_ = &node;
+  }
+  const Shape perm(perm_);
+  rt_ns::SetOutput(node, 0, Compute(data, perm, &rt), rt);
 }
 
 void RegisterTransposeKernel() {

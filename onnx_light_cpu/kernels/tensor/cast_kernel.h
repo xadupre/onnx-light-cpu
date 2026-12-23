@@ -36,6 +36,10 @@ public:
                   bool saturate, ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &output) const;
 
 private:
+  ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
+  Compute(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &data, int32_t to, bool saturate,
+          ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt) const;
+
   int32_t to_ = -1;
   bool saturate_ = true;
 };

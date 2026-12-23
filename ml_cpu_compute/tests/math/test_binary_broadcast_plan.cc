@@ -1342,4 +1342,24 @@ TEST(BinaryBroadcastPlanCache, HitsEvictsAndKeepsInUsePlansAlive) {
             base.get());
 }
 
+TEST(BinaryBroadcastPlanCache, HitPromotesEntryToMostRecentlyUsed) {
+  const ml_cpu_compute::BinaryOperationDescriptor descriptor("Mul", 14, {});
+  ml_cpu_compute::BinaryBroadcastPlanCache cache;
+  const auto get = [&](std::int64_t width) {
+    const std::array<std::int64_t, 2> shape{1, width};
+    return cache.GetOrCreate(descriptor, BinaryDataType::FLOAT, BinaryDataType::FLOAT,
+                             BinaryDataType::FLOAT, shape, shape);
+  };
+  const auto oldest = get(1);
+  for (std::int64_t width = 2; width <= 8; ++width) {
+    (void)get(width);
+  }
+  ASSERT_EQ(cache.size(), 8u);
+  // The hit moves width 1 to the front, so the next insertion evicts width 2 instead.
+  EXPECT_EQ(get(1).get(), oldest.get());
+  (void)get(9);
+  EXPECT_EQ(cache.size(), 8u);
+  EXPECT_EQ(get(1).get(), oldest.get());
+}
+
 } // namespace

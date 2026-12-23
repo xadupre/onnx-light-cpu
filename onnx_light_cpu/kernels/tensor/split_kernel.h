@@ -49,6 +49,18 @@ private:
           std::span<const int64_t> split, int64_t num_outputs,
           ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext *rt,
           const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor *split_input) const;
+
+  // Attributes of ``attributes_node_``, reparsed when another node is attached.
+  struct Attributes {
+    bool has_split = false;
+    bool has_num_outputs = false;
+    bool parsed = false;
+    int64_t axis = 0;
+    int64_t num_outputs = 0;
+    std::vector<int64_t> split;
+  };
+  const ONNX_LIGHT_NAMESPACE::NodeProto *attributes_node_ = nullptr;
+  Attributes attributes_;
 };
 
 void RegisterSplitKernel();

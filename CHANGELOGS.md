@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Improvements
 
 - Added `Transpose`, `ReduceMean` and `Where` CPU kernels, split few-batch FP16 `MatMul` products by rows, added a single-row FP16 GEMM fast path for decode attention, used AVX512-FP16 tiles for column tails, and avoided subnormal arithmetic in masked `Softmax`; a 4-layer Qwen2 FP16 prefill of 1024 tokens drops from 62 ms to 14 ms ([#1265](https://github.com/xadupre/onnx-light-cpu/pull/1265)).
+- Reduced the per-call overhead of binary elementwise, `ReduceMean`, `Transpose`, `Cast`, `Concat`, `Split` and `MatMul` kernels: inputs are validated once, error strings are only built on failure, binary broadcast plans are looked up without allocating, attributes are parsed once per node, and small per-call metadata stays on the stack; a chain of FP16 `[1,1,32]` `Add` nodes drops from 1.30 to 0.39 µs per node.
 
 ## [0.2.16] – 2026-12-21
 

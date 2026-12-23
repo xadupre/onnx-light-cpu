@@ -8,6 +8,7 @@
 #include "ml_cpu_compute/execution.h"
 #include "ml_cpu_compute/tensor/cast.h"
 #include "onnx_light_cpu/kernels/kernel_registration.h"
+#include "onnx_light_cpu/kernels/tensor_buffer_validation.h"
 
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/symbolic/sym_tensor.h"
@@ -114,7 +115,7 @@ struct CastPlan {
 };
 
 CastPlan PrepareCast(const Tensor &data, int32_t to) {
-  const int64_t count = data.shape.product(0, data.shape.size(), "Cast");
+  const int64_t count = tensor_validation::CheckedProduct(data.shape, 0, data.shape.size(), "Cast");
   static_cast<void>(ONNX_LIGHT_NAMESPACE::safe_cast_to_size(count, Invalid));
   const std::size_t input_bytes = Bytes(data.data_type, count);
   const std::size_t output_bytes = Bytes(to, count);
@@ -368,12 +369,17 @@ CastKernel::CastKernel(const ONNX_LIGHT_NAMESPACE::NodeProto &node, const rt_ns:
 
 Tensor CastKernel::operator()(const Tensor &data, int32_t to, rt_ns::RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope;
-  return (*this)(data, to, true, rt);
+  return Compute(data, to, true, rt);
 }
 
 Tensor CastKernel::operator()(const Tensor &data, int32_t to, bool saturate,
                               rt_ns::RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope;
+  return Compute(data, to, saturate, rt);
+}
+
+Tensor CastKernel::Compute(const Tensor &data, int32_t to, bool saturate,
+                           rt_ns::RuntimeContext *rt) const {
   const CastPlan plan = PrepareCast(data, to);
   Tensor output = rt ? rt->MakeOutputTensor(0, to, data.shape, plan.output_bytes)
                      : rt_ns::MakeOutputTensor(to, data.shape, plan.output_bytes, ctx_.allocator);
@@ -395,13 +401,12 @@ Tensor CastKernel::operator()(const Tensor &data, int32_t to, bool saturate,
 
 void CastKernel::operator()(const Tensor &data, int32_t to, Tensor &output) const {
   const RuntimeExecutionScope execution_scope;
-  (*this)(data, to, true, output);
+  Convert(ctx_, data, to, true, output, PrepareCast(data, to));
 }
 
 void CastKernel::operator()(const Tensor &data, int32_t to, bool saturate, Tensor &output) const {
   const RuntimeExecutionScope execution_scope;
-  const CastPlan plan = PrepareCast(data, to);
-  Convert(ctx_, data, to, saturate, output, plan);
+  Convert(ctx_, data, to, saturate, output, PrepareCast(data, to));
 }
 
 void CastKernel::Run(rt_ns::RuntimeContext &rt) {
@@ -414,7 +419,7 @@ void CastKernel::Run(rt_ns::RuntimeContext &rt) {
   rt_ns::RequireInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
   const Tensor &data = rt_ns::GetInput(node, 0, rt);
-  rt_ns::SetOutput(node, 0, (*this)(data, to_, saturate_, &rt), rt);
+  rt_ns::SetOutput(node, 0, Compute(data, to_, saturate_, &rt), rt);
 }
 
 void RegisterCastKernel() {
