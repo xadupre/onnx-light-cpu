@@ -33,6 +33,10 @@ public:
   Configure(const ONNX_LIGHT_NAMESPACE::core::runtime::KernelTuningParameters &parameters) override;
 
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
+  /// Allows in-place execution for Add, Sub, Mul and Div only: other operators
+  /// (Pow's scalar fallback, comparisons changing the element type, ...) may
+  /// re-read an input after writing the aliased output.
+  bool MayRunInPlace(int input_index, int output_index) const noexcept override;
 
   ONNX_LIGHT_NAMESPACE::core::runtime::Tensor
   operator()(const ONNX_LIGHT_NAMESPACE::core::runtime::Tensor &left,

@@ -48,6 +48,11 @@ public:
   /// Reads the node's single input, computes the elementwise absolute value
   /// and stores the single output back into ``rt``.
   void Run(ONNX_LIGHT_NAMESPACE::core::runtime::RuntimeContext &rt) override;
+  /// Allows the runtime to hand a released input buffer to the output: each
+  /// element is read before the aliased output element is written.
+  bool MayRunInPlace(int /*input_index*/, int output_index) const noexcept override {
+    return output_index == 0;
+  }
 
   /// Allocates a fresh output tensor and writes ``|x|`` into it. When ``rt``
   /// is non-null its allocator backs the output buffer.

@@ -515,6 +515,21 @@ BinaryElementwiseKernel::BinaryElementwiseKernel(const ONNX_LIGHT_NAMESPACE::Nod
   set_node(node);
 }
 
+bool BinaryElementwiseKernel::MayRunInPlace(int /*input_index*/, int output_index) const noexcept {
+  if (output_index != 0) {
+    return false;
+  }
+  switch (descriptor_.op()) {
+  case ml_cpu_compute::BinaryOperator::kAdd:
+  case ml_cpu_compute::BinaryOperator::kSub:
+  case ml_cpu_compute::BinaryOperator::kMul:
+  case ml_cpu_compute::BinaryOperator::kDiv:
+    return true;
+  default:
+    return false;
+  }
+}
+
 void BinaryElementwiseKernel::RegisterTuningSchemas() {
   static std::once_flag once;
   std::call_once(once, [] {

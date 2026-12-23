@@ -41,26 +41,50 @@ ml_cpu_compute::VariadicOperator ParseOperator(std::string_view op_type) {
   throw std::invalid_argument("onnx_light_cpu::VariadicElementwiseKernel: unsupported operator.");
 }
 
+const rt_ns::Tensor &Deref(const rt_ns::Tensor &tensor) { return tensor; }
+const rt_ns::Tensor &Deref(const rt_ns::Tensor *tensor) { return *tensor; }
+
+template <typename Inputs>
 ml_cpu_compute::VariadicElementwisePlan MakePlan(ml_cpu_compute::VariadicOperator op,
-                                                 const rt_ns::Tensors &inputs) {
+                                                 const Inputs &inputs) {
   std::vector<ml_cpu_compute::DataType> types;
   std::vector<std::vector<std::int64_t>> shapes;
   types.reserve(inputs.size());
   shapes.reserve(inputs.size());
-  for (const rt_ns::Tensor &input : inputs) {
+  for (const auto &item : inputs) {
+    const rt_ns::Tensor &input = Deref(item);
     types.push_back(static_cast<ml_cpu_compute::DataType>(input.data_type));
     shapes.emplace_back(input.shape.begin(), input.shape.end());
   }
   return ml_cpu_compute::VariadicElementwisePlan(op, types, shapes);
 }
 
-std::vector<const void *> InputPointers(const rt_ns::Tensors &inputs) {
+template <typename Inputs> std::vector<const void *> InputPointers(const Inputs &inputs) {
   std::vector<const void *> pointers;
   pointers.reserve(inputs.size());
-  for (const rt_ns::Tensor &input : inputs) {
-    pointers.push_back(input.bytes());
+  for (const auto &item : inputs) {
+    pointers.push_back(Deref(item).bytes());
   }
   return pointers;
+}
+
+// Reads every input after the output is allocated: the runtime may then have
+// handed one input's buffer to the output, which the plan supports.
+template <typename Inputs>
+rt_ns::Tensor Compute(ml_cpu_compute::VariadicOperator op, const Inputs &inputs,
+                      rt_ns::RuntimeContext *rt) {
+  const ml_cpu_compute::VariadicElementwisePlan plan = MakePlan(op, inputs);
+  const rt_ns::Shape output_shape(
+      std::vector<std::int64_t>(plan.output_shape().begin(), plan.output_shape().end()));
+  const auto output_type = static_cast<rt_ns::DataType>(plan.data_type());
+  const std::size_t output_bytes = ml_cpu_compute::CheckedByteSize(
+      plan.element_count(), plan.element_size(), "VariadicElementwise", "output byte size");
+  rt_ns::Tensor output =
+      rt != nullptr ? rt->MakeOutputTensor(0, output_type, output_shape, output_bytes)
+                    : rt_ns::MakeOutputTensor(output_type, output_shape, output_bytes, nullptr);
+  const std::vector<const void *> pointers = InputPointers(inputs);
+  plan.Execute(pointers, output.mutable_bytes());
+  return output;
 }
 
 std::vector<rt_ns::DataType> MinMaxTypes() {
@@ -81,18 +105,7 @@ VariadicElementwiseKernel::VariadicElementwiseKernel(const ONNX_LIGHT_NAMESPACE:
 rt_ns::Tensor VariadicElementwiseKernel::operator()(const rt_ns::Tensors &inputs,
                                                     rt_ns::RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope;
-  const ml_cpu_compute::VariadicElementwisePlan plan = MakePlan(op_, inputs);
-  const rt_ns::Shape output_shape(
-      std::vector<std::int64_t>(plan.output_shape().begin(), plan.output_shape().end()));
-  const auto output_type = static_cast<rt_ns::DataType>(plan.data_type());
-  const std::size_t output_bytes = ml_cpu_compute::CheckedByteSize(
-      plan.element_count(), plan.element_size(), "VariadicElementwise", "output byte size");
-  rt_ns::Tensor output =
-      rt != nullptr ? rt->MakeOutputTensor(0, output_type, output_shape, output_bytes)
-                    : rt_ns::MakeOutputTensor(output_type, output_shape, output_bytes, nullptr);
-  const std::vector<const void *> pointers = InputPointers(inputs);
-  plan.Execute(pointers, output.mutable_bytes());
-  return output;
+  return Compute(op_, inputs, rt);
 }
 
 void VariadicElementwiseKernel::operator()(const rt_ns::Tensors &inputs,
@@ -118,12 +131,13 @@ void VariadicElementwiseKernel::Run(rt_ns::RuntimeContext &rt) {
   }
   rt_ns::RequireMinInputCount(node, 1);
   rt_ns::RequireOutputCount(node, 1);
-  rt_ns::Tensors inputs;
+  // Pointers avoid deep copies of runtime-allocated inputs.
+  std::vector<const rt_ns::Tensor *> inputs;
   inputs.reserve(node.input_size());
   for (int input = 0; input < node.input_size(); ++input) {
-    inputs.push_back(rt_ns::GetInput(node, input, rt));
+    inputs.push_back(&rt_ns::GetInput(node, input, rt));
   }
-  rt_ns::SetOutput(node, 0, (*this)(inputs, &rt), rt);
+  rt_ns::SetOutput(node, 0, Compute(op_, inputs, &rt), rt);
 }
 
 void RegisterVariadicElementwiseKernels() {
