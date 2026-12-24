@@ -31,7 +31,7 @@ TEST(OnnxLightNonZeroKernel, MatchesBuiltinAcrossShapesAndCounts) {
       for (std::size_t i = 0; i < values.size(); ++i) {
         values[i] = pattern == 1 || (pattern == 2 && i % 3 == 1);
       }
-      const Tensor input = Tensor::FromBool("X", shape, values);
+      const Tensor input = Tensor::FromBool(shape, values);
       const Tensor expected = reference(input);
       const Tensor actual = kernel(input);
       ASSERT_EQ(actual.data_type, DataType::INT64);
@@ -47,14 +47,14 @@ TEST(OnnxLightNonZeroKernel, MatchesBuiltinAcrossShapesAndCounts) {
 TEST(OnnxLightNonZeroKernel, RowMajorCoordinatesAndExactAllocation) {
   const rt_ns::KernelContext ctx{rt_ns::DefaultOpset(13)};
   const onnx_light_cpu::NonZeroKernel kernel{ctx};
-  const Tensor input = Tensor::FromBool("X", {2, 2, 3}, {0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1});
+  const Tensor input = Tensor::FromBool({2, 2, 3}, {0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1});
   const Tensor actual = kernel(input);
   ASSERT_EQ(actual.shape, (Shape{3, 4}));
   ASSERT_EQ(actual.size_bytes(), 12 * sizeof(int64_t));
   const std::vector<int64_t> expected = {0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 2, 2};
   EXPECT_EQ(std::memcmp(actual.bytes(), expected.data(), actual.size_bytes()), 0);
   for (uint8_t value : {0, 1}) {
-    const Tensor scalar = kernel(Tensor::FromBool("X", {}, {value}));
+    const Tensor scalar = kernel(Tensor::FromBool({}, {value}));
     EXPECT_EQ(scalar.shape, (Shape{0, value}));
     EXPECT_EQ(scalar.size_bytes(), 0u);
   }
@@ -63,7 +63,7 @@ TEST(OnnxLightNonZeroKernel, RowMajorCoordinatesAndExactAllocation) {
 TEST(OnnxLightNonZeroKernel, RejectsMalformedInputsBeforeReading) {
   const rt_ns::KernelContext ctx{rt_ns::DefaultOpset(13)};
   const onnx_light_cpu::NonZeroKernel kernel{ctx};
-  const Tensor input = Tensor::FromBool("X", {2}, {0, 1});
+  const Tensor input = Tensor::FromBool({2}, {0, 1});
   Tensor bad = input;
   bad.data_type = DataType::STRING;
   EXPECT_THROW(kernel(bad), std::invalid_argument);

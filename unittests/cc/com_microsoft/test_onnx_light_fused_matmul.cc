@@ -71,10 +71,10 @@ int64_t IntAttribute(const NodeProto &node, const char *name) {
 TEST(FusedMatMulKernel, MatchesMatMulOnExplicitlyTransposedOperands) {
   const rt_ns::KernelContext context{rt_ns::OpsetId(onnx_light_cpu::kMicrosoftDomain, 1)};
   // A is [2, 3, 2] read as [2, 2, 3]; B is [4, 3] read as [3, 4].
-  const Tensor a = Tensor::FromFloat("", {2, 3, 2}, {1, 2, 3, 4, 5, 6, -1, 0, 2, 1, 0, -2});
-  const Tensor b = Tensor::FromFloat("", {4, 3}, {1, 0, 2, -1, 1, 0, 0, 3, 1, 2, 2, -2});
-  const Tensor a_t = Tensor::FromFloat("", {2, 2, 3}, {1, 3, 5, 2, 4, 6, -1, 2, 0, 0, 1, -2});
-  const Tensor b_t = Tensor::FromFloat("", {3, 4}, {1, -1, 0, 2, 0, 1, 3, 2, 2, 0, 1, -2});
+  const Tensor a = Tensor::FromFloat({2, 3, 2}, {1, 2, 3, 4, 5, 6, -1, 0, 2, 1, 0, -2});
+  const Tensor b = Tensor::FromFloat({4, 3}, {1, 0, 2, -1, 1, 0, 0, 3, 1, 2, 2, -2});
+  const Tensor a_t = Tensor::FromFloat({2, 2, 3}, {1, 3, 5, 2, 4, 6, -1, 2, 0, 0, 1, -2});
+  const Tensor b_t = Tensor::FromFloat({3, 4}, {1, -1, 0, 2, 0, 1, 3, 2, 2, 0, 1, -2});
   const onnx_light_cpu::FusedMatMulKernel fused(context, {true, true, 0.5f});
   const onnx_light_cpu::MatMulKernel matmul{context};
   const Tensor actual = fused(a, b);
@@ -96,8 +96,8 @@ TEST(FusedMatMulKernel, RejectsUnsupportedAttributes) {
   EXPECT_THROW(onnx_light_cpu::FusedMatMulKernel(MakeFusedMatMulNode(2, 0), context),
                std::invalid_argument);
   const onnx_light_cpu::FusedMatMulKernel vector_trans(context, {true, false, 1.0f});
-  EXPECT_ANY_THROW((void)vector_trans(Tensor::FromFloat("", {3}, {1, 2, 3}),
-                                      Tensor::FromFloat("", {3, 2}, {1, 2, 3, 4, 5, 6})));
+  EXPECT_ANY_THROW((void)vector_trans(Tensor::FromFloat({3}, {1, 2, 3}),
+                                      Tensor::FromFloat({3, 2}, {1, 2, 3, 4, 5, 6})));
 }
 
 TEST(FusedMatMulShape, InfersTransposedBroadcastShape) {

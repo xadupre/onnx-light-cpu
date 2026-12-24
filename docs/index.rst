@@ -123,8 +123,7 @@ accelerated implementations.
                  for (std::size_t i = 0; i < output.size(); ++i) {
                    output[i] = std::fabs(input.AsFloat()[i]);
                  }
-                 context.Set(node.output(0),
-                             rt::Tensor::FromFloat(node.output(0), input.shape, output));
+                 context.Set(node.output(0), rt::Tensor::FromFloat(input.shape, output));
                });
          }
 

@@ -55,13 +55,13 @@ rt_ns::Tensor MakeTensor(rt_ns::DataType data_type, const rt_ns::Shape &shape,
                          const std::vector<float> &values) {
   switch (data_type) {
   case rt_ns::DataType::FLOAT:
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   case rt_ns::DataType::DOUBLE:
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   case rt_ns::DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   case rt_ns::DataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   default:
     throw std::invalid_argument("Backend test tensor requires a floating-point data type.");
   }
@@ -86,35 +86,35 @@ rt_ns::Tensor MakeBenchmarkTensor(rt_ns::DataType data_type, const rt_ns::Shape 
     for (std::size_t i = 0; i < converted.size(); ++i) {
       converted[i] = static_cast<std::int8_t>(static_cast<int>((i + seed) % 31) - 15);
     }
-    return rt_ns::Tensor::FromInt8("", shape, converted);
+    return rt_ns::Tensor::FromInt8(shape, converted);
   }
   case rt_ns::DataType::UINT8: {
     std::vector<std::uint8_t> converted(values.size());
     for (std::size_t i = 0; i < converted.size(); ++i) {
       converted[i] = static_cast<std::uint8_t>((i + seed) % 31);
     }
-    return rt_ns::Tensor::FromUint8("", shape, converted);
+    return rt_ns::Tensor::FromUint8(shape, converted);
   }
   case rt_ns::DataType::INT16: {
     std::vector<std::int16_t> converted(values.size());
     for (std::size_t i = 0; i < converted.size(); ++i) {
       converted[i] = static_cast<std::int16_t>(static_cast<int>((i + seed) % 1001) - 500);
     }
-    return rt_ns::Tensor::FromInt16("", shape, converted);
+    return rt_ns::Tensor::FromInt16(shape, converted);
   }
   case rt_ns::DataType::INT32: {
     std::vector<std::int32_t> converted(values.size());
     for (std::size_t i = 0; i < converted.size(); ++i) {
       converted[i] = static_cast<std::int32_t>(static_cast<int>((i + seed) % 1001) - 500);
     }
-    return rt_ns::Tensor::FromInt32("", shape, converted);
+    return rt_ns::Tensor::FromInt32(shape, converted);
   }
   case rt_ns::DataType::INT64: {
     std::vector<std::int64_t> converted(values.size());
     for (std::size_t i = 0; i < converted.size(); ++i) {
       converted[i] = static_cast<std::int64_t>((i + seed) % 1001) - 500;
     }
-    return rt_ns::Tensor::FromInt64("", shape, converted);
+    return rt_ns::Tensor::FromInt64(shape, converted);
   }
   default:
     throw std::invalid_argument("Unsupported benchmark tensor data type.");

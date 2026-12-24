@@ -171,7 +171,7 @@ IoData MakeLinearAttentionData(const LinearAttentionCase &test_case,
   if (beta) {
     inputs.push_back(std::move(*beta));
   }
-  return IoData{std::move(inputs), std::move(outputs), {}, generate_expected_outputs};
+  return IoData{std::move(inputs), std::move(outputs), {}, {}, generate_expected_outputs};
 }
 
 } // namespace

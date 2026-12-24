@@ -75,15 +75,15 @@ void RegisterScatterCase(std::vector<TestCase> &registry, const ScatterShape &sh
     }
     Tensor indices =
         index_type == DataType::INT32
-            ? Tensor::FromInt32("indices", shape.indices,
+            ? Tensor::FromInt32(shape.indices,
                                 std::vector<int32_t>(shape.values.begin(), shape.values.end()))
-            : Tensor::FromInt64("indices", shape.indices, shape.values);
+            : Tensor::FromInt64(shape.indices, shape.values);
     if (!expected) {
       return bt_ns::IoData{
-          {std::move(data), std::move(indices), std::move(updates)}, {}, {}, false};
+          {std::move(data), std::move(indices), std::move(updates)}, {}, {}, {}, false};
     }
     // The built-in oracle accepts only INT64 indices, unlike our byte-copy kernel.
-    Tensor oracle_indices = Tensor::FromInt64("indices", shape.indices, shape.values);
+    Tensor oracle_indices = Tensor::FromInt64(shape.indices, shape.values);
     const rt_ns::KernelContext ctx{opset};
     const reference_ns::ScatterND scatter{ctx};
     reference_ns::ScatterND::Attributes attrs;
@@ -138,7 +138,6 @@ void RegisterEmbeddingCase(std::vector<TestCase> &registry, DataType data_type) 
     for (const int64_t images : {0, 1, 2, 0}) {
       const int64_t count = images * 3;
       Tensor table = MakeBenchmarkTensor(data_type, {100, 6656}, 731);
-      table.name = "embedding_table";
       std::vector<int64_t> ids(16, 7);
       for (int64_t image = 0; image < images; ++image) {
         const int64_t start = 1 + image * 7;
@@ -148,10 +147,9 @@ void RegisterEmbeddingCase(std::vector<TestCase> &registry, DataType data_type) 
         }
         ids[start + 4] = 98;
       }
-      Tensor input = Tensor::FromInt64("input_ids", {16}, ids);
-      Tensor token = Tensor::FromInt64("image_token_id", {}, {99});
+      Tensor input = Tensor::FromInt64({16}, ids);
+      Tensor token = Tensor::FromInt64({}, {99});
       Tensor visual = MakeBenchmarkTensor(data_type, {count, 6656}, 947);
-      visual.name = "visual";
       rt_ns::Tensors outputs;
       if (expected) {
         const rt_ns::KernelContext ctx{opset};
@@ -163,11 +161,12 @@ void RegisterEmbeddingCase(std::vector<TestCase> &registry, DataType data_type) 
         Tensor embeddings = gather(table, input, 0);
         Tensor positions = transpose(nonzero(equal(input, token)), {1, 0});
         outputs.push_back(scatter(embeddings, positions, visual, {}));
-        outputs.back().name = "output";
       }
       built.data_sets.push_back(
           bt_ns::DataSet{{std::move(table), std::move(input), std::move(token), std::move(visual)},
                          std::move(outputs),
+                         {},
+                         {},
                          expected});
     }
     return built;

@@ -239,8 +239,8 @@ void RunCaseThroughRuntime(const TestCase &tc, bool compare, std::vector<std::st
 
     std::vector<std::pair<std::string, Tensor>> bindings;
     bindings.reserve(ds.inputs.size());
-    for (const Tensor &t : ds.inputs) {
-      bindings.emplace_back(t.name, t);
+    for (std::size_t i = 0; i < ds.inputs.size(); ++i) {
+      bindings.emplace_back(ds.input_names.at(i), ds.inputs[i]);
     }
 
     SubgraphSession session(graph);
@@ -416,15 +416,17 @@ TEST(OnnxLightBackendKernels, MicrosoftLinearAttentionLowPrecisionCasesPreserveG
                        std::vector<std::string>(node.input().begin(), node.input().end()),
                        std::vector<std::string>(node.output().begin(), node.output().end()),
                        node.domain(), node.name(), node.attribute());
-      for (const auto &output : data.outputs) {
+      for (std::size_t index = 0; index < data.outputs.size(); ++index) {
+        const auto &output = data.outputs[index];
+        const std::string &output_name = data.output_names.at(index);
         EXPECT_EQ(output.data_type, data_type);
-        const auto &inferred = builder.GetShape(output.name);
+        const auto &inferred = builder.GetShape(output_name);
         EXPECT_EQ(inferred.Dtype(), core::symbolic::DataTypeToTensorType(data_type));
         ASSERT_EQ(inferred.Shape().Rank(), output.shape.size());
         for (std::size_t i = 0; i < output.shape.size(); ++i) {
           EXPECT_EQ(inferred.Shape()[i], core::symbolic::SymDim(output.shape[i]));
         }
-        builder.MakeOutput(output.name);
+        builder.MakeOutput(output_name);
       }
       const auto exported = builder.ToModel();
       for (const auto &output : exported.ref_graph().output()) {
@@ -486,16 +488,16 @@ TEST(OnnxLightBackendKernels, LinearAttentionCompactValueHeadsRequireOpset29) {
   for (const std::int64_t version : {27, 29}) {
     SCOPED_TRACE(version);
     RuntimeContext runtime{KernelContext{DefaultOpset(version)}};
-    runtime.Set("query", Tensor::FromFloat("", {1, 1, 1}, {1}));
-    runtime.Set("key", Tensor::FromFloat("", {1, 1, 1}, {1}));
-    runtime.Set("value", Tensor::FromFloat("", {1, 1, 2}, {2, 3}));
+    runtime.Set("query", Tensor::FromFloat({1, 1, 1}, {1}));
+    runtime.Set("key", Tensor::FromFloat({1, 1, 1}, {1}));
+    runtime.Set("value", Tensor::FromFloat({1, 1, 2}, {2, 3}));
     onnx_light_cpu::LinearAttentionKernel kernel{runtime.kernel_ctx()};
     kernel.set_node(node);
     if (version == 27) {
       EXPECT_THROW(kernel.Run(runtime), std::invalid_argument);
     } else {
       ASSERT_NO_THROW(kernel.Run(runtime));
-      const auto expected = Tensor::FromFloat("", {1, 1, 2}, {2, 3});
+      const auto expected = Tensor::FromFloat({1, 1, 2}, {2, 3});
       const auto result =
           CompareTensors(runtime.Get("output"), expected, 0, 0, /*equal_nan=*/false);
       EXPECT_TRUE(result.close) << result.message;
@@ -538,8 +540,8 @@ TEST(OnnxLightBackendKernels, ScatterNDCompositeFixturesRunThroughRuntime) {
 }
 
 TEST(OnnxLightBackendKernels, ComparisonAcceptsMatchingNaNsButRejectsUnexpectedNaNs) {
-  const auto nan = Tensor::FromFloat("", {1}, {std::numeric_limits<float>::quiet_NaN()});
-  const auto finite = Tensor::FromFloat("", {1}, {1.0f});
+  const auto nan = Tensor::FromFloat({1}, {std::numeric_limits<float>::quiet_NaN()});
+  const auto finite = Tensor::FromFloat({1}, {1.0f});
   std::vector<std::string> failures;
   CompareTensor("matching_nan", nan, nan, 0, 0, failures);
   EXPECT_TRUE(failures.empty());
@@ -795,9 +797,9 @@ TEST(OnnxLightBackendKernels, ReduceSumMatchesBuiltInAndRecordsCpuDispatch) {
     for (const DataSet &ds : found->data_sets()) {
       RuntimeContext builtin(context);
       RuntimeContext cpu(context);
-      for (const Tensor &input : ds.inputs) {
-        builtin.Set(input.name, input);
-        cpu.Set(input.name, input);
+      for (std::size_t i = 0; i < ds.inputs.size(); ++i) {
+        builtin.Set(ds.input_names.at(i), ds.inputs[i]);
+        cpu.Set(ds.input_names.at(i), ds.inputs[i]);
       }
       onnx_kernels::kernel::ReduceSum reference(context);
       reference.set_node(node);
@@ -2165,7 +2167,7 @@ TEST(OnnxLightBackendKernels, BenchmarkOutputCallbackRunsOnlyWhenRequested) {
       ++input_only_output_calls;
     }
     built.data_sets.push_back(
-        DataSet{{Tensor::FromBool("x", {1}, {1})}, {}, generate_expected_outputs});
+        DataSet{{Tensor::FromBool({1}, {1})}, {}, {}, {}, generate_expected_outputs});
     return built;
   };
   input_only.set_expected_outputs_generated(false);
@@ -2182,10 +2184,10 @@ TEST(OnnxLightBackendKernels, BenchmarkOutputCallbackRunsOnlyWhenRequested) {
     std::vector<Tensor> outputs;
     if (generate_expected_outputs) {
       ++requested_output_calls;
-      outputs.emplace_back(Tensor::FromBool("y", {1}, {1}));
+      outputs.emplace_back(Tensor::FromBool({1}, {1}));
     }
-    built.data_sets.push_back(
-        DataSet{{Tensor::FromBool("x", {1}, {1})}, std::move(outputs), generate_expected_outputs});
+    built.data_sets.push_back(DataSet{
+        {Tensor::FromBool({1}, {1})}, std::move(outputs), {}, {}, generate_expected_outputs});
     return built;
   };
   EXPECT_TRUE(requested.data_sets()[0].expected_outputs_generated);

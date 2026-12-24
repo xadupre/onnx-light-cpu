@@ -50,21 +50,21 @@ Tensor MakeCastInput(DataType type, const CastShape &shape) {
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = lengths[i % lengths.size()];
     }
-    return Tensor::FromInt64("data", shape.data, values);
+    return Tensor::FromInt64(shape.data, values);
   }
   if (type == DataType::BOOL) {
     std::vector<std::uint8_t> values(count);
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = static_cast<std::uint8_t>(i % 3 != 0);
     }
-    return Tensor::FromBool("data", shape.data, values);
+    return Tensor::FromBool(shape.data, values);
   }
   if (type == DataType::UINT16) {
     std::vector<std::uint16_t> values(count);
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = static_cast<std::uint16_t>((i * 127 + 19) % 65536);
     }
-    return Tensor::FromUint16("data", shape.data, values);
+    return Tensor::FromUint16(shape.data, values);
   }
   return MakeBenchmarkTensor(type, shape.data, 1327);
 }
@@ -82,7 +82,7 @@ void RegisterCastCase(std::vector<TestCase> &registry, const CastShape &shape, D
   const auto build = [shape, from, to, opset](bool expected) -> bt_ns::IoData {
     Tensor data = MakeCastInput(from, shape);
     if (!expected) {
-      return bt_ns::IoData{{std::move(data)}, {}, {}, false};
+      return bt_ns::IoData{{std::move(data)}, {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Cast reference(rt_ns::KernelContext{opset});
     Tensor output = reference(data, static_cast<std::int32_t>(to));

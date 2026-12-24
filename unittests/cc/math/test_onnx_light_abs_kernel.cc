@@ -35,7 +35,7 @@ rt_ns::KernelContext MakeCtx() { return rt_ns::KernelContext(rt_ns::OpsetId(std:
 TEST(OnnxLightAbsKernel, Float32) {
   onnx_light_cpu::AbsKernel kernel(MakeCtx());
   const std::vector<float> values = {-1.0f, 0.0f, 3.0f, -7.5f};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({4}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const float *py = y.AsFloat();
@@ -47,7 +47,7 @@ TEST(OnnxLightAbsKernel, Float32) {
 TEST(OnnxLightAbsKernel, Float64) {
   onnx_light_cpu::AbsKernel kernel(MakeCtx());
   const std::vector<double> values = {-1.0, 0.0, 3.0, -7.5, 0.001};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("x", {5}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({5}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 5);
   const double *py = y.AsDouble();
@@ -86,7 +86,7 @@ TEST(OnnxLightAbsKernel, BFloat16ClearsSignBit) {
 TEST(OnnxLightAbsKernel, Int64) {
   onnx_light_cpu::AbsKernel kernel(MakeCtx());
   const std::vector<int64_t> values = {-1, 0, 3, -7, 100};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromInt64("x", {5}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromInt64({5}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 5);
   const int64_t *py = y.AsInt64();
@@ -171,7 +171,7 @@ TEST(OnnxLightAbsKernel, RegistersAndAppliesValidatedTuning) {
   EXPECT_NO_THROW(kernel.Configure(parameters));
 
   constexpr std::size_t count = 256;
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {count}, std::vector<float>(count, -3.0f));
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, -3.0f));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -203,7 +203,7 @@ TEST(OnnxLightAbsKernel, RegistersAndAppliesValidatedTuning) {
 
 TEST(OnnxLightAbsKernel, OutputUsesSlotAllocator) {
   onnx_light_cpu::AbsKernel kernel(MakeCtx());
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {2}, {-1.0f, 3.0f});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2}, {-1.0f, 3.0f});
   rt_ns::ExecutionArena execution_arena(1);
   auto io_arena = rt_ns::IOArena::Create(1);
   rt_ns::RuntimeContextOptions options;
@@ -237,7 +237,7 @@ TEST(OnnxLightAbsKernel, Float32LargeParallel) {
   for (int64_t i = 0; i < n; ++i) {
     values[static_cast<std::size_t>(i)] = static_cast<float>((i % 2 == 0 ? -1 : 1) * (i % 97));
   }
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {n}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({n}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), n);
   const float *py = y.AsFloat();
@@ -271,7 +271,7 @@ TEST(OnnxLightAbsKernel, RegisteredKernelUsesSessionExecutorWithoutPrivatePool) 
   runtime.set_cpu_executor(executor.get());
   const int64_t n = 2097152;
   std::vector<float> values(static_cast<std::size_t>(n), -3.0f);
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {n}, values));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({n}, values));
   std::unique_ptr<rt_ns::KernelBase> kernel = factory->second(node, runtime, runtime.kernel_ctx());
   {
     rt_ns::CpuExecutorScope scope(executor.get());

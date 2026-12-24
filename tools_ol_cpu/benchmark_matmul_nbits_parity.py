@@ -203,7 +203,6 @@ def run_case(name, m, k, n, dtype, *, threads=1, repeat=3, warmup=1, accuracy_le
     register_kernel_for_session(cpu, "com.microsoft", "MatMulNBits")
     cpu_feeds = {
         "A": tensor_from_numpy(
-            "A",
             model.graph.input[0].type.tensor_type.elem_type,
             a.shape,
             a.view(np.uint8).reshape(-1),

@@ -47,13 +47,13 @@ TEST(MultiHeadAttentionKernel, SoftmaxScaleBiasCacheAndPresent) {
   node.ref_input()[4] = "mask";
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "scale", 1.0f);
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {1}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 1, 1}, {1}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 1, 1}, {4}));
-  runtime.Set("bias", rt::Tensor::FromFloat("bias", {3}, {0, 1, 2}));
-  runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2}, {1, 1}));
-  runtime.Set("pk", rt::Tensor::FromFloat("pk", {1, 1, 1, 1}, {0}));
-  runtime.Set("pv", rt::Tensor::FromFloat("pv", {1, 1, 1, 1}, {2}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {1}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 1, 1}, {1}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 1, 1}, {4}));
+  runtime.Set("bias", rt::Tensor::FromFloat({3}, {0, 1, 2}));
+  runtime.Set("mask", rt::Tensor::FromInt32({1, 2}, {1, 1}));
+  runtime.Set("pk", rt::Tensor::FromFloat({1, 1, 1, 1}, {0}));
+  runtime.Set("pv", rt::Tensor::FromFloat({1, 1, 1, 1}, {2}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -66,9 +66,9 @@ TEST(MultiHeadAttentionKernel, SoftmaxScaleBiasCacheAndPresent) {
 TEST(MultiHeadAttentionKernel, NormalizesWeightsBeforeAccumulatingLargeFloatValues) {
   auto node = MakeNode();
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 2, 1}, {0, 0}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 2, 1}, {3.e38f, 3.e38f}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 2, 1}, {0, 0}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 2, 1}, {3.e38f, 3.e38f}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -82,18 +82,18 @@ TEST(MultiHeadAttentionKernel, SingleKeyPreservesExceptionalScoreSemantics) {
     for (const float query : {1.e20f, std::numeric_limits<float>::quiet_NaN()}) {
       SCOPED_TRACE(static_cast<int>(dtype));
       SCOPED_TRACE(query);
-      const auto make = [dtype](const char *name, float value) {
+      const auto make = [dtype](float value) {
         if (dtype == rt::DataType::FLOAT16)
-          return rt::MakeFloat16Tensor(name, {1, 1, 1}, {value});
+          return rt::MakeFloat16Tensor({1, 1, 1}, {value});
         if (dtype == rt::DataType::BFLOAT16)
-          return rt::MakeBfloat16Tensor(name, {1, 1, 1}, {value});
-        return rt::Tensor::FromFloat(name, {1, 1, 1}, {value});
+          return rt::MakeBfloat16Tensor({1, 1, 1}, {value});
+        return rt::Tensor::FromFloat({1, 1, 1}, {value});
       };
       auto node = MakeNode();
       rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-      runtime.Set("q", make("q", query));
-      runtime.Set("k", make("k", -1.e20f));
-      runtime.Set("v", make("v", 7.0f));
+      runtime.Set("q", make(query));
+      runtime.Set("k", make(-1.e20f));
+      runtime.Set("v", make(7.0f));
       onnx_light_cpu::MultiHeadAttentionKernel kernel(
           node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
       kernel.Run(runtime);
@@ -116,9 +116,9 @@ TEST(MultiHeadAttentionKernel, CausalPrefillExcludesFutureKeys) {
   auto node = MakeNode();
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", std::int64_t{1});
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 3, 1}, {0, 0, 0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 3, 1}, {1, 2, 3}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 3, 1}, {2, 8, 20}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 3, 1}, {0, 0, 0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 3, 1}, {1, 2, 3}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 3, 1}, {2, 8, 20}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -134,11 +134,11 @@ TEST(MultiHeadAttentionKernel, CausalCachedChunkExcludesFutureKeys) {
   auto node = MakeNode(true);
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", std::int64_t{1});
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 3, 1}, {0, 0, 0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 3, 1}, {3, 4, 5}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 3, 1}, {12, 30, 52}));
-  runtime.Set("pk", rt::Tensor::FromFloat("pk", {1, 1, 2, 1}, {1, 2}));
-  runtime.Set("pv", rt::Tensor::FromFloat("pv", {1, 1, 2, 1}, {2, 4}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 3, 1}, {0, 0, 0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 3, 1}, {3, 4, 5}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 3, 1}, {12, 30, 52}));
+  runtime.Set("pk", rt::Tensor::FromFloat({1, 1, 2, 1}, {1, 2}));
+  runtime.Set("pv", rt::Tensor::FromFloat({1, 1, 2, 1}, {2, 4}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -156,10 +156,10 @@ TEST(MultiHeadAttentionKernel, FullyMaskedRowProducesZero) {
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "mask_filter_value",
                                      -std::numeric_limits<float>::infinity());
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 2, 1}, {0, 0}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 2, 1}, {3.e38f, 3.e38f}));
-  runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2}, {0, 0}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 2, 1}, {0, 0}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 2, 1}, {3.e38f, 3.e38f}));
+  runtime.Set("mask", rt::Tensor::FromInt32({1, 2}, {0, 0}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -169,9 +169,9 @@ TEST(MultiHeadAttentionKernel, FullyMaskedRowProducesZero) {
 TEST(MultiHeadAttentionKernel, RejectsUnsupportedSlotsAndPackedInput) {
   auto node = MakeNode();
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 1, 1}, {0}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 1, 1}, {1}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 1, 1}, {1}));
   node.add_output("present_key");
   node.add_output("present_value");
   node.add_output("qk");
@@ -180,9 +180,9 @@ TEST(MultiHeadAttentionKernel, RejectsUnsupportedSlotsAndPackedInput) {
   EXPECT_THROW(qk.Run(runtime), std::invalid_argument);
   node = MakeNode();
   rt::RuntimeContext packed_runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  packed_runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  packed_runtime.Set("k", rt::Tensor::FromFloat("k", {1, 1, 1, 1, 1}, {0}));
-  packed_runtime.Set("v", rt::Tensor::FromFloat("v", {1, 1, 1}, {1}));
+  packed_runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  packed_runtime.Set("k", rt::Tensor::FromFloat({1, 1, 1, 1, 1}, {0}));
+  packed_runtime.Set("v", rt::Tensor::FromFloat({1, 1, 1}, {1}));
   onnx_light_cpu::MultiHeadAttentionKernel packed(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   EXPECT_THROW(packed.Run(packed_runtime), std::invalid_argument);
@@ -196,9 +196,9 @@ TEST(MultiHeadAttentionKernel, RejectsUnsupportedSlotsAndPackedInput) {
 TEST(MultiHeadAttentionKernel, ZeroQueryLengthProducesEmptyOutput) {
   auto node = MakeNode();
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 0, 1}, {}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 1, 1}, {1}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 1, 1}, {2}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 0, 1}, {}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 1, 1}, {1}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 1, 1}, {2}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -210,20 +210,20 @@ TEST(MultiHeadAttentionKernel, UnmaskedPrefillUsesSharedOnlineSoftmaxForAllTypes
   constexpr std::int64_t q_length = 17, kv_length = 33;
   for (const auto dtype : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
     SCOPED_TRACE(static_cast<int>(dtype));
-    auto make = [dtype](const char *name, rt::Shape shape, const std::vector<float> &values) {
+    auto make = [dtype](rt::Shape shape, const std::vector<float> &values) {
       if (dtype == rt::DataType::FLOAT16) {
-        return rt::MakeFloat16Tensor(name, shape, values);
+        return rt::MakeFloat16Tensor(shape, values);
       }
       if (dtype == rt::DataType::BFLOAT16) {
-        return rt::MakeBfloat16Tensor(name, shape, values);
+        return rt::MakeBfloat16Tensor(shape, values);
       }
-      return rt::Tensor::FromFloat(name, shape, values);
+      return rt::Tensor::FromFloat(shape, values);
     };
     auto node = MakeNode(false, heads);
     rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-    runtime.Set("q", make("q", {1, q_length, heads * head_dim},
+    runtime.Set("q", make({1, q_length, heads * head_dim},
                           std::vector<float>(q_length * heads * head_dim, 0.0f)));
-    runtime.Set("k", make("k", {1, kv_length, heads * head_dim},
+    runtime.Set("k", make({1, kv_length, heads * head_dim},
                           std::vector<float>(kv_length * heads * head_dim, 1.0f)));
     std::vector<float> values(kv_length * heads * value_head_dim);
     for (std::int64_t pos = 0; pos < kv_length; ++pos) {
@@ -235,7 +235,7 @@ TEST(MultiHeadAttentionKernel, UnmaskedPrefillUsesSharedOnlineSoftmaxForAllTypes
         }
       }
     }
-    runtime.Set("v", make("v", {1, kv_length, heads * value_head_dim}, values));
+    runtime.Set("v", make({1, kv_length, heads * value_head_dim}, values));
     onnx_light_cpu::MultiHeadAttentionKernel kernel(
         node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
     kernel.Run(runtime);
@@ -273,10 +273,10 @@ TEST(MultiHeadAttentionKernel, LengthMaskAndSinglePresentOutput) {
   node.ref_input()[4] = "mask";
   node.add_output("present_k");
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, 2, 1}, {3, 4}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, 2, 1}, {5, 9}));
-  runtime.Set("mask", rt::Tensor::FromInt32("mask", {1}, {1}));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, 2, 1}, {3, 4}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, 2, 1}, {5, 9}));
+  runtime.Set("mask", rt::Tensor::FromInt32({1}, {1}));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(
       node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
   kernel.Run(runtime);
@@ -287,22 +287,22 @@ TEST(MultiHeadAttentionKernel, LengthMaskAndSinglePresentOutput) {
 
 TEST(MultiHeadAttentionKernel, WhisperCrossAttentionAllFloatingTypes) {
   for (const auto dtype : {rt::DataType::FLOAT, rt::DataType::FLOAT16, rt::DataType::BFLOAT16}) {
-    auto make = [dtype](const char *name, rt::Shape shape, std::vector<float> values) {
+    auto make = [dtype](rt::Shape shape, std::vector<float> values) {
       if (dtype == rt::DataType::FLOAT16)
-        return rt::MakeFloat16Tensor(name, shape, values);
+        return rt::MakeFloat16Tensor(shape, values);
       if (dtype == rt::DataType::BFLOAT16)
-        return rt::MakeBfloat16Tensor(name, shape, values);
-      return rt::Tensor::FromFloat(name, shape, values);
+        return rt::MakeBfloat16Tensor(shape, values);
+      return rt::Tensor::FromFloat(shape, values);
     };
     auto node = MakeNode(false, 2);
     node.ref_input()[3] = "bias";
     node.ref_input()[5] = "attention_bias";
     rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-    runtime.Set("q", make("q", {1, 1, 2}, {0, 0}));
-    runtime.Set("k", make("k", {1, 2, 2, 1}, {0, 0, 0, 0}));
-    runtime.Set("v", make("v", {1, 2, 2, 2}, {2, 4, 6, 8, 10, 12, 14, 16}));
-    runtime.Set("bias", make("bias", {8}, {0, 0, 10, 20, 100, 200, 300, 400}));
-    runtime.Set("attention_bias", make("attention_bias", {1, 2, 1, 2}, {0, 0, 0, -10000}));
+    runtime.Set("q", make({1, 1, 2}, {0, 0}));
+    runtime.Set("k", make({1, 2, 2, 1}, {0, 0, 0, 0}));
+    runtime.Set("v", make({1, 2, 2, 2}, {2, 4, 6, 8, 10, 12, 14, 16}));
+    runtime.Set("bias", make({8}, {0, 0, 10, 20, 100, 200, 300, 400}));
+    runtime.Set("attention_bias", make({1, 2, 1, 2}, {0, 0, 0, -10000}));
     onnx_light_cpu::MultiHeadAttentionKernel kernel(
         node, rt::KernelContext{rt::OpsetId("com.microsoft", 1)});
     kernel.Run(runtime);

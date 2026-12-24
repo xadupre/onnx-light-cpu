@@ -40,12 +40,12 @@ TEST(OnnxLightTanhKernel, PreservesShapeAndTypeIncludingScalarAndEmpty) {
 TEST(OnnxLightTanhKernel, RejectsWrongOutputMetadataAndUnsupportedTypes) {
   const rt::KernelContext context{rt::DefaultOpset(13)};
   const onnx_light_cpu::TanhKernel kernel{context};
-  const auto input = rt::Tensor::FromFloat("", {2}, {0, 1});
-  auto wrong_shape = rt::Tensor::FromFloat("", {1, 2}, {0, 0});
-  auto wrong_type = rt::Tensor::FromDouble("", {2}, {0, 0});
+  const auto input = rt::Tensor::FromFloat({2}, {0, 1});
+  auto wrong_shape = rt::Tensor::FromFloat({1, 2}, {0, 0});
+  auto wrong_type = rt::Tensor::FromDouble({2}, {0, 0});
   EXPECT_THROW(kernel(input, wrong_shape), std::invalid_argument);
   EXPECT_THROW(kernel(input, wrong_type), std::invalid_argument);
-  EXPECT_THROW(kernel(rt::Tensor::FromInt32("", {2}, {0, 0})), std::invalid_argument);
+  EXPECT_THROW(kernel(rt::Tensor::FromInt32({2}, {0, 0})), std::invalid_argument);
 }
 
 TEST(OnnxLightTanhKernel, RejectsUndersizedBuffers) {
@@ -53,11 +53,10 @@ TEST(OnnxLightTanhKernel, RejectsUndersizedBuffers) {
   const onnx_light_cpu::TanhKernel kernel{context};
   const std::vector<float> values{0, 1};
   const auto *bytes = reinterpret_cast<const std::uint8_t *>(values.data());
-  const auto undersized =
-      rt::Tensor::Borrow("", rt::DataType::FLOAT, {3}, bytes, 2 * sizeof(float));
+  const auto undersized = rt::Tensor::Borrow(rt::DataType::FLOAT, {3}, bytes, 2 * sizeof(float));
   EXPECT_THROW(kernel(undersized), std::invalid_argument);
-  const auto input = rt::Tensor::FromFloat("", {2}, values);
-  auto output = rt::Tensor::Borrow("", rt::DataType::FLOAT, {2}, bytes, sizeof(float));
+  const auto input = rt::Tensor::FromFloat({2}, values);
+  auto output = rt::Tensor::Borrow(rt::DataType::FLOAT, {2}, bytes, sizeof(float));
   EXPECT_THROW(kernel(input, output), std::invalid_argument);
 }
 

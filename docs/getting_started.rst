@@ -176,8 +176,7 @@ best available SIMD path:
                  ONNX_LIGHT_NAMESPACE::MakeNode("Abs", {"x"}, {"y"}));
 
              rt::RuntimeContext context(rt::KernelContext(rt::DefaultOpset(18)));
-             context.Set(
-                 "x", rt::Tensor::FromFloat("x", {4}, {-1.0f, 2.0f, -3.0f, 4.0f}));
+             context.Set("x", rt::Tensor::FromFloat({4}, {-1.0f, 2.0f, -3.0f, 4.0f}));
              rt::RuntimeSession session(context.GetExecutionPlan(graph));
              session.Run(context);
 

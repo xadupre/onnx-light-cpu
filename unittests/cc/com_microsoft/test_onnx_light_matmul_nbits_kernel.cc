@@ -83,12 +83,12 @@ ONNX_LIGHT_NAMESPACE::NodeProto MakeNode(std::int64_t k, std::int64_t n, std::in
 rt_ns::Tensor MakeTensor(rt_ns::DataType data_type, const rt_ns::Shape &shape,
                          const std::vector<float> &values) {
   if (data_type == rt_ns::DataType::FLOAT16) {
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   }
   if (data_type == rt_ns::DataType::BFLOAT16) {
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   }
-  return rt_ns::Tensor::FromFloat("", shape, values);
+  return rt_ns::Tensor::FromFloat(shape, values);
 }
 
 ONNX_LIGHT_NAMESPACE::EncodedValueProto
@@ -219,7 +219,7 @@ TEST(MatMulNBitsKernel, EncodedInt3MatchesDequantizedMatMulAcrossBlockTails) {
 }
 
 TEST(MatMulNBitsKernel, EncodedInt3RejectsMalformedMetadataAndPadding) {
-  const auto a = rt_ns::Tensor::FromFloat("", {1, 35}, std::vector<float>(35, 1));
+  const auto a = rt_ns::Tensor::FromFloat({1, 35}, std::vector<float>(35, 1));
   const onnx_light_cpu::MatMulNBitsKernel kernel{
       MakeNode(35, 1, 3), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
   const auto valid = MakeInt3Weights(rt_ns::DataType::FLOAT, 35, 1,
@@ -258,7 +258,7 @@ TEST(MatMulNBitsKernel, EncodedInt3RejectsMalformedMetadataAndPadding) {
   const onnx_light_cpu::MatMulNBitsKernel wrong_geometry{
       MakeNode(35, 2, 3), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
   EXPECT_THROW(wrong_geometry(a, valid), std::invalid_argument);
-  const auto raw = rt_ns::Tensor::FromUint8("", {1, 2, 12}, std::vector<std::uint8_t>(24));
+  const auto raw = rt_ns::Tensor::FromUint8({1, 2, 12}, std::vector<std::uint8_t>(24));
   EXPECT_THROW(kernel(a, raw, MakeTensor(rt_ns::DataType::FLOAT, {1, 2}, {1, 1})),
                std::invalid_argument);
 }
@@ -308,7 +308,7 @@ TEST(MatMulNBitsKernel, RunsPreparedEncodedInt3WithoutTensorScales) {
   rt.PutValue("B",
               rt_ns::RuntimeValue(MakeInt3Weights(rt_ns::DataType::FLOAT, 35, 1,
                                                   std::vector<std::uint8_t>(35, 5), {0.5f, 2.0f})));
-  rt.Put("A", rt_ns::Tensor::FromFloat("A", {1, 35}, std::vector<float>(35, 1)));
+  rt.Put("A", rt_ns::Tensor::FromFloat({1, 35}, std::vector<float>(35, 1)));
   ASSERT_TRUE(kernel.HasPreparations({"B"}));
   ExecutePreparations(kernel, rt, {"B"});
   kernel.Run(rt);
@@ -321,10 +321,10 @@ TEST(MatMulNBitsKernel, DecodesInt4AndAppliesPerBlockScalesAndBias) {
   packed[16] = 0x8a;
   packed[48] = 0x87;
   const std::vector<float> a_values(33, 1.0f);
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("", {1, 33}, a_values);
-  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8("", {2, 2, 16}, packed);
-  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat("", {2, 2}, {1.0f, 0.25f, 0.5f, 2.0f});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {2}, {1.0f, -1.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({1, 33}, a_values);
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({2, 2, 16}, packed);
+  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat({2, 2}, {1.0f, 0.25f, 0.5f, 2.0f});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({2}, {1.0f, -1.0f});
   const onnx_light_cpu::MatMulNBitsKernel kernel{
       MakeNode(33, 2), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
   const rt_ns::Tensor y = kernel(a, b, scales, &bias);
@@ -336,8 +336,7 @@ TEST(MatMulNBitsKernel, DecodesInt4AndAppliesPerBlockScalesAndBias) {
 TEST(MatMulNBitsKernel, AccuracyLevelTwoUsesFloat16ProductsAndAccumulator) {
   const rt_ns::Tensor a =
       MakeTensor(rt_ns::DataType::FLOAT16, {1, 32}, std::vector<float>(32, 0.3f));
-  const rt_ns::Tensor b =
-      rt_ns::Tensor::FromUint8("", {1, 1, 16}, std::vector<std::uint8_t>(16, 0xbb));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({1, 1, 16}, std::vector<std::uint8_t>(16, 0xbb));
   const rt_ns::Tensor scales = MakeTensor(rt_ns::DataType::FLOAT16, {1}, {0.11f});
   auto node = MakeNode(32, 1);
   for (auto &attribute : *node.mutable_attribute()) {
@@ -366,8 +365,7 @@ TEST(MatMulNBitsKernel, AccuracyLevelTwoUsesFloat16ProductsAndAccumulator) {
 TEST(MatMulNBitsKernel, AccuracyLevelThreeUsesBfloat16ProductsForFloat16Inputs) {
   const rt_ns::Tensor a =
       MakeTensor(rt_ns::DataType::FLOAT16, {1, 32}, std::vector<float>(32, 0.3f));
-  const rt_ns::Tensor b =
-      rt_ns::Tensor::FromUint8("", {1, 1, 16}, std::vector<std::uint8_t>(16, 0xbb));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({1, 1, 16}, std::vector<std::uint8_t>(16, 0xbb));
   const rt_ns::Tensor scales = MakeTensor(rt_ns::DataType::FLOAT16, {1}, {0.11f});
   auto node = MakeNode(32, 1);
   for (auto &attribute : *node.mutable_attribute()) {
@@ -397,10 +395,9 @@ TEST(MatMulNBitsKernel, AccuracyLevelThreeUsesBfloat16ProductsForFloat16Inputs) 
 }
 
 TEST(MatMulNBitsKernel, RejectsAccuracyLevelTypeMismatch) {
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("", {1, 32}, std::vector<float>(32, 1.0f));
-  const rt_ns::Tensor b =
-      rt_ns::Tensor::FromUint8("", {1, 1, 16}, std::vector<std::uint8_t>(16, 0x99));
-  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat("", {1}, {1.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({1, 32}, std::vector<float>(32, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({1, 1, 16}, std::vector<std::uint8_t>(16, 0x99));
+  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat({1}, {1.0f});
   for (const std::int64_t level : {2}) {
     auto node = MakeNode(32, 1);
     for (auto &attribute : *node.mutable_attribute()) {
@@ -415,7 +412,7 @@ TEST(MatMulNBitsKernel, RejectsAccuracyLevelTypeMismatch) {
 }
 
 TEST(MatMulNBitsKernel, AccuracyLevelBiasKeepsItsOwnPrecision) {
-  const auto b = rt_ns::Tensor::FromUint8("", {1, 1, 16}, std::vector<std::uint8_t>(16, 0x99));
+  const auto b = rt_ns::Tensor::FromUint8({1, 1, 16}, std::vector<std::uint8_t>(16, 0x99));
   for (std::int64_t level : {2, 3}) {
     const auto type = level == 2 ? rt_ns::DataType::FLOAT16 : rt_ns::DataType::FLOAT;
     const auto a = MakeTensor(type, {1, 32}, std::vector<float>(32, level == 2 ? 0.0234375f : 0));
@@ -461,12 +458,11 @@ public:
 
 TEST(MatMulNBitsKernel, AccuracyThreeUsesRuntimeScratchAcrossEntryPoints) {
   constexpr std::int64_t rows = 128, k = 256, n = 4096;
-  const auto a = rt_ns::Tensor::FromFloat("A", {rows, k}, std::vector<float>(rows * k, 0.5f));
+  const auto a = rt_ns::Tensor::FromFloat({rows, k}, std::vector<float>(rows * k, 0.5f));
   const auto b =
-      rt_ns::Tensor::FromUint8("B", {n, k / 32, 16}, std::vector<std::uint8_t>(n * k / 2, 0x99));
-  const auto scales =
-      rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f));
-  const auto bias = rt_ns::Tensor::FromFloat("bias", {n}, std::vector<float>(n, 1.0f));
+      rt_ns::Tensor::FromUint8({n, k / 32, 16}, std::vector<std::uint8_t>(n * k / 2, 0x99));
+  const auto scales = rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, 0.25f));
+  const auto bias = rt_ns::Tensor::FromFloat({n}, std::vector<float>(n, 1.0f));
   const auto encoded = MakeEncodedWeights(rt_ns::DataType::FLOAT, k, n);
 
   for (int entry : {0, 1, 2}) {
@@ -562,9 +558,9 @@ TEST(MatMulNBitsKernel, AccuracyThreeUsesRuntimeScratchAcrossEntryPoints) {
 
 TEST(MatMulNBitsKernel, PreservesLeadingDimensionsAndFlatScales) {
   const std::vector<std::uint8_t> packed(16, 0x99);
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("", {2, 1, 32}, std::vector<float>(64, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8("", {1, 1, 16}, packed);
-  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat("", {1}, {0.5f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 1, 32}, std::vector<float>(64, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({1, 1, 16}, packed);
+  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat({1}, {0.5f});
   const onnx_light_cpu::MatMulNBitsKernel kernel{
       MakeNode(32, 1), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
   const rt_ns::Tensor y = kernel(a, b, scales);
@@ -597,14 +593,14 @@ TEST(MatMulNBitsKernel, Accuracy4DynamicPlanMatchesBlockQuantizationAndRefreshes
     packed[i] = static_cast<std::uint8_t>(i * 37 + 11);
   }
 
-  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat("", {rows, k}, a);
-  const rt_ns::Tensor scale_tensor = rt_ns::Tensor::FromFloat("", {n, blocks}, scales);
-  const rt_ns::Tensor bias_tensor = rt_ns::Tensor::FromFloat("", {n}, bias);
+  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat({rows, k}, a);
+  const rt_ns::Tensor scale_tensor = rt_ns::Tensor::FromFloat({n, blocks}, scales);
+  const rt_ns::Tensor bias_tensor = rt_ns::Tensor::FromFloat({n}, bias);
   const onnx_light_cpu::MatMulNBitsKernel kernel{
       MakeNode(k, n), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
 
   auto check = [&](const std::vector<std::uint8_t> &weights) {
-    const rt_ns::Tensor weight_tensor = rt_ns::Tensor::FromUint8("", {n, blocks, 16}, weights);
+    const rt_ns::Tensor weight_tensor = rt_ns::Tensor::FromUint8({n, blocks, 16}, weights);
     const rt_ns::Tensor output = kernel(input, weight_tensor, scale_tensor, &bias_tensor);
     for (std::size_t row = 0; row < rows; ++row) {
       for (std::size_t column = 0; column < n; ++column) {
@@ -655,11 +651,11 @@ TEST(MatMulNBitsKernel, PreparesOnlyImmutableWeightsAndScales) {
   EXPECT_FALSE(kernel.HasPreparations({"scales"}));
 
   rt_ns::RuntimeContext rt{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  rt.Put("B", rt_ns::Tensor::FromUint8(
-                  "B", {n, k / 32, 16},
-                  std::vector<std::uint8_t>(static_cast<std::size_t>(n * k / 2), 0x99)));
+  rt.Put("B",
+         rt_ns::Tensor::FromUint8({n, k / 32, 16}, std::vector<std::uint8_t>(
+                                                       static_cast<std::size_t>(n * k / 2), 0x99)));
   rt.Put("scales",
-         rt_ns::Tensor::FromFloat("scales", {n, k / 32},
+         rt_ns::Tensor::FromFloat({n, k / 32},
                                   std::vector<float>(static_cast<std::size_t>(n * k / 32), 0.25f)));
   ExecutePreparations(kernel, rt, {"B", "scales"});
   const std::size_t footprint = ExpectedPreparedInt4Bytes(k, n);
@@ -668,7 +664,7 @@ TEST(MatMulNBitsKernel, PreparesOnlyImmutableWeightsAndScales) {
 
   for (const std::int64_t rows : {9, 1, 2, 1}) {
     const rt_ns::Tensor a = rt_ns::Tensor::FromFloat(
-        "A", {rows, k}, std::vector<float>(static_cast<std::size_t>(rows * k), 0.5f));
+        {rows, k}, std::vector<float>(static_cast<std::size_t>(rows * k), 0.5f));
     const rt_ns::Tensor output = kernel(a, rt.Get("B"), rt.Get("scales"));
     ASSERT_EQ(output.shape, (rt_ns::Shape{rows, n}));
     for (std::size_t index = 0; index < output.element_count(); ++index) {
@@ -690,11 +686,10 @@ TEST(MatMulNBitsKernel, PreparesInt8OnlyForImmutableInputsAndAccountsForResidenc
   EXPECT_FALSE(kernel.HasPreparations({"B"}));
   EXPECT_FALSE(kernel.HasPreparations({"scales"}));
   rt_ns::RuntimeContext rt{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  rt.Put("B",
-         rt_ns::Tensor::FromUint8("B", {n, k / 32, 32},
-                                  std::vector<std::uint8_t>(static_cast<std::size_t>(n * k), 129)));
+  rt.Put("B", rt_ns::Tensor::FromUint8({n, k / 32, 32}, std::vector<std::uint8_t>(
+                                                            static_cast<std::size_t>(n * k), 129)));
   rt.Put("scales",
-         rt_ns::Tensor::FromFloat("scales", {n, k / 32},
+         rt_ns::Tensor::FromFloat({n, k / 32},
                                   std::vector<float>(static_cast<std::size_t>(n * k / 32), 0.25f)));
   ExecutePreparations(kernel, rt, {"B", "scales"});
   const std::size_t expected_bytes = 2 * 2 * (256 + 8 * 2 * sizeof(float));
@@ -702,7 +697,7 @@ TEST(MatMulNBitsKernel, PreparesInt8OnlyForImmutableInputsAndAccountsForResidenc
   ExecutePreparations(kernel, rt, {"B", "scales"});
   EXPECT_EQ(rt.value_store().prepared_bytes(), available ? expected_bytes : 0U);
 
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {3, k}, std::vector<float>(3 * k, 0.5f));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({3, k}, std::vector<float>(3 * k, 0.5f));
   const rt_ns::Tensor output = kernel(a, rt.Get("B"), rt.Get("scales"));
   for (std::size_t index = 0; index < output.element_count(); ++index) {
     EXPECT_FLOAT_EQ(output.AsFloat()[index], 8.0f);
@@ -730,10 +725,9 @@ TEST(MatMulNBitsKernel, DeclaresPackingBeforeSourcesAreAvailable) {
     EXPECT_EQ(preparation.info.source_inputs, (std::vector<std::string>{"B", "scales"}));
     rt_ns::RuntimeContext rt{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
     rt.Set("B", rt_ns::Tensor::FromUint8(
-                    "B", {n, k / 32, bits == 4 ? 16 : 32},
+                    {n, k / 32, bits == 4 ? 16 : 32},
                     std::vector<std::uint8_t>(n * k * bits / 8, bits == 4 ? 0x99 : 129)));
-    rt.Set("scales",
-           rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
+    rt.Set("scales", rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
     const auto memory = preparation.estimate_memory(rt);
     EXPECT_EQ(memory.source_bytes, rt.Get("B").size_bytes() + rt.Get("scales").size_bytes());
     EXPECT_EQ(memory.temporary_bytes, 0U);
@@ -743,7 +737,7 @@ TEST(MatMulNBitsKernel, DeclaresPackingBeforeSourcesAreAvailable) {
     EXPECT_EQ(rt.value_store().prepared_bytes(), memory.prepared_bytes);
     preparation.execute(rt);
     EXPECT_EQ(rt.value_store().prepared_bytes(), memory.prepared_bytes);
-    const auto output = kernel(rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, 0.5f)),
+    const auto output = kernel(rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 0.5f)),
                                rt.Get("B"), rt.Get("scales"));
     for (std::size_t index = 0; index < output.element_count(); ++index) {
       EXPECT_FLOAT_EQ(output.AsFloat()[index], 8.0f);
@@ -777,12 +771,11 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
     EXPECT_EQ(preparations[0].info.output_slots, preparations[1].info.output_slots);
     EXPECT_NE(preparations[0].info.output_slots, preparations[2].info.output_slots);
     rt_ns::RuntimeContext rt{ctx};
-    rt.Set("A", rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, 0.5f)));
+    rt.Set("A", rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 0.5f)));
     rt.Set("B", rt_ns::Tensor::FromUint8(
-                    "B", {n, k / 32, bits == 4 ? 16 : 32},
+                    {n, k / 32, bits == 4 ? 16 : 32},
                     std::vector<std::uint8_t>(n * k * bits / 8, bits == 4 ? 0x99 : 129)));
-    rt.Set("scales",
-           rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
+    rt.Set("scales", rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
     rt.Set("other_scales", rt.Get("scales"));
     const auto memory = preparations[0].estimate_memory(rt);
     EXPECT_GT(memory.prepared_bytes, 0U);
@@ -827,12 +820,11 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
     const auto original_b = rt.Get("B");
     const auto original_scales = rt.Get("scales");
     rt.Put("B", rt_ns::Tensor::FromUint8(
-                    "B", {n, k / 32, bits == 4 ? 16 : 32},
+                    {n, k / 32, bits == 4 ? 16 : 32},
                     std::vector<std::uint8_t>(n * k * bits / 8, bits == 4 ? 0xAA : 130)));
     EXPECT_EQ(preparations[1].estimate_memory(rt).prepared_bytes, prepared_bytes);
     rt.Put("B", original_b);
-    rt.Put("scales",
-           rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.5f)));
+    rt.Put("scales", rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, 0.5f)));
     EXPECT_EQ(preparations[1].estimate_memory(rt).prepared_bytes, prepared_bytes);
     rt.Put("scales", original_scales);
     EXPECT_EQ(preparations[1].estimate_memory(rt).prepared_bytes, 0U);
@@ -850,10 +842,9 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
     onnx_light_cpu::MatMulNBitsKernel other_geometry{other_geometry_node, ctx};
     other_geometry.DeclarePreparations({"B", "scales"}, other_preparations);
     ASSERT_EQ(other_preparations.size(), 2U);
-    rt.Put("B",
-           rt_ns::Tensor::Borrow("B", original_b.data_type, {n * 2, k / 64, bits == 4 ? 16 : 32},
-                                 original_b.bytes(), original_b.size_bytes()));
-    rt.Put("scales", rt_ns::Tensor::Borrow("scales", original_scales.data_type, {n * 2, k / 64},
+    rt.Put("B", rt_ns::Tensor::Borrow(original_b.data_type, {n * 2, k / 64, bits == 4 ? 16 : 32},
+                                      original_b.bytes(), original_b.size_bytes()));
+    rt.Put("scales", rt_ns::Tensor::Borrow(original_scales.data_type, {n * 2, k / 64},
                                            original_scales.bytes(), original_scales.size_bytes()));
     const auto geometry_memory = other_preparations[1].estimate_memory(rt);
     EXPECT_EQ(geometry_memory.source_bytes, memory.source_bytes);
@@ -865,14 +856,14 @@ TEST(MatMulNBitsKernel, SharedSourcesReusePreparationAcrossDifferentNodeOutputs)
     EXPECT_EQ(rt.value_store().slot_count(), 1U);
     if (bits == 4) {
       const auto half_scales =
-          rt_ns::MakeFloat16Tensor("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f));
+          rt_ns::MakeFloat16Tensor({n, k / 32}, std::vector<float>(n * k / 32, 0.25f));
       rt.Put("scales", half_scales);
       EXPECT_EQ(preparations[1].estimate_memory(rt).prepared_bytes, prepared_bytes);
       preparations[1].execute(rt);
       EXPECT_EQ(preparations[1].estimate_memory(rt).prepared_bytes, 0U);
-      rt.Put("scales", rt_ns::Tensor::Borrow(
-                           "scales", static_cast<std::int32_t>(rt_ns::DataType::BFLOAT16),
-                           half_scales.shape, half_scales.bytes(), half_scales.size_bytes()));
+      rt.Put("scales", rt_ns::Tensor::Borrow(static_cast<std::int32_t>(rt_ns::DataType::BFLOAT16),
+                                             half_scales.shape, half_scales.bytes(),
+                                             half_scales.size_bytes()));
       const auto typed_memory = preparations[1].estimate_memory(rt);
       EXPECT_EQ(typed_memory.source_bytes, original_b.size_bytes() + half_scales.size_bytes());
       EXPECT_EQ(typed_memory.prepared_bytes, prepared_bytes);
@@ -896,8 +887,7 @@ TEST(MatMulNBitsKernel, EncodedPreparationReportsInputNameAndActualKind) {
     rt_ns::RuntimeContext rt{ctx};
     rt_ns::RuntimeValue value;
     if (kind == "tensor") {
-      value =
-          rt_ns::RuntimeValue(rt_ns::Tensor::FromUint8("", {16}, std::vector<std::uint8_t>(16)));
+      value = rt_ns::RuntimeValue(rt_ns::Tensor::FromUint8({16}, std::vector<std::uint8_t>(16)));
     } else if (kind == "sequence") {
       value = rt_ns::RuntimeValue(std::vector<rt_ns::RuntimeValue>{});
     }
@@ -968,7 +958,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionPacksInitializersBeforeInference) {
                 declared_input_type ? 1U : 0U);
       EXPECT_FALSE(rt.HasValue("Y"));
       const auto prepared_bytes = session.prepared_bytes();
-      rt.Set("A", rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, 0.5f)));
+      rt.Set("A", rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 0.5f)));
       session.Run(rt);
       EXPECT_TRUE(session.pending_preparations().empty());
       EXPECT_EQ(session.prepared_bytes() > 0, available);
@@ -1029,10 +1019,9 @@ TEST(MatMulNBitsKernel, RuntimeSessionSharedPackingFitsExactBudget) {
     session.DeclarePreparations(rt);
     ASSERT_EQ(session.pending_preparations().size(), 2U);
     rt.Set("B", rt_ns::Tensor::FromUint8(
-                    "B", {n, k / 32, bits == 4 ? 16 : 32},
+                    {n, k / 32, bits == 4 ? 16 : 32},
                     std::vector<std::uint8_t>(n * k * bits / 8, bits == 4 ? 0x99 : 129)));
-    rt.Set("scales",
-           rt_ns::Tensor::FromFloat("scales", {n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
+    rt.Set("scales", rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, 0.25f)));
     const std::size_t source_bytes = bits == 4 ? 640 : 1152;
     const std::size_t packed_bytes = bits == 4 ? ExpectedPreparedInt4Bytes(k, n) : 1280;
     const auto memory = session.EstimatePreparationMemory(rt, 0);
@@ -1048,7 +1037,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionSharedPackingFitsExactBudget) {
     EXPECT_EQ(session.preparation_peak_bytes(), budget);
     EXPECT_FALSE(rt.HasValue("Y"));
     EXPECT_FALSE(rt.HasValue("Z"));
-    rt.Set("A", rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, 0.5f)));
+    rt.Set("A", rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 0.5f)));
     session.Run(rt);
     EXPECT_TRUE(session.pending_preparations().empty());
     EXPECT_EQ(session.prepared_bytes(), packed_bytes);
@@ -1064,7 +1053,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionSharedPackingFitsExactBudget) {
 TEST(MatMulNBitsKernel, PreparedReplayRebindsToEachValueStore) {
   constexpr std::int64_t k = 64;
   constexpr std::int64_t n = 16;
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, 0.5f));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 0.5f));
   bool checked = false;
   for (std::int64_t bits : {4, 8}) {
     if (!(bits == 4 ? ml_cpu_compute::MatMulNBitsAccuracy4Float32Available()
@@ -1081,11 +1070,11 @@ TEST(MatMulNBitsKernel, PreparedReplayRebindsToEachValueStore) {
     first.value_store().Bind("unrelated");
     const auto initialize = [&](rt_ns::RuntimeContext &rt, float scale) {
       rt.Put("B", rt_ns::Tensor::FromUint8(
-                      "B", {n, k / 32, bits == 4 ? 16 : 32},
+                      {n, k / 32, bits == 4 ? 16 : 32},
                       std::vector<std::uint8_t>(static_cast<std::size_t>(n * k * bits / 8),
                                                 bits == 4 ? 0x99 : 129)));
-      rt.Put("scales", rt_ns::Tensor::FromFloat("scales", {n, k / 32},
-                                                std::vector<float>(n * k / 32, scale)));
+      rt.Put("scales",
+             rt_ns::Tensor::FromFloat({n, k / 32}, std::vector<float>(n * k / 32, scale)));
     };
     initialize(first, 0.25f);
     initialize(second, 0.5f);
@@ -1115,11 +1104,11 @@ TEST(MatMulNBitsKernel, Int8HalfScalesKeepGenericFallback) {
   onnx_light_cpu::MatMulNBitsKernel kernel{
       node, rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
   rt_ns::RuntimeContext rt{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  rt.Put("B", rt_ns::Tensor::FromUint8("B", {8, 1, 32}, std::vector<std::uint8_t>(256, 129)));
-  rt.Put("scales", rt_ns::MakeFloat16Tensor("scales", {8, 1}, std::vector<float>(8, 0.25f)));
+  rt.Put("B", rt_ns::Tensor::FromUint8({8, 1, 32}, std::vector<std::uint8_t>(256, 129)));
+  rt.Put("scales", rt_ns::MakeFloat16Tensor({8, 1}, std::vector<float>(8, 0.25f)));
   ExecutePreparations(kernel, rt, {"B", "scales"});
   EXPECT_EQ(rt.value_store().prepared_bytes(), 0U);
-  const rt_ns::Tensor a = rt_ns::MakeFloat16Tensor("A", {1, 32}, std::vector<float>(32, 0.5f));
+  const rt_ns::Tensor a = rt_ns::MakeFloat16Tensor({1, 32}, std::vector<float>(32, 0.5f));
   const rt_ns::Tensor y = kernel(a, rt.Get("B"), rt.Get("scales"));
   for (std::size_t i = 0; i < y.element_count(); ++i) {
     EXPECT_FLOAT_EQ(ReadValue(y, i), 4.0f);
@@ -1144,10 +1133,10 @@ TEST(MatMulNBitsKernel, PreparedInt8HonorsOutputTuning) {
   parameters.values["parallel.max_participants"] = std::int64_t{4};
   kernel.Configure(parameters);
   rt_ns::RuntimeContext rt{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  rt.Put("B", rt_ns::Tensor::FromUint8("B", {n, 1, 32}, std::vector<std::uint8_t>(n * k, 129)));
-  rt.Put("scales", rt_ns::Tensor::FromFloat("scales", {n, 1}, std::vector<float>(n, 0.25f)));
+  rt.Put("B", rt_ns::Tensor::FromUint8({n, 1, 32}, std::vector<std::uint8_t>(n * k, 129)));
+  rt.Put("scales", rt_ns::Tensor::FromFloat({n, 1}, std::vector<float>(n, 0.25f)));
   ExecutePreparations(kernel, rt, {"B", "scales"});
-  const auto a = rt_ns::Tensor::FromFloat("A", {rows, k}, std::vector<float>(rows * k, 0.5f));
+  const auto a = rt_ns::Tensor::FromFloat({rows, k}, std::vector<float>(rows * k, 0.5f));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -1190,7 +1179,7 @@ TEST(MatMulNBitsKernel, Accuracy4DynamicPlanSupportsHalfPrecisionInputsAndOutput
 
     const auto check = [&](std::uint8_t packed, float expected) {
       const rt_ns::Tensor weights = rt_ns::Tensor::FromUint8(
-          "", {n, blocks, 16}, std::vector<std::uint8_t>(n * blocks * 16, packed));
+          {n, blocks, 16}, std::vector<std::uint8_t>(n * blocks * 16, packed));
       const rt_ns::Tensor output = kernel(input, weights, scales, &bias);
       ASSERT_EQ(output.data_type, static_cast<std::int32_t>(data_type));
       for (std::size_t index = 0; index < rows * n; ++index) {
@@ -1210,7 +1199,7 @@ TEST(MatMulNBitsKernel, SupportsEveryNonDoubleFloatAndIntWidth) {
       const std::uint8_t packed_value = bits == 2 ? 0xff : bits == 4 ? 0x99 : 0x81;
       const rt_ns::Tensor a = MakeTensor(data_type, {1, 33}, std::vector<float>(33, 1.0f));
       const rt_ns::Tensor b =
-          rt_ns::Tensor::FromUint8("", {1, 2, static_cast<std::int64_t>(blob_size)},
+          rt_ns::Tensor::FromUint8({1, 2, static_cast<std::int64_t>(blob_size)},
                                    std::vector<std::uint8_t>(2 * blob_size, packed_value));
       const rt_ns::Tensor scales = MakeTensor(data_type, {1, 2}, {0.5f, 0.5f});
       const rt_ns::Tensor bias = MakeTensor(data_type, {1}, {0.25f});
@@ -1264,7 +1253,7 @@ TEST(MatMulNBitsKernel, BorrowsEncodedWeightsWithoutRepackingThem) {
 TEST(MatMulNBitsKernel, RunsUnpreparedEncodedWeights) {
   constexpr std::int64_t k = 64;
   constexpr std::int64_t n = 16;
-  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat("", {1, k}, std::vector<float>(k, 1.0f));
+  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, 1.0f));
   for (const std::int64_t bits : {2, 4, 8}) {
     ONNX_LIGHT_NAMESPACE::NodeProto node = MakeNode(k, n, bits);
     node.ref_input().resize(2);
@@ -1304,7 +1293,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionPreparesEncodedWeightsWithoutSeparateScale
     ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(rt, "com.microsoft", "MatMulNBits"));
     rt_ns::RuntimeSession session(model);
     for (float value : {1.0f, 2.0f}) {
-      rt.Put("A", rt_ns::Tensor::FromFloat("A", {1, k}, std::vector<float>(k, value)));
+      rt.Put("A", rt_ns::Tensor::FromFloat({1, k}, std::vector<float>(k, value)));
       session.Run(rt);
       const rt_ns::Tensor &output = rt.Get("Y");
       ASSERT_EQ(output.shape, (rt_ns::Shape{1, n}));
@@ -1317,7 +1306,7 @@ TEST(MatMulNBitsKernel, RuntimeSessionPreparesEncodedWeightsWithoutSeparateScale
 }
 
 TEST(MatMulNBitsKernel, RejectsUnsupportedEncodedWeightContracts) {
-  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat("", {1, 32}, std::vector<float>(32, 1.0f));
+  const rt_ns::Tensor input = rt_ns::Tensor::FromFloat({1, 32}, std::vector<float>(32, 1.0f));
   ONNX_LIGHT_NAMESPACE::NodeProto node = MakeNode(32, 1);
   node.ref_input().resize(2);
   onnx_light_cpu::MatMulNBitsKernel kernel{
@@ -1365,16 +1354,15 @@ TEST(MatMulNBitsKernel, RejectsUnsupportedContractAndInvalidShapes) {
 
   const onnx_light_cpu::MatMulNBitsKernel kernel{
       MakeNode(32, 1), rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  const rt_ns::Tensor b =
-      rt_ns::Tensor::FromUint8("", {1, 1, 16}, std::vector<std::uint8_t>(16, 0x88));
-  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat("", {1, 1}, {1.0f});
-  EXPECT_THROW(kernel(rt_ns::Tensor::FromDouble("", {1, 32}, std::vector<double>(32, 1.0)), b,
-                      rt_ns::Tensor::FromDouble("", {1, 1}, {1.0})),
+  const rt_ns::Tensor b = rt_ns::Tensor::FromUint8({1, 1, 16}, std::vector<std::uint8_t>(16, 0x88));
+  const rt_ns::Tensor scales = rt_ns::Tensor::FromFloat({1, 1}, {1.0f});
+  EXPECT_THROW(kernel(rt_ns::Tensor::FromDouble({1, 32}, std::vector<double>(32, 1.0)), b,
+                      rt_ns::Tensor::FromDouble({1, 1}, {1.0})),
                std::invalid_argument);
-  EXPECT_THROW(kernel(rt_ns::Tensor::FromFloat("", {1, 31}, std::vector<float>(31)), b, scales),
+  EXPECT_THROW(kernel(rt_ns::Tensor::FromFloat({1, 31}, std::vector<float>(31)), b, scales),
                std::invalid_argument);
-  EXPECT_THROW(kernel(rt_ns::Tensor::FromFloat("", {1, 32}, std::vector<float>(32)),
-                      rt_ns::Tensor::FromUint8("", {1, 1, 15}, std::vector<std::uint8_t>(15, 0x88)),
+  EXPECT_THROW(kernel(rt_ns::Tensor::FromFloat({1, 32}, std::vector<float>(32)),
+                      rt_ns::Tensor::FromUint8({1, 1, 15}, std::vector<std::uint8_t>(15, 0x88)),
                       scales),
                std::invalid_argument);
 }
@@ -1456,9 +1444,9 @@ TEST(MatMulNBitsKernel, RejectsInvalidGroupsAndZeroPointShapes) {
                std::invalid_argument);
   const onnx_light_cpu::MatMulNBitsKernel kernel{MakeNode(256, 16, 2, 128), ctx};
   const auto a = MakeTensor(rt_ns::DataType::FLOAT, {1, 256}, std::vector<float>(256, 1));
-  const auto b = rt_ns::Tensor::FromUint8("", {16, 2, 32}, std::vector<std::uint8_t>(1024, 0x55));
+  const auto b = rt_ns::Tensor::FromUint8({16, 2, 32}, std::vector<std::uint8_t>(1024, 0x55));
   const auto scales = MakeTensor(rt_ns::DataType::FLOAT, {16, 2}, std::vector<float>(32, 1));
-  const auto zeros = rt_ns::Tensor::FromUint8("", {16, 2}, std::vector<std::uint8_t>(32, 1));
+  const auto zeros = rt_ns::Tensor::FromUint8({16, 2}, std::vector<std::uint8_t>(32, 1));
   EXPECT_THROW(kernel(a, b, scales, nullptr, nullptr, &zeros), std::invalid_argument);
 }
 
@@ -1468,9 +1456,8 @@ TEST(MatMulNBitsKernel, AlignedNon32TensorGroupsDoNotUseBlock32Preparation) {
     for (const std::int64_t bits : {2, 4, 8}) {
       const auto k = 2 * block;
       const std::uint8_t packed = bits == 2 ? 0xff : bits == 4 ? 0x99 : 0x81;
-      const auto b =
-          rt_ns::Tensor::FromUint8("", {16, 2, block * bits / 8},
-                                   std::vector<std::uint8_t>(16 * 2 * block * bits / 8, packed));
+      const auto b = rt_ns::Tensor::FromUint8(
+          {16, 2, block * bits / 8}, std::vector<std::uint8_t>(16 * 2 * block * bits / 8, packed));
       std::vector<float> values(32);
       for (std::size_t i = 0; i < values.size(); ++i) {
         values[i] = i % 2 == 0 ? 0.5f : 1.0f;
@@ -1501,14 +1488,13 @@ TEST(MatMulNBitsKernel, ExplicitZeroPointsDisableBlock32Preparation) {
     auto node = MakeNode(64, 16, bits);
     node.add_input("zero_points");
     onnx_light_cpu::MatMulNBitsKernel kernel{node, ctx};
-    const auto a = rt_ns::Tensor::FromFloat("", {1, 64}, std::vector<float>(64, 1));
+    const auto a = rt_ns::Tensor::FromFloat({1, 64}, std::vector<float>(64, 1));
     const auto b = rt_ns::Tensor::FromUint8(
-        "", {16, 2, 4 * bits},
-        std::vector<std::uint8_t>(16 * 2 * 4 * bits, bits == 4 ? 0x99 : 0x81));
-    const auto scales = rt_ns::Tensor::FromFloat("", {16, 2}, std::vector<float>(32, 1));
+        {16, 2, 4 * bits}, std::vector<std::uint8_t>(16 * 2 * 4 * bits, bits == 4 ? 0x99 : 0x81));
+    const auto scales = rt_ns::Tensor::FromFloat({16, 2}, std::vector<float>(32, 1));
     const auto stride = bits == 4 ? 1 : 2;
     const auto zeros = rt_ns::Tensor::FromUint8(
-        "", {16, stride}, std::vector<std::uint8_t>(16 * stride, bits == 4 ? 0x77 : 0x7f));
+        {16, stride}, std::vector<std::uint8_t>(16 * stride, bits == 4 ? 0x77 : 0x7f));
     const auto direct = kernel(a, b, scales, nullptr, nullptr, &zeros);
     rt_ns::RuntimeContext rt{ctx};
     rt.Put("A", a);

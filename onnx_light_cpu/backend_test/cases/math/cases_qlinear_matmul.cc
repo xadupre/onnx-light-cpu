@@ -52,7 +52,7 @@ template <typename T> std::vector<T> CastValues(const std::vector<std::int64_t> 
 
 template <typename T>
 Tensor MakeIntegerTensor(const rt_ns::Shape &shape, const std::vector<std::int64_t> &values) {
-  return Tensor::From<T>("", shape, CastValues<T>(values));
+  return Tensor::From<T>(shape, CastValues<T>(values));
 }
 
 rt_ns::Shape OutputShape(const rt_ns::Shape &a_shape, const rt_ns::Shape &b_shape) {
@@ -175,17 +175,17 @@ void RegisterQLinearCase(std::vector<TestCase> &registry, const OpsetId &opset,
          name, {opset}, [=]() -> IoData {
            const Tensor a = MakeIntegerTensor<T>(a_shape, a_values);
            const Tensor b = MakeIntegerTensor<T>(b_shape, b_values);
-           const Tensor a_s = Tensor::FromFloat("", {}, {a_scale});
-           const Tensor b_s = Tensor::FromFloat("", {}, {b_scale});
-           const Tensor y_s = Tensor::FromFloat("", {}, {y_scale});
-           const Tensor a_z = Tensor::From<T>("", {}, {static_cast<T>(a_zero_point)});
-           const Tensor b_z = Tensor::From<T>("", {}, {static_cast<T>(b_zero_point)});
-           const Tensor y_z = Tensor::From<T>("", {}, {static_cast<T>(y_zero_point)});
+           const Tensor a_s = Tensor::FromFloat({}, {a_scale});
+           const Tensor b_s = Tensor::FromFloat({}, {b_scale});
+           const Tensor y_s = Tensor::FromFloat({}, {y_scale});
+           const Tensor a_z = Tensor::From<T>({}, {static_cast<T>(a_zero_point)});
+           const Tensor b_z = Tensor::From<T>({}, {static_cast<T>(b_zero_point)});
+           const Tensor y_z = Tensor::From<T>({}, {static_cast<T>(y_zero_point)});
            const float combined_scale = (a_scale * b_scale) / y_scale;
            const std::vector<T> expected_values = ComputeQLinearReference<T>(
                CastValues<T>(a_values), CastValues<T>(b_values), a_shape, b_shape, a_zero_point,
                b_zero_point, combined_scale, y_zero_point);
-           const Tensor y = Tensor::From<T>("", OutputShape(a_shape, b_shape), expected_values);
+           const Tensor y = Tensor::From<T>(OutputShape(a_shape, b_shape), expected_values);
            return IoData{{a, a_s, a_z, b, b_s, b_z, y_s, y_z}, {y}};
          });
 }
@@ -205,18 +205,19 @@ void RegisterQLinearBenchmark(std::vector<TestCase> &registry, const OpsetId &op
          [=](bool generate_expected_outputs) -> IoData {
            Tensor a = MakeBenchmarkTensor(data_type, {m, k}, 9876501);
            Tensor b = MakeBenchmarkTensor(data_type, {k, n}, 9876502);
-           Tensor a_s = Tensor::FromFloat("", {}, {0.5f});
-           Tensor b_s = Tensor::FromFloat("", {}, {0.25f});
-           Tensor y_s = Tensor::FromFloat("", {}, {0.2f});
-           Tensor a_z = data_type == DataType::INT8 ? Tensor::FromInt8("", {}, {2})
-                                                    : Tensor::FromUint8("", {}, {2});
-           Tensor b_z = data_type == DataType::INT8 ? Tensor::FromInt8("", {}, {1})
-                                                    : Tensor::FromUint8("", {}, {1});
-           Tensor y_z = data_type == DataType::INT8 ? Tensor::FromInt8("", {}, {0})
-                                                    : Tensor::FromUint8("", {}, {0});
+           Tensor a_s = Tensor::FromFloat({}, {0.5f});
+           Tensor b_s = Tensor::FromFloat({}, {0.25f});
+           Tensor y_s = Tensor::FromFloat({}, {0.2f});
+           Tensor a_z =
+               data_type == DataType::INT8 ? Tensor::FromInt8({}, {2}) : Tensor::FromUint8({}, {2});
+           Tensor b_z =
+               data_type == DataType::INT8 ? Tensor::FromInt8({}, {1}) : Tensor::FromUint8({}, {1});
+           Tensor y_z =
+               data_type == DataType::INT8 ? Tensor::FromInt8({}, {0}) : Tensor::FromUint8({}, {0});
            if (!generate_expected_outputs) {
              return IoData{{std::move(a), std::move(a_s), std::move(a_z), std::move(b),
                             std::move(b_s), std::move(b_z), std::move(y_s), std::move(y_z)},
+                           {},
                            {},
                            {},
                            false};
@@ -227,7 +228,7 @@ void RegisterQLinearBenchmark(std::vector<TestCase> &registry, const OpsetId &op
                  std::vector<std::int8_t>(a.AsInt8(), a.AsInt8() + static_cast<size_t>(a_count)),
                  std::vector<std::int8_t>(b.AsInt8(), b.AsInt8() + static_cast<size_t>(b_count)),
                  {m, k}, {k, n}, 2, 1, combined_scale, 0);
-             Tensor y = Tensor::FromInt8("", {m, n}, expected);
+             Tensor y = Tensor::FromInt8({m, n}, expected);
              return IoData{{std::move(a), std::move(a_s), std::move(a_z), std::move(b),
                             std::move(b_s), std::move(b_z), std::move(y_s), std::move(y_z)},
                            {std::move(y)}};
@@ -236,7 +237,7 @@ void RegisterQLinearBenchmark(std::vector<TestCase> &registry, const OpsetId &op
                std::vector<std::uint8_t>(a.AsUint8(), a.AsUint8() + static_cast<size_t>(a_count)),
                std::vector<std::uint8_t>(b.AsUint8(), b.AsUint8() + static_cast<size_t>(b_count)),
                {m, k}, {k, n}, 2, 1, combined_scale, 0);
-           Tensor y = Tensor::FromUint8("", {m, n}, expected);
+           Tensor y = Tensor::FromUint8({m, n}, expected);
            return IoData{{std::move(a), std::move(a_s), std::move(a_z), std::move(b),
                           std::move(b_s), std::move(b_z), std::move(y_s), std::move(y_z)},
                          {std::move(y)}};

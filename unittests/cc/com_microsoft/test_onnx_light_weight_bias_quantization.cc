@@ -981,16 +981,16 @@ TEST(WeightBiasQuantization, RejectsUnsupportedRanks) {
   ExpectRejected(options);
 }
 
-rt::Tensors RuntimeInputs(const Options &options, const std::vector<int8_t> &values) {
+rt::NamedTensors RuntimeInputs(const Options &options, const std::vector<int8_t> &values) {
   if (options.activation.type == DT::UINT8) {
     std::vector<uint8_t> unsigned_values;
     for (int8_t value : values) {
       unsigned_values.push_back(
           static_cast<uint8_t>(static_cast<int>(value) + options.activation.zero));
     }
-    return {rt::Tensor::FromUint8("Aq", ActivationShape(options), unsigned_values)};
+    return {{"Aq", rt::Tensor::FromUint8(ActivationShape(options), unsigned_values)}};
   }
-  return {rt::Tensor::FromInt8("Aq", ActivationShape(options), values)};
+  return {{"Aq", rt::Tensor::FromInt8(ActivationShape(options), values)}};
 }
 
 void ExpectSameRuntimeOutput(const rt::Tensors &actual, const rt::Tensors &expected,
@@ -1176,7 +1176,7 @@ TEST(WeightBiasQuantization, EndToEndAcceleratedCpuGemmMatchesIndependentReferen
   rt::RuntimeContext runtime{rt::KernelContext(rt::DefaultOpset(23), nullptr, &opsets)};
   runtime.set_kernel_usage_enabled(true);
   rt::SubgraphSession session(model.graph(), &opsets);
-  const auto enabled = session.Run({{"Aq", inputs[0]}}, runtime);
+  const auto enabled = session.Run({inputs[0]}, runtime);
   const auto usage = runtime.GetKernelUsage();
   EXPECT_NE(std::find(usage.begin(), usage.end(), onnx_light_cpu::GemmKernel::kName), usage.end());
   ExpectSameRuntimeOutput(enabled, reference);

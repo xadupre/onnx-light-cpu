@@ -37,8 +37,8 @@ NodeProto Node(bool present = true, int64_t heads = 1) {
 }
 rt::RuntimeContext Runtime() {
   rt::RuntimeContext runtime{rt::KernelContext{rt::OpsetId("com.microsoft", 1)}};
-  runtime.Set("x", rt::Tensor::FromFloat("x", {1, 2, 1}, {1, 2}));
-  runtime.Set("w", rt::Tensor::FromFloat("w", {1, 3}, {1, 1, 2}));
+  runtime.Set("x", rt::Tensor::FromFloat({1, 2, 1}, {1, 2}));
+  runtime.Set("w", rt::Tensor::FromFloat({1, 3}, {1, 1, 2}));
   return runtime;
 }
 void RunAttention(const NodeProto &node, rt::RuntimeContext &runtime) {
@@ -53,7 +53,7 @@ TEST(MicrosoftAttentionKernel, ProjectionSoftmaxAndPackedPresent) {
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "rotary_embedding_dim", int64_t{0});
   node.ref_input()[2] = "bias";
   auto runtime = Runtime();
-  runtime.Set("bias", rt::Tensor::FromFloat("bias", {3}, {0, 0, 1}));
+  runtime.Set("bias", rt::Tensor::FromFloat({3}, {0, 0, 1}));
   RunAttention(node, runtime);
   const auto &y = runtime.Get("y");
   ASSERT_EQ(y.shape, (rt::Shape{1, 2, 1}));
@@ -71,15 +71,15 @@ TEST(MicrosoftAttentionKernel, MasksLengthsStartsAndAllRawRanks) {
     node.ref_input()[3] = "mask";
     auto runtime = Runtime();
     if (mode == 0)
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {1}, {1}));
+      runtime.Set("mask", rt::Tensor::FromInt32({1}, {1}));
     else if (mode == 1)
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {2}, {2, 1}));
+      runtime.Set("mask", rt::Tensor::FromInt32({2}, {2, 1}));
     else if (mode == 2)
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2}, {1, 0}));
+      runtime.Set("mask", rt::Tensor::FromInt32({1, 2}, {1, 0}));
     else if (mode == 3)
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2, 2}, {1, 0, 1, 0}));
+      runtime.Set("mask", rt::Tensor::FromInt32({1, 2, 2}, {1, 0, 1, 0}));
     else
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 1, 3, 3}, {1, 0, 0, 1, 0, 0, 1, 0, 0}));
+      runtime.Set("mask", rt::Tensor::FromInt32({1, 1, 3, 3}, {1, 0, 0, 1, 0, 0, 1, 0, 0}));
     RunAttention(node, runtime);
     EXPECT_NEAR(runtime.Get("y").AsFloat()[0], mode == 1 ? 4 : 2, 1.e-5) << mode;
     EXPECT_NEAR(runtime.Get("y").AsFloat()[1], mode == 1 ? 4 : 2, 1.e-5) << mode;
@@ -92,13 +92,13 @@ TEST(MicrosoftAttentionKernel, CausalCachedChunkAndFourDimensionalMaskOffset) {
     node.ref_input()[4] = "past";
     ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", int64_t{masked ? 0 : 1});
     auto runtime = Runtime();
-    runtime.Put("x", rt::Tensor::FromFloat("x", {1, 2, 1}, {0, 0}), rt::RuntimeEventKind::kInput);
-    runtime.Set("bias", rt::Tensor::FromFloat("bias", {3}, {0, 1, 2}));
+    runtime.Put("x", rt::Tensor::FromFloat({1, 2, 1}, {0, 0}), rt::RuntimeEventKind::kInput);
+    runtime.Set("bias", rt::Tensor::FromFloat({3}, {0, 1, 2}));
     node.ref_input()[2] = "bias";
-    runtime.Set("past", rt::Tensor::FromFloat("past", {2, 1, 1, 1, 1}, {7, 8}));
+    runtime.Set("past", rt::Tensor::FromFloat({2, 1, 1, 1, 1}, {7, 8}));
     if (masked) {
       node.ref_input()[3] = "mask";
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 1, 3, 3}, {1, 1, 1, 0, 1, 0, 0, 0, 1}));
+      runtime.Set("mask", rt::Tensor::FromInt32({1, 1, 3, 3}, {1, 1, 1, 0, 1, 0, 0, 0, 1}));
     }
     RunAttention(node, runtime);
     EXPECT_NEAR(runtime.Get("y").AsFloat()[0], masked ? 2 : 5, 1.e-5);
@@ -115,8 +115,8 @@ TEST(MicrosoftAttentionKernel, UnequalValueWidthAndAttentionBias) {
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "qkv_hidden_sizes", std::vector<int64_t>{1, 1, 2});
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "scale", 0.f);
   auto runtime = Runtime();
-  runtime.Put("w", rt::Tensor::FromFloat("w", {1, 4}, {1, 1, 2, 3}), rt::RuntimeEventKind::kInput);
-  runtime.Set("ab", rt::Tensor::FromFloat("ab", {1, 1, 2, 2}, {0, std::log(3.f), 0, 0}));
+  runtime.Put("w", rt::Tensor::FromFloat({1, 4}, {1, 1, 2, 3}), rt::RuntimeEventKind::kInput);
+  runtime.Set("ab", rt::Tensor::FromFloat({1, 1, 2, 2}, {0, std::log(3.f), 0, 0}));
   RunAttention(node, runtime);
   ASSERT_EQ(runtime.Get("y").shape, (rt::Shape{1, 2, 2}));
   const float first = 3 * std::exp(1.f) / (1 + 3 * std::exp(1.f));
@@ -129,12 +129,12 @@ TEST(MicrosoftAttentionKernel, UnequalValueWidthAndAttentionBias) {
 TEST(MicrosoftAttentionKernel, MultiHeadProjectionStrides) {
   auto node = Node(true, 2);
   auto runtime = Runtime();
-  runtime.Put("x", rt::Tensor::FromFloat("x", {2, 2, 2}, {0, 0, 0, 0, 0, 0, 0, 0}),
+  runtime.Put("x", rt::Tensor::FromFloat({2, 2, 2}, {0, 0, 0, 0, 0, 0, 0, 0}),
               rt::RuntimeEventKind::kInput);
-  runtime.Put("w", rt::Tensor::FromFloat("w", {2, 6}, std::vector<float>(12, 0)),
+  runtime.Put("w", rt::Tensor::FromFloat({2, 6}, std::vector<float>(12, 0)),
               rt::RuntimeEventKind::kInput);
   node.ref_input()[2] = "bias";
-  runtime.Set("bias", rt::Tensor::FromFloat("bias", {6}, {0, 0, 1, 2, 3, 4}));
+  runtime.Set("bias", rt::Tensor::FromFloat({6}, {0, 0, 1, 2, 3, 4}));
   RunAttention(node, runtime);
   for (int i = 0; i < 8; ++i)
     EXPECT_FLOAT_EQ(runtime.Get("y").AsFloat()[i], i % 2 ? 4 : 3);
@@ -149,10 +149,10 @@ TEST(MicrosoftAttentionKernel, EmptyQueriesPreservePast) {
   for (bool past : {false, true}) {
     auto node = Node();
     auto runtime = Runtime();
-    runtime.Put("x", rt::Tensor::FromFloat("x", {1, 0, 1}, {}), rt::RuntimeEventKind::kInput);
+    runtime.Put("x", rt::Tensor::FromFloat({1, 0, 1}, {}), rt::RuntimeEventKind::kInput);
     if (past) {
       node.ref_input()[4] = "past";
-      runtime.Set("past", rt::Tensor::FromFloat("past", {2, 1, 1, 1, 1}, {3, 4}));
+      runtime.Set("past", rt::Tensor::FromFloat({2, 1, 1, 1, 1}, {3, 4}));
     }
     RunAttention(node, runtime);
     EXPECT_EQ(runtime.Get("y").shape, (rt::Shape{1, 0, 1}));
@@ -172,30 +172,29 @@ TEST(MicrosoftAttentionKernel, RejectsUnsupportedModesTypesAndShapes) {
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "past_present_share_buffer", int64_t{1});
     if (mode == 2) {
       node.add_input("past_sequence_length");
-      runtime.Set("past_sequence_length", rt::Tensor::FromInt32("past_sequence_length", {}, {0}));
+      runtime.Set("past_sequence_length", rt::Tensor::FromInt32({}, {0}));
     }
     if (mode == 3)
-      runtime.Put("w", rt::Tensor::FromFloat("w", {1, 4}, {1, 1, 1, 1}),
-                  rt::RuntimeEventKind::kInput);
+      runtime.Put("w", rt::Tensor::FromFloat({1, 4}, {1, 1, 1, 1}), rt::RuntimeEventKind::kInput);
     if (mode == 4)
-      runtime.Put("w", rt::Tensor::FromFloat("w", {2, 3}, std::vector<float>(6, 1)),
+      runtime.Put("w", rt::Tensor::FromFloat({2, 3}, std::vector<float>(6, 1)),
                   rt::RuntimeEventKind::kInput);
     if (mode == 5)
-      runtime.Put("x", rt::MakeFloat16Tensor("x", {1, 2, 1}, {1, 2}), rt::RuntimeEventKind::kInput);
+      runtime.Put("x", rt::MakeFloat16Tensor({1, 2, 1}, {1, 2}), rt::RuntimeEventKind::kInput);
     if (mode == 6) {
       node.ref_input()[3] = "mask";
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {5}, std::vector<int32_t>(5, 1)));
+      runtime.Set("mask", rt::Tensor::FromInt32({5}, std::vector<int32_t>(5, 1)));
     }
     if (mode == 7) {
       node.ref_input()[3] = "mask";
-      runtime.Set("mask", rt::Tensor::FromInt32("mask", {2}, {1, 2}));
+      runtime.Set("mask", rt::Tensor::FromInt32({2}, {1, 2}));
     }
     if (mode == 8)
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "scale", std::numeric_limits<float>::infinity());
     if (mode == 9) {
       node = Node(false);
       node.ref_input()[4] = "past";
-      runtime.Set("past", rt::Tensor::FromFloat("past", {2, 1, 1, 0, 1}, {}));
+      runtime.Set("past", rt::Tensor::FromFloat({2, 1, 1, 0, 1}, {}));
     }
     if (mode == 10)
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "rotary_embedding_dim", int64_t{16});
@@ -206,9 +205,9 @@ TEST(MicrosoftAttentionKernel, RejectsUnsupportedModesTypesAndShapes) {
 TEST(MicrosoftAttentionKernel, EmptyBatch) {
   auto node = Node();
   auto runtime = Runtime();
-  runtime.Put("x", rt::Tensor::FromFloat("x", {0, 2, 1}, {}), rt::RuntimeEventKind::kInput);
+  runtime.Put("x", rt::Tensor::FromFloat({0, 2, 1}, {}), rt::RuntimeEventKind::kInput);
   node.ref_input()[4] = "past";
-  runtime.Set("past", rt::Tensor::FromFloat("past", {2, 0, 1, 2, 1}, {}));
+  runtime.Set("past", rt::Tensor::FromFloat({2, 0, 1, 2, 1}, {}));
   RunAttention(node, runtime);
   EXPECT_EQ(runtime.Get("y").shape, (rt::Shape{0, 2, 1}));
   EXPECT_EQ(runtime.Get("present").shape, (rt::Shape{2, 0, 1, 4, 1}));
@@ -218,10 +217,10 @@ TEST(MicrosoftAttentionKernel, SingleTokenPrefillAndDecode) {
   for (bool cached : {false, true}) {
     auto node = Node();
     auto runtime = Runtime();
-    runtime.Put("x", rt::Tensor::FromFloat("x", {1, 1, 1}, {2}), rt::RuntimeEventKind::kInput);
+    runtime.Put("x", rt::Tensor::FromFloat({1, 1, 1}, {2}), rt::RuntimeEventKind::kInput);
     if (cached) {
       node.ref_input()[4] = "past";
-      runtime.Set("past", rt::Tensor::FromFloat("past", {2, 1, 1, 1, 1}, {1, 2}));
+      runtime.Set("past", rt::Tensor::FromFloat({2, 1, 1, 1, 1}, {1, 2}));
     }
     RunAttention(node, runtime);
     EXPECT_NEAR(runtime.Get("y").AsFloat()[0], cached ? 2 + 2 / (1 + std::exp(-2.f)) : 4, 1.e-5);
@@ -234,7 +233,7 @@ TEST(MicrosoftAttentionKernel, FiniteFullyMaskedRowsAndCausalFilterOverride) {
   node.ref_input()[3] = "mask";
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "mask_filter_value", -1.f);
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", int64_t{1});
-  runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2}, {0, 0}));
+  runtime.Set("mask", rt::Tensor::FromInt32({1, 2}, {0, 0}));
   RunAttention(node, runtime);
   EXPECT_NEAR(runtime.Get("y").AsFloat()[0], 2, 1.e-5);
   EXPECT_NEAR(runtime.Get("y").AsFloat()[1], 2 + 2 / (1 + std::exp(-2.f)), 1.e-5);
@@ -249,17 +248,17 @@ TEST(MicrosoftAttentionKernel, LowestFiniteCausalMaskOverridesPaddingBeforeAtten
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "unidirectional", int64_t{1});
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "mask_filter_value",
                                          std::numeric_limits<float>::lowest());
-      runtime.Put("w", rt::Tensor::FromFloat("w", {1, 3}, {0, 0, 1}), rt::RuntimeEventKind::kInput);
+      runtime.Put("w", rt::Tensor::FromFloat({1, 3}, {0, 0, 1}), rt::RuntimeEventKind::kInput);
       if (rank == 1)
-        runtime.Set("mask", rt::Tensor::FromInt32("mask", {1}, {0}));
+        runtime.Set("mask", rt::Tensor::FromInt32({1}, {0}));
       else if (rank == 2)
-        runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2}, {0, 0}));
+        runtime.Set("mask", rt::Tensor::FromInt32({1, 2}, {0, 0}));
       else
-        runtime.Set("mask", rt::Tensor::FromInt32("mask", {1, 2, 2}, {0, 0, 0, 0}));
+        runtime.Set("mask", rt::Tensor::FromInt32({1, 2, 2}, {0, 0, 0, 0}));
       if (biased) {
         node.ref_input()[5] = "ab";
         runtime.Set(
-            "ab", rt::Tensor::FromFloat("ab", {1, 1, 2, 2},
+            "ab", rt::Tensor::FromFloat({1, 1, 2, 2},
                                         std::vector<float>(4, std::numeric_limits<float>::max())));
       }
       RunAttention(node, runtime);

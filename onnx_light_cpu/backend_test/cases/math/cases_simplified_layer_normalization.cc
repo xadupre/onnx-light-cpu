@@ -56,7 +56,7 @@ void RegisterCase(std::vector<TestCase> &registry, const CaseShape &shape, DataT
     auto x = MakeBenchmarkTensor(x_type, shape.x, 941);
     auto scale = MakeBenchmarkTensor(scale_type, shape.scale, 942, true);
     if (!expected) {
-      return bt::IoData{{std::move(x), std::move(scale)}, {}, {}, false};
+      return bt::IoData{{std::move(x), std::move(scale)}, {}, {}, {}, false};
     }
     const rt_ns::KernelContext ctx{rt_ns::DefaultOpset(23)};
     auto outputs = ReferenceSimplifiedLayerNormalization(x, scale, shape.axis, 1.0e-6F, stash_type,

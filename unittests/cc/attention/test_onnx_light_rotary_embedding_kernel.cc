@@ -31,12 +31,11 @@ rt_ns::KernelContext Context() { return rt_ns::KernelContext(rt_ns::OpsetId("", 
 
 TEST(OnnxLightRotaryEmbeddingKernel, SplitHalfRank4WithIndexedPositions) {
   const onnx_light_cpu::RotaryEmbeddingKernel kernel(Context());
-  const auto x =
-      rt_ns::Tensor::FromFloat("x", {1, 2, 2, 6}, {1, 2, 3, 4, 7,  8,  5, 6, 7, 8, 9,  10,
-                                                   2, 3, 4, 5, 11, 12, 6, 7, 8, 9, 13, 14});
-  const auto cos = rt_ns::Tensor::FromFloat("c", {2, 2}, {1, 1, 0, 0});
-  const auto sin = rt_ns::Tensor::FromFloat("s", {2, 2}, {0, 0, 1, 1});
-  const auto ids = rt_ns::Tensor::FromInt64("p", {1, 2}, {0, 1});
+  const auto x = rt_ns::Tensor::FromFloat(
+      {1, 2, 2, 6}, {1, 2, 3, 4, 7, 8, 5, 6, 7, 8, 9, 10, 2, 3, 4, 5, 11, 12, 6, 7, 8, 9, 13, 14});
+  const auto cos = rt_ns::Tensor::FromFloat({2, 2}, {1, 1, 0, 0});
+  const auto sin = rt_ns::Tensor::FromFloat({2, 2}, {0, 0, 1, 1});
+  const auto ids = rt_ns::Tensor::FromInt64({1, 2}, {0, 1});
   const auto y = kernel(x, cos, sin, &ids, false, 4);
   ASSERT_EQ(y.shape, x.shape);
   const std::vector<float> expected = {1, 2, 3, 4, 7,  8,  -7, -8, 5, 6, 9,  10,
@@ -48,19 +47,18 @@ TEST(OnnxLightRotaryEmbeddingKernel, InterleavedRank3PerTokenAndHalfTypes) {
   const onnx_light_cpu::RotaryEmbeddingKernel kernel(Context());
   for (const auto type :
        {rt_ns::DataType::FLOAT, rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
-    const auto tensor = [&](const char *name, const rt_ns::Shape &shape,
-                            const std::vector<float> &values) {
+    const auto tensor = [&](const rt_ns::Shape &shape, const std::vector<float> &values) {
       if (type == rt_ns::DataType::FLOAT16) {
-        return rt_ns::MakeFloat16Tensor(name, shape, values);
+        return rt_ns::MakeFloat16Tensor(shape, values);
       }
       if (type == rt_ns::DataType::BFLOAT16) {
-        return rt_ns::MakeBfloat16Tensor(name, shape, values);
+        return rt_ns::MakeBfloat16Tensor(shape, values);
       }
-      return rt_ns::Tensor::FromFloat(name, shape, values);
+      return rt_ns::Tensor::FromFloat(shape, values);
     };
-    const auto x = tensor("x", {1, 2, 4}, {1, 2, 3, 4, 5, 6, 7, 8});
-    const auto cos = tensor("c", {1, 2, 2}, {0, 0, 1, 1});
-    const auto sin = tensor("s", {1, 2, 2}, {1, 1, 0, 0});
+    const auto x = tensor({1, 2, 4}, {1, 2, 3, 4, 5, 6, 7, 8});
+    const auto cos = tensor({1, 2, 2}, {0, 0, 1, 1});
+    const auto sin = tensor({1, 2, 2}, {1, 1, 0, 0});
     const auto y = kernel(x, cos, sin, nullptr, true, 0, 1);
     EXPECT_EQ(y.data_type, x.data_type);
     EXPECT_EQ(y.shape, x.shape);
@@ -82,13 +80,13 @@ TEST(OnnxLightRotaryEmbeddingKernel, InterleavedRank3PerTokenAndHalfTypes) {
 
 TEST(OnnxLightRotaryEmbeddingKernel, MicrosoftOffsetAndInvalidPositions) {
   const onnx_light_cpu::RotaryEmbeddingKernel kernel(Context());
-  const auto x = rt_ns::Tensor::FromFloat("x", {1, 2, 2}, {1, 2, 3, 4});
-  const auto cos = rt_ns::Tensor::FromFloat("c", {3, 1}, {1, 0, 1});
-  const auto sin = rt_ns::Tensor::FromFloat("s", {3, 1}, {0, 1, 0});
-  const auto offset = rt_ns::Tensor::FromInt64("p", {1}, {1});
+  const auto x = rt_ns::Tensor::FromFloat({1, 2, 2}, {1, 2, 3, 4});
+  const auto cos = rt_ns::Tensor::FromFloat({3, 1}, {1, 0, 1});
+  const auto sin = rt_ns::Tensor::FromFloat({3, 1}, {0, 1, 0});
+  const auto offset = rt_ns::Tensor::FromInt64({1}, {1});
   const auto y = kernel(x, cos, sin, &offset, false, 0, 1, true);
   EXPECT_EQ(std::vector<float>(y.AsFloat(), y.AsFloat() + 4), (std::vector<float>{-2, 1, 3, 4}));
-  const auto invalid = rt_ns::Tensor::FromInt64("p", {1, 2}, {1, 3});
+  const auto invalid = rt_ns::Tensor::FromInt64({1, 2}, {1, 3});
   EXPECT_THROW(kernel(x, cos, sin, &invalid, false, 0, 1, true), std::invalid_argument);
   EXPECT_THROW(kernel(x, cos, sin, nullptr, false, 3, 1), std::invalid_argument);
 }
@@ -99,12 +97,12 @@ TEST(OnnxLightRotaryEmbeddingKernel, SplitHalfMatchesScalarInterleavedAcrossVect
        {rt_ns::DataType::FLOAT, rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
     const auto tensor = [&](const rt_ns::Shape &shape, const std::vector<float> &values) {
       if (type == rt_ns::DataType::FLOAT16) {
-        return rt_ns::MakeFloat16Tensor("", shape, values);
+        return rt_ns::MakeFloat16Tensor(shape, values);
       }
       if (type == rt_ns::DataType::BFLOAT16) {
-        return rt_ns::MakeBfloat16Tensor("", shape, values);
+        return rt_ns::MakeBfloat16Tensor(shape, values);
       }
-      return rt_ns::Tensor::FromFloat("", shape, values);
+      return rt_ns::Tensor::FromFloat(shape, values);
     };
     for (std::int64_t half = 1; half <= 33; ++half) {
       for (const bool rank4 : {false, true}) {
@@ -131,7 +129,7 @@ TEST(OnnxLightRotaryEmbeddingKernel, SplitHalfMatchesScalarInterleavedAcrossVect
             sin[i] = static_cast<float>(i % 19) / 23.0f;
           }
           const auto c = tensor({6, half}, cos), s = tensor({6, half}, sin);
-          const auto ids = rt_ns::Tensor::FromInt64("", {2, 3}, {5, 1, 3, 2, 0, 4});
+          const auto ids = rt_ns::Tensor::FromInt64({2, 3}, {5, 1, 3, 2, 0, 4});
           const auto actual = kernel(tensor(shape, split), c, s, &ids, false, 2 * half, 2);
           const auto expected = kernel(tensor(shape, interleaved), c, s, &ids, true, 2 * half, 2);
           const auto bytes = actual.element_size();
@@ -155,13 +153,13 @@ TEST(OnnxLightRotaryEmbeddingKernel, SplitHalfMatchesScalarInterleavedAcrossVect
 
 TEST(OnnxLightRotaryEmbeddingKernel, RejectsCacheShapeAndAcceptsEmptySequence) {
   const onnx_light_cpu::RotaryEmbeddingKernel kernel(Context());
-  const auto x = rt_ns::Tensor::FromFloat("x", {1, 1, 2}, {1, 2});
-  const auto c = rt_ns::Tensor::FromFloat("c", {1, 1, 1}, {1});
-  const auto s = rt_ns::Tensor::FromFloat("s", {1, 1, 2}, {0, 0});
+  const auto x = rt_ns::Tensor::FromFloat({1, 1, 2}, {1, 2});
+  const auto c = rt_ns::Tensor::FromFloat({1, 1, 1}, {1});
+  const auto s = rt_ns::Tensor::FromFloat({1, 1, 2}, {0, 0});
   EXPECT_THROW(kernel(x, c, s, nullptr, false, 0, 1), std::invalid_argument);
-  const auto empty = rt_ns::Tensor::FromFloat("empty", {1, 0, 2}, {});
-  const auto empty_c = rt_ns::Tensor::FromFloat("c", {1, 0, 1}, {});
-  const auto empty_s = rt_ns::Tensor::FromFloat("s", {1, 0, 1}, {});
+  const auto empty = rt_ns::Tensor::FromFloat({1, 0, 2}, {});
+  const auto empty_c = rt_ns::Tensor::FromFloat({1, 0, 1}, {});
+  const auto empty_s = rt_ns::Tensor::FromFloat({1, 0, 1}, {});
   const auto result = kernel(empty, empty_c, empty_s, nullptr, false, 0, 1);
   EXPECT_EQ(result.shape, empty.shape);
   EXPECT_EQ(result.size_bytes(), 0);
@@ -198,10 +196,10 @@ TEST(OnnxLightRotaryEmbeddingKernel, BothDomainsDispatchAndInferSymbolicShape) {
               ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate::Exact(int64_t{0}));
 
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::OpsetId(domain, microsoft ? 1 : 23)));
-    runtime.Set("x", rt_ns::Tensor::FromFloat("x", {1, 2, 2}, {1, 2, 3, 4}));
-    runtime.Set("p", rt_ns::Tensor::FromInt64("p", {1, 2}, {0, 1}));
-    runtime.Set("c", rt_ns::Tensor::FromFloat("c", {3, 1}, {1, 0, 1}));
-    runtime.Set("s", rt_ns::Tensor::FromFloat("s", {3, 1}, {0, 1, 0}));
+    runtime.Set("x", rt_ns::Tensor::FromFloat({1, 2, 2}, {1, 2, 3, 4}));
+    runtime.Set("p", rt_ns::Tensor::FromInt64({1, 2}, {0, 1}));
+    runtime.Set("c", rt_ns::Tensor::FromFloat({3, 1}, {1, 0, 1}));
+    runtime.Set("s", rt_ns::Tensor::FromFloat({3, 1}, {0, 1, 0}));
     ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(runtime, domain, "RotaryEmbedding"));
     rt_ns::RunNode(node, runtime);
     const auto &y = runtime.Get("y");

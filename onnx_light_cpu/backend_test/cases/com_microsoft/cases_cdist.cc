@@ -77,7 +77,7 @@ void RegisterCpuCDistCases(std::vector<TestCase> &registry, TestMode mode) {
                    Tensor a = MakeBenchmarkTensor(data_type, {shape.m, shape.n}, 987654321ULL);
                    Tensor b = MakeBenchmarkTensor(data_type, {shape.k, shape.n}, 246813579ULL);
                    if (!generate_expected_outputs) {
-                     return IoData{{std::move(a), std::move(b)}, {}, {}, false};
+                     return IoData{{std::move(a), std::move(b)}, {}, {}, {}, false};
                    }
                    const CDistKernel kernel{KernelContext{microsoft_opset}};
                    Tensor c = kernel(a, b, metric);
@@ -96,8 +96,8 @@ void RegisterCpuCDistCases(std::vector<TestCase> &registry, TestMode mode) {
       registry, MakeCDistNode(""), "test_cpu_cdist_default_metric_float32",
       {DefaultOpset(13), microsoft_opset},
       [=]() -> IoData {
-        Tensor a = Tensor::FromFloat("", {3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
-        Tensor b = Tensor::FromFloat("", {2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
+        Tensor a = Tensor::FromFloat({3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+        Tensor b = Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
         const NaiveCDistKernel kernel{KernelContext{microsoft_opset}};
         return IoData{{a, b}, {kernel(a, b, "sqeuclidean")}};
       },
@@ -107,8 +107,8 @@ void RegisterCpuCDistCases(std::vector<TestCase> &registry, TestMode mode) {
       registry, MakeCDistNode("sqeuclidean"), "test_cpu_cdist_sqeuclidean_float64",
       {DefaultOpset(13), microsoft_opset},
       [=]() -> IoData {
-        Tensor a = Tensor::FromDouble("", {3, 2}, {0.0, 0.0, 1.0, 1.0, 2.0, 2.0});
-        Tensor b = Tensor::FromDouble("", {2, 2}, {0.0, 0.0, 1.0, 0.0});
+        Tensor a = Tensor::FromDouble({3, 2}, {0.0, 0.0, 1.0, 1.0, 2.0, 2.0});
+        Tensor b = Tensor::FromDouble({2, 2}, {0.0, 0.0, 1.0, 0.0});
         const NaiveCDistKernel kernel{KernelContext{microsoft_opset}};
         return IoData{{a, b}, {kernel(a, b, "sqeuclidean")}};
       },
@@ -118,8 +118,8 @@ void RegisterCpuCDistCases(std::vector<TestCase> &registry, TestMode mode) {
       registry, MakeCDistNode("euclidean"), "test_cpu_cdist_euclidean_float32",
       {DefaultOpset(13), microsoft_opset},
       [=]() -> IoData {
-        Tensor a = Tensor::FromFloat("", {3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
-        Tensor b = Tensor::FromFloat("", {2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
+        Tensor a = Tensor::FromFloat({3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+        Tensor b = Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
         const NaiveCDistKernel kernel{KernelContext{microsoft_opset}};
         return IoData{{a, b}, {kernel(a, b, "euclidean")}};
       },
@@ -130,8 +130,8 @@ void RegisterCpuCDistCases(std::vector<TestCase> &registry, TestMode mode) {
       {DefaultOpset(13), microsoft_opset},
       [=]() -> IoData {
         Tensor a = Tensor::FromDouble(
-            "", {4, 3}, {1.0, 2.0, 3.0, -1.0, 0.5, 2.5, 0.0, 0.0, 0.0, 3.0, 3.0, 3.0});
-        Tensor b = Tensor::FromDouble("", {2, 3}, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
+            {4, 3}, {1.0, 2.0, 3.0, -1.0, 0.5, 2.5, 0.0, 0.0, 0.0, 3.0, 3.0, 3.0});
+        Tensor b = Tensor::FromDouble({2, 3}, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
         const NaiveCDistKernel kernel{KernelContext{microsoft_opset}};
         return IoData{{a, b}, {kernel(a, b, "euclidean")}};
       },

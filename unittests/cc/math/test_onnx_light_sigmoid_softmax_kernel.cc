@@ -26,13 +26,13 @@ rt::KernelContext Context() { return rt::KernelContext(rt::OpsetId(std::string()
 rt::Tensor ActivationTensor(rt::DataType type, const rt::Shape &shape,
                             const std::vector<double> &values) {
   if (type == rt::DataType::DOUBLE) {
-    return rt::Tensor::FromDouble("", shape, values);
+    return rt::Tensor::FromDouble(shape, values);
   }
   if (type == rt::DataType::FLOAT) {
     std::vector<float> converted(values.size());
     std::transform(values.begin(), values.end(), converted.begin(),
                    [](double value) { return static_cast<float>(value); });
-    return rt::Tensor::FromFloat("", shape, converted);
+    return rt::Tensor::FromFloat(shape, converted);
   }
   auto tensor = rt::MakeOutputTensor(static_cast<std::int32_t>(type), shape,
                                      values.size() * sizeof(std::uint16_t), nullptr);
@@ -183,7 +183,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SigmoidMatchesReferenceIncludingTailsAndAlia
   const onnx_light_cpu::SigmoidKernel kernel(Context());
   for (std::int64_t count : {0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 1023, 1024, 1025}) {
     const auto values = Values(static_cast<std::size_t>(count));
-    auto input = rt::Tensor::FromFloat("", {count}, values);
+    auto input = rt::Tensor::FromFloat({count}, values);
     kernel(input, input);
     for (std::int64_t index = 0; index < count; ++index) {
       const double expected = 1.0 / (1.0 + std::exp(-static_cast<double>(values[index])));
@@ -197,16 +197,16 @@ TEST(OnnxLightSigmoidSoftmaxKernel, RejectsUndersizedBorrowedAndPreallocatedBuff
   const onnx_light_cpu::SoftmaxKernel softmax(Context());
   std::vector<float> input_storage = {1.0f, 2.0f};
   const auto *input_bytes = reinterpret_cast<const std::uint8_t *>(input_storage.data());
-  const auto undersized_input = rt::Tensor::Borrow(
-      "input", rt::DataType::FLOAT, {2, 2}, input_bytes, input_storage.size() * sizeof(float));
+  const auto undersized_input = rt::Tensor::Borrow(rt::DataType::FLOAT, {2, 2}, input_bytes,
+                                                   input_storage.size() * sizeof(float));
   EXPECT_THROW(sigmoid(undersized_input), std::invalid_argument);
   EXPECT_THROW(softmax(undersized_input, -1), std::invalid_argument);
 
-  const auto input = rt::Tensor::FromFloat("input", {2}, input_storage);
+  const auto input = rt::Tensor::FromFloat({2}, input_storage);
   std::vector<float> output_storage(1);
   auto undersized_output = rt::Tensor::Borrow(
-      "output", rt::DataType::FLOAT, {2},
-      reinterpret_cast<const std::uint8_t *>(output_storage.data()), sizeof(float));
+      rt::DataType::FLOAT, {2}, reinterpret_cast<const std::uint8_t *>(output_storage.data()),
+      sizeof(float));
   EXPECT_THROW(sigmoid(input, undersized_output), std::invalid_argument);
   EXPECT_THROW(softmax(input, -1, undersized_output), std::invalid_argument);
 }
@@ -216,7 +216,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SoftmaxMatchesReferenceIncludingTailsAndAlia
   for (std::int64_t columns : {1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 1023, 1025}) {
     constexpr std::int64_t rows = 3;
     const auto values = Values(static_cast<std::size_t>(rows * columns));
-    auto input = rt::Tensor::FromFloat("", {rows, columns}, values);
+    auto input = rt::Tensor::FromFloat({rows, columns}, values);
     kernel(input, -1, input);
     for (std::int64_t row = 0; row < rows; ++row) {
       const auto begin = values.begin() + row * columns;
@@ -237,7 +237,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SoftmaxMatchesReferenceIncludingTailsAndAlia
 TEST(OnnxLightSigmoidSoftmaxKernel, SpecialValues) {
   const float inf = std::numeric_limits<float>::infinity();
   const float nan = std::numeric_limits<float>::quiet_NaN();
-  auto input = rt::Tensor::FromFloat("", {9}, {-inf, inf, nan, -0.0f, 0, -100, 100, 1, -1});
+  auto input = rt::Tensor::FromFloat({9}, {-inf, inf, nan, -0.0f, 0, -100, 100, 1, -1});
   const auto sigmoid = onnx_light_cpu::SigmoidKernel(Context())(input);
   EXPECT_EQ(sigmoid.AsFloat()[0], 0.0f);
   EXPECT_EQ(sigmoid.AsFloat()[1], 1.0f);
@@ -245,7 +245,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SpecialValues) {
   EXPECT_NEAR(sigmoid.AsFloat()[3], 0.5f, 1e-7f);
   EXPECT_NEAR(sigmoid.AsFloat()[4], 0.5f, 1e-7f);
 
-  input = rt::Tensor::FromFloat("", {3, 3}, {0, -inf, 0, -inf, -inf, -inf, 0, nan, 1});
+  input = rt::Tensor::FromFloat({3, 3}, {0, -inf, 0, -inf, -inf, -inf, 0, nan, 1});
   const auto softmax = onnx_light_cpu::SoftmaxKernel(Context())(input, -1);
   EXPECT_EQ(softmax.AsFloat()[0], 0.5f);
   EXPECT_EQ(softmax.AsFloat()[1], 0.0f);
@@ -268,7 +268,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SigmoidExtremeValuesInEveryTail) {
     for (std::size_t index = 0; index < values.size(); ++index) {
       values[index] = extremes[(index + count) % extremes.size()];
     }
-    auto input = rt::Tensor::FromFloat("", {count}, values);
+    auto input = rt::Tensor::FromFloat({count}, values);
     kernel(input, input);
     for (std::size_t index = 0; index < values.size(); ++index) {
       SCOPED_TRACE(std::to_string(count) + "," + std::to_string(index));
@@ -290,7 +290,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SigmoidExtremeValuesInEveryTail) {
 TEST(OnnxLightSigmoidSoftmaxKernel, SigmoidNearZeroSweepBoundariesAndEveryTail) {
   const onnx_light_cpu::SigmoidKernel kernel(Context());
   const auto check = [&kernel](const std::vector<float> &values) {
-    auto input = rt::Tensor::FromFloat("", {static_cast<std::int64_t>(values.size())}, values);
+    auto input = rt::Tensor::FromFloat({static_cast<std::int64_t>(values.size())}, values);
     const auto output = kernel(input);
     kernel(input, input);
     for (std::size_t index = 0; index < values.size(); ++index) {
@@ -357,7 +357,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SoftmaxExtremeRowsIncludingTails) {
     values[2 * columns - 1] = nan;
     values[3 * columns - 1] = inf;
     values[5 * columns - 1] = std::numeric_limits<float>::max();
-    auto input = rt::Tensor::FromFloat("", {rows, columns}, values);
+    auto input = rt::Tensor::FromFloat({rows, columns}, values);
     kernel(input, -1, input);
     for (std::int64_t row = 0; row < rows; ++row) {
       const auto begin = values.begin() + row * columns;
@@ -395,8 +395,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SoftmaxRowSpanBoundaryIncludingTails) {
             -spans[row] * (static_cast<float>(column) / static_cast<float>(columns - 1));
       }
     }
-    auto input =
-        rt::Tensor::FromFloat("", {static_cast<std::int64_t>(spans.size()), columns}, values);
+    auto input = rt::Tensor::FromFloat({static_cast<std::int64_t>(spans.size()), columns}, values);
     const auto expected = SoftmaxReference(input, -1, 13);
     const auto output = kernel(input, -1);
     kernel(input, -1, input);
@@ -540,13 +539,13 @@ TEST(OnnxLightSigmoidSoftmaxKernel, UsesRuntimeExecutorForLargeInputs) {
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
-  const auto small = rt::Tensor::FromFloat("", {1, 17}, Values(17));
+  const auto small = rt::Tensor::FromFloat({1, 17}, Values(17));
   const onnx_light_cpu::SigmoidKernel sigmoid(Context());
   const onnx_light_cpu::SoftmaxKernel softmax(Context());
   sigmoid(small);
   softmax(small, -1);
   EXPECT_EQ(executor.dispatches, 0);
-  const auto large = rt::Tensor::FromFloat("", {256, 1025}, Values(256 * 1025));
+  const auto large = rt::Tensor::FromFloat({256, 1025}, Values(256 * 1025));
   view.effective_threads = 1;
   const auto expected_sigmoid = sigmoid(large);
   const auto expected_softmax = softmax(large, -1);
@@ -592,7 +591,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, SmallSigmoidUsesBoundedTeams) {
   const onnx_light_cpu::SigmoidKernel sigmoid(Context());
   for (std::int64_t count : {32767, 32768, 49151, 49152, 65535, 65536, 98303, 98304, 131072}) {
     executor = {};
-    const auto input = rt::Tensor::FromFloat("", {count}, Values(count));
+    const auto input = rt::Tensor::FromFloat({count}, Values(count));
     sigmoid(input);
     if (count < 32768) {
       EXPECT_EQ(executor.dispatches, 0);
@@ -618,7 +617,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, RegisteredFloat64UsesFusedAvx2Implementation
   for (std::int64_t columns : {1, 3, 4, 5, 7, 8, 9, 1023, 1024, 1025}) {
     const auto floats = Values(3 * columns);
     const std::vector<double> values(floats.begin(), floats.end());
-    const auto input = rt::Tensor::FromDouble("", {3, columns}, values);
+    const auto input = rt::Tensor::FromDouble({3, columns}, values);
     std::vector<double> expected(values.size());
     ml_cpu_compute::SigmoidFloat64_AVX2_FMA(values.data(), expected.data(), values.size());
     const auto sigmoid = onnx_light_cpu::SigmoidKernel(Context())(input);
@@ -669,7 +668,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, CacheSizedAvx2SoftmaxUsesAtMostTwoWorkers) {
   const onnx_light_cpu::SoftmaxKernel softmax(Context());
   for (std::int64_t rows : {1, 31, 32, 64, 128, 255, 256}) {
     executor = {};
-    const auto input = rt::Tensor::FromFloat("", {rows, 1024}, Values(rows * 1024));
+    const auto input = rt::Tensor::FromFloat({rows, 1024}, Values(rows * 1024));
     softmax(input, -1);
     if (rows < 32) {
       EXPECT_EQ(executor.dispatches, 0) << rows;
@@ -696,7 +695,7 @@ TEST(OnnxLightSigmoidSoftmaxKernel, RegisteredFloat32UsesFusedAvx2Implementation
   for (std::int64_t columns : {7, 8, 9, 15, 16, 17, 1023, 1024, 1025}) {
     constexpr std::int64_t rows = 3;
     const auto values = Values(static_cast<std::size_t>(rows * columns));
-    const auto input = rt::Tensor::FromFloat("", {rows, columns}, values);
+    const auto input = rt::Tensor::FromFloat({rows, columns}, values);
     std::vector<float> expected(values.size());
     ml_cpu_compute::SigmoidFloat32_AVX2_FMA(values.data(), expected.data(), expected.size());
     const auto sigmoid_output = sigmoid(input);

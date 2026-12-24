@@ -227,7 +227,7 @@ Tensor SelectStrings(const Tensor &condition, const Tensor &x, const Tensor &y) 
                                                   ? xs[static_cast<std::size_t>(offsets[1])]
                                                   : ys[static_cast<std::size_t>(offsets[2])];
   }
-  return Tensor::MakeString("", plan.shape, std::move(values));
+  return Tensor::MakeString(plan.shape, std::move(values));
 }
 
 } // namespace

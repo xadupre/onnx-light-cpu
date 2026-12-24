@@ -57,7 +57,7 @@ TEST(MicrosoftLinearAttentionKernel, NaiveReferenceCoversMicrosoftContract) {
                   for (auto &value : values) {
                     value *= 0.1f;
                   }
-                  return Tensor::FromFloat("", shape, values);
+                  return Tensor::FromFloat(shape, values);
                 };
                 const Tensor query = make_tensor({2, sequence, heads[0] * 4}, 1);
                 const Tensor key = make_tensor({2, sequence, heads[1] * 4}, 2);
@@ -105,11 +105,11 @@ TEST(MicrosoftLinearAttentionKernel, NaiveAndDefaultDispatchAreIndependent) {
   AddAttribute(node, "chunk_size", std::int64_t{1});
   // Omitted update_rule and scale must use the Microsoft defaults.
   rt_ns::RuntimeContext runtime{rt_ns::KernelContext{rt_ns::OpsetId("com.microsoft", 1)}};
-  runtime.Set("query", Tensor::FromFloat("", {1, 1, 2}, {0.2f, 0.3f}));
-  runtime.Set("key", Tensor::FromFloat("", {1, 1, 2}, {0.1f, 0.4f}));
-  runtime.Set("value", Tensor::FromFloat("", {1, 1, 2}, {0.5f, 0.6f}));
-  runtime.Set("decay", Tensor::FromFloat("", {1, 1, 2}, {-0.1f, -0.2f}));
-  runtime.Set("beta", Tensor::FromFloat("", {1, 1, 1}, {0.5f}));
+  runtime.Set("query", Tensor::FromFloat({1, 1, 2}, {0.2f, 0.3f}));
+  runtime.Set("key", Tensor::FromFloat({1, 1, 2}, {0.1f, 0.4f}));
+  runtime.Set("value", Tensor::FromFloat({1, 1, 2}, {0.5f, 0.6f}));
+  runtime.Set("decay", Tensor::FromFloat({1, 1, 2}, {-0.1f, -0.2f}));
+  runtime.Set("beta", Tensor::FromFloat({1, 1, 1}, {0.5f}));
 
   onnx_light_cpu::RegisterAllKernels();
   auto optimized = rt_ns::KernelDispatchTable().at("com.microsoft:LinearAttention")(
@@ -145,11 +145,11 @@ TEST(MicrosoftLinearAttentionKernel, NaiveRejectsUnsupportedInputsAndOutputs) {
   attributes.update_rule = "linear";
   attributes.query_heads = 1;
   attributes.key_value_heads = 1;
-  const Tensor input = Tensor::FromFloat("", {1, 1, 1}, {1.0f});
+  const Tensor input = Tensor::FromFloat({1, 1, 1}, {1.0f});
   attributes.state_window = 8;
   EXPECT_THROW((void)naive(input, input, input, attributes), std::invalid_argument);
   attributes.state_window = 0;
-  const Tensor half = rt_ns::MakeFloat16Tensor("", {1, 1, 1}, {1.0f});
+  const Tensor half = rt_ns::MakeFloat16Tensor({1, 1, 1}, {1.0f});
   EXPECT_THROW((void)naive(half, half, half, attributes), std::invalid_argument);
   attributes.update_rule = "gated_delta";
   EXPECT_THROW((void)naive(input, input, input, attributes), std::invalid_argument);
@@ -174,10 +174,10 @@ TEST(MicrosoftLinearAttentionKernel, NaiveRejectsReferenceAllocationOverflow) {
   attributes.query_heads = 1;
   attributes.key_value_heads = 1;
   const std::int64_t hidden = std::int64_t{1} << 31;
-  const Tensor input = Tensor::FromFloat("", {1, 0, hidden}, {});
+  const Tensor input = Tensor::FromFloat({1, 0, hidden}, {});
   // Empty activations need no allocation, but the state would require 2^64 bytes.
   EXPECT_THROW((void)naive(input, input, input, attributes), std::invalid_argument);
-  const Tensor value = Tensor::FromFloat("", {1, 0, hidden * 2}, {});
+  const Tensor value = Tensor::FromFloat({1, 0, hidden * 2}, {});
   // The reference's signed state element count would also overflow.
   EXPECT_THROW((void)naive(input, input, value, attributes), std::invalid_argument);
 }
@@ -190,9 +190,9 @@ TEST(MicrosoftLinearAttentionKernel, SupportsInverseGroupingAndSharedKeyHeads) {
   attributes.key_value_heads = 2;
   attributes.scale = 1.0f;
 
-  const Tensor query = Tensor::FromFloat("query", {1, 1, 2}, {2.0f, 3.0f});
-  const Tensor key = Tensor::FromFloat("key", {1, 1, 2}, {1.0f, 1.0f});
-  const Tensor value = Tensor::FromFloat("value", {1, 1, 2}, {5.0f, 4.0f});
+  const Tensor query = Tensor::FromFloat({1, 1, 2}, {2.0f, 3.0f});
+  const Tensor key = Tensor::FromFloat({1, 1, 2}, {1.0f, 1.0f});
+  const Tensor value = Tensor::FromFloat({1, 1, 2}, {5.0f, 4.0f});
   const auto result = kernel(query, key, value, attributes);
 
   EXPECT_EQ(result.output.shape, (rt_ns::Shape{1, 1, 2}));
@@ -208,7 +208,7 @@ TEST(MicrosoftLinearAttentionKernel, RejectsUnsupportedStateWindow) {
   attributes.query_heads = 1;
   attributes.key_value_heads = 1;
   attributes.state_window = 8;
-  const Tensor input = Tensor::FromFloat("input", {1, 1, 1}, {1.0f});
+  const Tensor input = Tensor::FromFloat({1, 1, 1}, {1.0f});
   EXPECT_THROW((void)kernel(input, input, input, attributes), std::invalid_argument);
 }
 
@@ -218,7 +218,7 @@ TEST(MicrosoftLinearAttentionKernel, RejectsNonFloatActivations) {
   attributes.update_rule = "linear";
   attributes.query_heads = 1;
   attributes.key_value_heads = 1;
-  const Tensor input = rt_ns::MakeFloat16Tensor("input", {1, 1, 1}, {1.0f});
+  const Tensor input = rt_ns::MakeFloat16Tensor({1, 1, 1}, {1.0f});
   EXPECT_THROW((void)kernel(input, input, input, attributes), std::invalid_argument);
 }
 

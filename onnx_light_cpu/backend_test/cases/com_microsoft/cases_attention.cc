@@ -47,22 +47,21 @@ void RegisterCpuMicrosoftAttentionCases(std::vector<TestCase> &registry, TestMod
         registry, node, "test_cpu_ms_attention_float_mode_" + std::to_string(variant),
         {rt::DefaultOpset(13), rt::OpsetId(kMicrosoftDomain, 1)},
         [=]() -> bt::IoData {
-          std::vector<Tensor> inputs{
-              Tensor::FromFloat("x", {b, s, 1},
-                                b && s ? std::vector<float>{1, 2} : std::vector<float>{}),
-              Tensor::FromFloat("w", {1, 3}, {1, 1, 2})};
+          std::vector<Tensor> inputs{Tensor::FromFloat({b, s, 1}, b && s ? std::vector<float>{1, 2}
+                                                                         : std::vector<float>{}),
+                                     Tensor::FromFloat({1, 3}, {1, 1, 2})};
           if (variant == 2)
-            inputs.push_back(Tensor::FromInt32("mask", {1}, {1}));
+            inputs.push_back(Tensor::FromInt32({1}, {1}));
           if (variant == 3)
-            inputs.push_back(Tensor::FromInt32("mask", {2}, {2, 1}));
+            inputs.push_back(Tensor::FromInt32({2}, {2, 1}));
           if (variant == 4)
-            inputs.push_back(Tensor::FromInt32("mask", {1, 2}, {1, 0}));
+            inputs.push_back(Tensor::FromInt32({1, 2}, {1, 0}));
           if (variant == 5)
-            inputs.push_back(Tensor::FromInt32("mask", {1, 2, 2}, {1, 0, 1, 0}));
+            inputs.push_back(Tensor::FromInt32({1, 2, 2}, {1, 0, 1, 0}));
           if (variant == 6)
-            inputs.push_back(Tensor::FromInt32("mask", {1, 1, 2, 2}, {1, 0, 1, 0}));
+            inputs.push_back(Tensor::FromInt32({1, 1, 2, 2}, {1, 0, 1, 0}));
           if (variant == 7)
-            inputs.push_back(Tensor::FromFloat("past", {2, 1, 1, 1, 1}, {0, 8}));
+            inputs.push_back(Tensor::FromFloat({2, 1, 1, 1, 1}, {0, 8}));
           std::vector<float> y;
           if (b && s) {
             y = {2 + 2 / (1 + std::exp(-1.f)), 2 + 2 / (1 + std::exp(-2.f))};
@@ -78,10 +77,9 @@ void RegisterCpuMicrosoftAttentionCases(std::vector<TestCase> &registry, TestMod
           const auto present = variant == 7 ? std::vector<float>{0, 1, 2, 8, 2, 4}
                                : b && s     ? std::vector<float>{1, 2, 2, 4}
                                             : std::vector<float>{};
-          return {
-              std::move(inputs),
-              {Tensor::FromFloat("y", {b, s, 1}, y),
-               Tensor::FromFloat("present", {2, b, 1, s + (variant == 7 ? 1 : 0), 1}, present)}};
+          return {std::move(inputs),
+                  {Tensor::FromFloat({b, s, 1}, y),
+                   Tensor::FromFloat({2, b, 1, s + (variant == 7 ? 1 : 0), 1}, present)}};
         },
         "backend-test", bt::TestCaseTag::AI_RT);
   }
@@ -106,18 +104,17 @@ void RegisterCpuMicrosoftAttentionCases(std::vector<TestCase> &registry, TestMod
           const float first = 3 * std::exp(1.f) / (1 + 3 * std::exp(1.f));
           const float second = 1 / (1 + std::exp(-2.f));
           std::vector<Tensor> outputs{Tensor::FromFloat(
-              "y", {1, 2, unequal ? 2 : 1},
+              {1, 2, unequal ? 2 : 1},
               unequal
                   ? std::vector<float>{3 + 2 * first, 5 + 3 * first, 3 + 2 * second, 5 + 3 * second}
                   : std::vector<float>{3 + 2 * first, 3 + 2 * second})};
           if (!unequal)
-            outputs.push_back(Tensor::FromFloat("present", {2, 1, 1, 2, 1}, {1, 2, 3, 5}));
-          return {{Tensor::FromFloat("x", {1, 2, 1}, {1, 2}),
-                   Tensor::FromFloat("w", {1, width},
-                                     unequal ? std::vector<float>{1, 1, 2, 3}
-                                             : std::vector<float>{1, 1, 2}),
-                   Tensor::FromFloat("bias", {width}, bias),
-                   Tensor::FromFloat("attention_bias", {1, 1, 2, 2}, {0, std::log(3.f), 0, 0})},
+            outputs.push_back(Tensor::FromFloat({2, 1, 1, 2, 1}, {1, 2, 3, 5}));
+          return {{Tensor::FromFloat({1, 2, 1}, {1, 2}),
+                   Tensor::FromFloat({1, width}, unequal ? std::vector<float>{1, 1, 2, 3}
+                                                         : std::vector<float>{1, 1, 2}),
+                   Tensor::FromFloat({width}, bias),
+                   Tensor::FromFloat({1, 1, 2, 2}, {0, std::log(3.f), 0, 0})},
                   std::move(outputs)};
         },
         "backend-test", bt::TestCaseTag::AI_RT);
@@ -142,11 +139,10 @@ void RegisterCpuMicrosoftAttentionCases(std::vector<TestCase> &registry, TestMod
             y[i] = bias[64 + i % 32];
             present[s * 32 + i] = bias[64 + (i / (s * 8)) * 8 + i % 8];
           }
-          return {{Tensor::FromFloat("x", {1, s, 32}, std::vector<float>(s * 32, 1.f)),
-                   Tensor::FromFloat("w", {32, 96}, std::vector<float>(32 * 96, 0.f)),
-                   Tensor::FromFloat("bias", {96}, bias)},
-                  {Tensor::FromFloat("y", {1, s, 32}, y),
-                   Tensor::FromFloat("present", {2, 1, 4, s, 8}, present)}};
+          return {{Tensor::FromFloat({1, s, 32}, std::vector<float>(s * 32, 1.f)),
+                   Tensor::FromFloat({32, 96}, std::vector<float>(32 * 96, 0.f)),
+                   Tensor::FromFloat({96}, bias)},
+                  {Tensor::FromFloat({1, s, 32}, y), Tensor::FromFloat({2, 1, 4, s, 8}, present)}};
         },
         "backend-test", bt::TestCaseTag::AI_RT);
   }

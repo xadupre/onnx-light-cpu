@@ -37,19 +37,18 @@ inline ONNX_LIGHT_NAMESPACE::core::runtime::Tensors ReferenceSimplifiedLayerNorm
   for (std::int64_t i = axis; i < static_cast<std::int64_t>(x.shape.size()); ++i) {
     axes.push_back(i);
   }
-  const auto axes_tensor =
-      rt::Tensor::FromInt64("axes", {static_cast<std::int64_t>(axes.size())}, axes);
+  const auto axes_tensor = rt::Tensor::FromInt64({static_cast<std::int64_t>(axes.size())}, axes);
   const auto input = cast(x, work_type);
-  const auto epsilon_tensor = cast(rt::Tensor::FromFloat("epsilon", {}, {epsilon}), work_type);
+  const auto epsilon_tensor = cast(rt::Tensor::FromFloat({}, {epsilon}), work_type);
   const auto squares = mul(input, input);
   // The builtin ReduceMean is FLOAT-only; ReduceSum also implements DOUBLE.
   const auto mean_square =
       work_type == static_cast<std::int32_t>(rt::DataType::DOUBLE)
           ? div(sum(squares, axes_tensor),
-                cast(rt::Tensor::FromInt64("width", {},
-                                           {x.shape.product(static_cast<std::size_t>(axis),
-                                                            x.shape.size(), "reference width")}),
-                     work_type))
+                cast(
+                    rt::Tensor::FromInt64({}, {x.shape.product(static_cast<std::size_t>(axis),
+                                                               x.shape.size(), "reference width")}),
+                    work_type))
           : mean(squares, axes_tensor);
   const auto inverse = reciprocal(sqrt(add(mean_square, epsilon_tensor)));
   rt::Tensors outputs{cast(mul(mul(input, inverse), cast(scale, work_type)), scale.data_type)};

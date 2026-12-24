@@ -61,7 +61,7 @@ bt_ns::IoData BuildData(int64_t tokens, int64_t hidden, int64_t intermediate, in
       MakeBenchmarkTensor(type, {experts, hidden}, 1006),
   };
   if (!generate_expected_outputs) {
-    return bt_ns::IoData{std::move(inputs), {}, {}, false};
+    return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
   }
   auto build_data = [&]() {
     const rt_ns::KernelContext ctx{rt_ns::OpsetId(kMicrosoftDomain, 1)};
@@ -88,7 +88,7 @@ bt_ns::IoData BuildQwen35ActiveExpertsData(DataType type, bool generate_expected
       MakeBenchmarkTensor(type, {kActiveExperts, kHidden, kIntermediate}, 2004),
   };
   if (!generate_expected_outputs) {
-    return bt_ns::IoData{std::move(inputs), {}, {}, false};
+    return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
   }
   auto build_data = [&]() {
     const rt_ns::KernelContext ctx{rt_ns::OpsetId(kMicrosoftDomain, 1)};

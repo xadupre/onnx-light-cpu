@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     rt::RuntimeContext runtime(rt::KernelContext(rt::DefaultOpset(opset_version)));
     rt::RegisterModelFunctions(model, runtime);
 
-    runtime.Set(input_name, rt::Tensor::FromFloat(input_name, {4}, {-1.0f, 2.0f, -3.5f, 4.0f}),
+    runtime.Set(input_name, rt::Tensor::FromFloat({4}, {-1.0f, 2.0f, -3.5f, 4.0f}),
                 rt::RuntimeEventKind::kInput);
     rt::RuntimeSession session(model);
     runtime.set_kernel_usage_enabled(true);
@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     }
 
     const float *values = outputs[0].AsFloat();
-    std::cout << outputs[0].name << " = [";
+    std::cout << model.ref_graph().output(0).name() << " = [";
     for (std::size_t index = 0; index < 4; ++index) {
       std::cout << (index == 0 ? "" : ", ") << values[index];
     }

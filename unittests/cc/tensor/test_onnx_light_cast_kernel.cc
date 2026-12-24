@@ -63,7 +63,7 @@ template <typename T>
 Tensor RawTensor(int32_t type, const Shape &shape, const std::vector<T> &values) {
   std::vector<std::uint8_t> bytes(values.size() * sizeof(T));
   std::memcpy(bytes.data(), values.data(), bytes.size());
-  return Tensor("expected", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 void Compare(const Tensor &data, int32_t to, bool saturate = true) {
@@ -88,7 +88,7 @@ TEST(OnnxLightCastKernel, AllBuiltinNumericPairsScalarsEmptyAndTails) {
       values[i] = static_cast<double>(i % 128);
     }
     for (const Shape &shape : {Shape{count}, Shape{1, count, 1}}) {
-      const Tensor seed = Tensor::From<double>("data", shape, values);
+      const Tensor seed = Tensor::From<double>(shape, values);
       for (DataType from : kBuiltinNumeric) {
         SCOPED_TRACE(static_cast<int>(from));
         const Tensor input = builtin(seed, from);
@@ -99,7 +99,7 @@ TEST(OnnxLightCastKernel, AllBuiltinNumericPairsScalarsEmptyAndTails) {
     }
   }
   for (DataType from : kBuiltinNumeric) {
-    const Tensor input = builtin(Tensor::From<double>("data", {}, {17}), from);
+    const Tensor input = builtin(Tensor::From<double>({}, {17}), from);
     for (DataType to : kBuiltinNumeric) {
       Compare(input, to);
     }
@@ -107,13 +107,13 @@ TEST(OnnxLightCastKernel, AllBuiltinNumericPairsScalarsEmptyAndTails) {
 }
 
 TEST(OnnxLightCastKernel, SignedFractionalAndModularNarrowingMatchesBuiltin) {
-  const Tensor input = Tensor::From<double>("data", {13},
-                                            {-65537.5, -32769, -257.5, -129, -127.75, -1.5, -0.0,
-                                             0.0, 1.5, 127.75, 255.75, 32768.5, 65537.5});
+  const Tensor input =
+      Tensor::From<double>({13}, {-65537.5, -32769, -257.5, -129, -127.75, -1.5, -0.0, 0.0, 1.5,
+                                  127.75, 255.75, 32768.5, 65537.5});
   for (DataType to : kBuiltinNumeric) {
     Compare(input, to);
   }
-  const Tensor small = Tensor::From<float>("data", {7}, {-127.5f, -1.5f, -0.0f, 0, 1.5f, 7, 127});
+  const Tensor small = Tensor::From<float>({7}, {-127.5f, -1.5f, -0.0f, 0, 1.5f, 7, 127});
   BuiltinCast builtin(MakeCtx());
   for (DataType from : {DataType::FLOAT, DataType::FLOAT16, DataType::BFLOAT16}) {
     for (DataType to : kBuiltinNumeric) {
@@ -124,37 +124,32 @@ TEST(OnnxLightCastKernel, SignedFractionalAndModularNarrowingMatchesBuiltin) {
 
 TEST(OnnxLightCastKernel, IntegerExtremaNeverPassThroughDouble) {
   onnx_light_cpu::CastKernel kernel(MakeCtx());
-  const Tensor input = Tensor::From<int64_t>("data", {8},
-                                             {INT64_MIN, INT64_MIN + 1, -9007199254740993LL, -1, 0,
-                                              9007199254740993LL, INT64_MAX - 1, INT64_MAX});
-  Equal(kernel(input, DataType::INT32),
-        Tensor::From<int32_t>("expected", {8}, {0, 1, -1, -1, 0, 1, -2, -1}));
+  const Tensor input =
+      Tensor::From<int64_t>({8}, {INT64_MIN, INT64_MIN + 1, -9007199254740993LL, -1, 0,
+                                  9007199254740993LL, INT64_MAX - 1, INT64_MAX});
+  Equal(kernel(input, DataType::INT32), Tensor::From<int32_t>({8}, {0, 1, -1, -1, 0, 1, -2, -1}));
   Equal(kernel(input, DataType::UINT64),
-        Tensor::From<uint64_t>("expected", {8},
-                               {0x8000000000000000ULL, 0x8000000000000001ULL, 0xffdfffffffffffffULL,
-                                UINT64_MAX, 0, 9007199254740993ULL, 0x7ffffffffffffffeULL,
-                                0x7fffffffffffffffULL}));
-  Equal(kernel(input, DataType::INT8),
-        Tensor::From<int8_t>("expected", {8}, {0, 1, -1, -1, 0, 1, -2, -1}));
+        Tensor::From<uint64_t>({8}, {0x8000000000000000ULL, 0x8000000000000001ULL,
+                                     0xffdfffffffffffffULL, UINT64_MAX, 0, 9007199254740993ULL,
+                                     0x7ffffffffffffffeULL, 0x7fffffffffffffffULL}));
+  Equal(kernel(input, DataType::INT8), Tensor::From<int8_t>({8}, {0, 1, -1, -1, 0, 1, -2, -1}));
   Equal(kernel(input, DataType::UINT32),
-        Tensor::From<uint32_t>("expected", {8},
+        Tensor::From<uint32_t>({8},
                                {0, 1, UINT32_MAX, UINT32_MAX, 0, 1, UINT32_MAX - 1, UINT32_MAX}));
   Equal(kernel(input, DataType::INT64), input);
   const Tensor unsigned_input =
-      Tensor::From<uint64_t>("data", {6},
-                             {0, 9007199254740993ULL, 0x7fffffffffffffffULL, 0x8000000000000000ULL,
-                              UINT64_MAX - 1, UINT64_MAX});
+      Tensor::From<uint64_t>({6}, {0, 9007199254740993ULL, 0x7fffffffffffffffULL,
+                                   0x8000000000000000ULL, UINT64_MAX - 1, UINT64_MAX});
   Equal(kernel(unsigned_input, DataType::INT64),
-        Tensor::From<int64_t>("expected", {6},
-                              {0, 9007199254740993LL, INT64_MAX, INT64_MIN, -2, -1}));
+        Tensor::From<int64_t>({6}, {0, 9007199254740993LL, INT64_MAX, INT64_MIN, -2, -1}));
   Equal(kernel(unsigned_input, DataType::UINT32),
-        Tensor::From<uint32_t>("expected", {6}, {0, 1, UINT32_MAX, 0, UINT32_MAX - 1, UINT32_MAX}));
+        Tensor::From<uint32_t>({6}, {0, 1, UINT32_MAX, 0, UINT32_MAX - 1, UINT32_MAX}));
   Equal(kernel(unsigned_input, DataType::UINT64), unsigned_input);
 }
 
 TEST(OnnxLightCastKernel, Unsigned32And64NumericPairs) {
   onnx_light_cpu::CastKernel kernel(MakeCtx());
-  const Tensor seed = Tensor::From<int32_t>("data", {7}, {0, 1, 3, 7, 16, 63, 127});
+  const Tensor seed = Tensor::From<int32_t>({7}, {0, 1, 3, 7, 16, 63, 127});
   for (DataType wide : {DataType::UINT32, DataType::UINT64}) {
     const Tensor wide_input = kernel(seed, wide);
     for (DataType other : kBuiltinNumeric) {
@@ -172,39 +167,36 @@ TEST(OnnxLightCastKernel, SafeFloatingIntegerEdgesAndNonFiniteValues) {
   onnx_light_cpu::CastKernel kernel(MakeCtx());
   const double inf = std::numeric_limits<double>::infinity();
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  const Tensor input = Tensor::From<double>("data", {10},
-                                            {nan, -inf, inf, -0x1p63, std::nextafter(-0x1p63, -inf),
-                                             std::nextafter(0x1p63, 0.0), 0x1p63,
-                                             std::nextafter(0x1p64, 0.0), 0x1p64, -1.75});
+  const Tensor input = Tensor::From<double>(
+      {10}, {nan, -inf, inf, -0x1p63, std::nextafter(-0x1p63, -inf), std::nextafter(0x1p63, 0.0),
+             0x1p63, std::nextafter(0x1p64, 0.0), 0x1p64, -1.75});
   Equal(kernel(input, DataType::INT64),
-        Tensor::From<int64_t>("expected", {10},
-                              {0, INT64_MIN, INT64_MAX, INT64_MIN, INT64_MIN, INT64_MAX - 1023,
-                               INT64_MAX, INT64_MAX, INT64_MAX, -1}));
-  Equal(kernel(input, DataType::UINT64),
-        Tensor::From<uint64_t>("expected", {10},
-                               {0, 0, UINT64_MAX, 0, 0, 0x7ffffffffffffc00ULL,
-                                0x8000000000000000ULL, 0xfffffffffffff800ULL, UINT64_MAX, 0}));
+        Tensor::From<int64_t>({10}, {0, INT64_MIN, INT64_MAX, INT64_MIN, INT64_MIN,
+                                     INT64_MAX - 1023, INT64_MAX, INT64_MAX, INT64_MAX, -1}));
+  Equal(
+      kernel(input, DataType::UINT64),
+      Tensor::From<uint64_t>({10}, {0, 0, UINT64_MAX, 0, 0, 0x7ffffffffffffc00ULL,
+                                    0x8000000000000000ULL, 0xfffffffffffff800ULL, UINT64_MAX, 0}));
   Equal(kernel(input, DataType::INT8),
-        Tensor::From<int8_t>("expected", {10}, {0, -128, 127, 0, -128, 0, 127, 127, 127, -1}));
+        Tensor::From<int8_t>({10}, {0, -128, 127, 0, -128, 0, 127, 127, 127, -1}));
   Equal(kernel(input, DataType::UINT8),
-        Tensor::From<uint8_t>("expected", {10}, {0, 0, 255, 0, 0, 0, 255, 255, 255, 255}));
-  Tensor expected_bool = Tensor::From<uint8_t>("expected", {10}, std::vector<uint8_t>(10, 1));
+        Tensor::From<uint8_t>({10}, {0, 0, 255, 0, 0, 0, 255, 255, 255, 255}));
+  Tensor expected_bool = Tensor::From<uint8_t>({10}, std::vector<uint8_t>(10, 1));
   expected_bool.data_type = DataType::BOOL;
   Equal(kernel(input, DataType::BOOL), expected_bool);
-  Compare(Tensor::From<double>("data", {4}, {-0.0, 0.0, nan, inf}), DataType::BOOL);
+  Compare(Tensor::From<double>({4}, {-0.0, 0.0, nan, inf}), DataType::BOOL);
   const Tensor floats = Tensor::From<float>(
-      "data", {5},
-      {-std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
-       std::numeric_limits<float>::quiet_NaN(), -0x1p63f, 0x1p63f});
+      {5}, {-std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
+            std::numeric_limits<float>::quiet_NaN(), -0x1p63f, 0x1p63f});
   Equal(kernel(floats, DataType::INT64),
-        Tensor::From<int64_t>("expected", {5}, {INT64_MIN, INT64_MAX, 0, INT64_MIN, INT64_MAX}));
+        Tensor::From<int64_t>({5}, {INT64_MIN, INT64_MAX, 0, INT64_MIN, INT64_MAX}));
 }
 
 TEST(OnnxLightCastKernel, HalfRoundingSignedZeroInfinitiesAndIdentityPayloads) {
-  const Tensor input = Tensor::From<double>(
-      "data", {12},
-      {-0.0, 0.0, 1.00048828125, 1.00146484375, 1.00390625, 1.01171875, 0x1p-24, 0x1p-25, 65504,
-       65520, -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()});
+  const Tensor input = Tensor::From<double>({12}, {-0.0, 0.0, 1.00048828125, 1.00146484375,
+                                                   1.00390625, 1.01171875, 0x1p-24, 0x1p-25, 65504,
+                                                   65520, -std::numeric_limits<double>::infinity(),
+                                                   std::numeric_limits<double>::infinity()});
   for (DataType to : {DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16, DataType::BFLOAT16}) {
     Compare(input, to);
   }
@@ -219,12 +211,12 @@ TEST(OnnxLightCastKernel, HalfRoundingSignedZeroInfinitiesAndIdentityPayloads) {
   EXPECT_EQ(rounded_bits[7], 0x0000);
   for (DataType type : {DataType::FLOAT16, DataType::BFLOAT16}) {
     Tensor bits =
-        Tensor::From<uint16_t>("data", {8}, {0, 0x8000, 1, 0x7c00, 0x7e01, 0xfeff, 0x7fc1, 0xffc3});
+        Tensor::From<uint16_t>({8}, {0, 0x8000, 1, 0x7c00, 0x7e01, 0xfeff, 0x7fc1, 0xffc3});
     bits.data_type = type;
     Compare(bits, type);
     const Tensor widened = kernel(bits, DataType::FLOAT);
     for (std::size_t i = 0; i < 8; ++i) {
-      const Tensor one = Tensor::Borrow("data", type, {}, bits.bytes() + i * 2, 2);
+      const Tensor one = Tensor::Borrow(type, {}, bits.bytes() + i * 2, 2);
       const Tensor expected = BuiltinCast(MakeCtx())(one, DataType::FLOAT);
       const float actual = widened.As<float>()[i];
       if (std::isnan(expected.As<float>()[0])) {
@@ -234,7 +226,7 @@ TEST(OnnxLightCastKernel, HalfRoundingSignedZeroInfinitiesAndIdentityPayloads) {
       }
     }
   }
-  Tensor boolean = Tensor::From<uint8_t>("data", {4}, {0, 1, 127, 255});
+  Tensor boolean = Tensor::From<uint8_t>({4}, {0, 1, 127, 255});
   boolean.data_type = DataType::BOOL;
   Compare(boolean, DataType::BOOL);
   Compare(boolean, DataType::INT64);
@@ -247,7 +239,7 @@ TEST(OnnxLightCastKernel, ExtendedCompatibilitySaturationAndPackedTails) {
     for (std::size_t i = 0; i < values.size(); ++i) {
       values[i] = static_cast<float>(i) - 3.5f;
     }
-    const Tensor seed = Tensor::From<float>("data", {count}, values);
+    const Tensor seed = Tensor::From<float>({count}, values);
     for (DataType extended : kExtended) {
       SCOPED_TRACE(static_cast<int>(extended));
       for (bool saturate : {false, true}) {
@@ -260,7 +252,7 @@ TEST(OnnxLightCastKernel, ExtendedCompatibilitySaturationAndPackedTails) {
       }
     }
   }
-  const Tensor overflow = Tensor::From<float>("data", {5}, {-1e20f, -500, 0, 500, 1e20f});
+  const Tensor overflow = Tensor::From<float>({5}, {-1e20f, -500, 0, 500, 1e20f});
   for (DataType extended : {DataType::FLOAT8E4M3FN, DataType::FLOAT8E4M3FNUZ, DataType::FLOAT8E5M2,
                             DataType::FLOAT8E5M2FNUZ}) {
     Compare(overflow, extended, false);
@@ -272,37 +264,35 @@ TEST(OnnxLightCastKernel, ExtendedCompatibilitySaturationAndPackedTails) {
   for (DataType packed : {DataType::INT4, DataType::UINT4, DataType::INT2, DataType::UINT2}) {
     const DataType partner =
         packed == DataType::INT4 || packed == DataType::INT2 ? DataType::INT8 : DataType::UINT8;
-    const Tensor input = builtin(Tensor::From<float>("data", {5}, {-8, -1, 0, 7, 16}), partner);
+    const Tensor input = builtin(Tensor::From<float>({5}, {-8, -1, 0, 7, 16}), partner);
     Compare(input, packed);
     Compare(builtin(input, packed), partner);
   }
 }
 
 TEST(OnnxLightCastKernel, StringsPreserveParserFormattingAndBorrowedInputs) {
-  const Tensor strings =
-      Tensor::FromStrings("data", {6}, {" 1.5tail", "-2", "0x1p2", "-0", "7", "63"});
+  const Tensor strings = Tensor::FromStrings({6}, {" 1.5tail", "-2", "0x1p2", "-0", "7", "63"});
   for (DataType to : kBuiltinNumeric) {
     Compare(strings, to);
   }
   Compare(strings, DataType::STRING);
-  const Tensor borrowed = Tensor::BorrowStrings("data", strings.shape, strings.AsStrings());
+  const Tensor borrowed = Tensor::BorrowStrings(strings.shape, strings.AsStrings());
   onnx_light_cpu::CastKernel kernel(MakeCtx());
   Equal(kernel(borrowed, DataType::DOUBLE), kernel(strings, DataType::DOUBLE));
   Equal(kernel(borrowed, DataType::STRING), strings);
-  const Tensor seed = Tensor::From<double>("data", {5}, {-1.5, -0.0, 0, 7, 63});
+  const Tensor seed = Tensor::From<double>({5}, {-1.5, -0.0, 0, 7, 63});
   for (DataType from : kBuiltinNumeric) {
     Compare(BuiltinCast(MakeCtx())(seed, from), DataType::STRING);
   }
-  Compare(Tensor::FromStrings("data", {0}, {}), DataType::FLOAT);
-  Compare(Tensor::FromStrings("data", {0}, {}), DataType::STRING);
-  const Tensor special = Tensor::FromStrings("data", {3}, {"NaN", "INF", "-INF"});
-  Equal(kernel(special, DataType::INT64),
-        Tensor::From<int64_t>("expected", {3}, {0, INT64_MAX, INT64_MIN}));
+  Compare(Tensor::FromStrings({0}, {}), DataType::FLOAT);
+  Compare(Tensor::FromStrings({0}, {}), DataType::STRING);
+  const Tensor special = Tensor::FromStrings({3}, {"NaN", "INF", "-INF"});
+  Equal(kernel(special, DataType::INT64), Tensor::From<int64_t>({3}, {0, INT64_MAX, INT64_MIN}));
 }
 
 TEST(OnnxLightCastKernel, ComplexPairsPreserveRealAndImaginaryComponents) {
   const onnx_light_cpu::CastKernel kernel(MakeCtx());
-  const Tensor real = Tensor::From<double>("data", {5}, {-3.5, -0.0, 0.0, 2.25, 17.0});
+  const Tensor real = Tensor::From<double>({5}, {-3.5, -0.0, 0.0, 2.25, 17.0});
   Equal(kernel(real, DataType::COMPLEX64),
         RawTensor<float>(DataType::COMPLEX64, {5},
                          {-3.5F, 0.0F, -0.0F, 0.0F, 0.0F, 0.0F, 2.25F, 0.0F, 17.0F, 0.0F}));
@@ -323,12 +313,9 @@ TEST(OnnxLightCastKernel, ComplexPairsPreserveRealAndImaginaryComponents) {
   Equal(output128, input128);
 
   for (const Tensor *input : {&input64, &input128}) {
-    Equal(kernel(*input, DataType::FLOAT),
-          Tensor::From<float>("expected", {4}, {-3.5F, -0.0F, 7.0F, 1.0F}));
-    Equal(kernel(*input, DataType::DOUBLE),
-          Tensor::From<double>("expected", {4}, {-3.5, -0.0, 7.0, 1.0}));
-    Equal(kernel(*input, DataType::INT32),
-          Tensor::From<std::int32_t>("expected", {4}, {-3, 0, 7, 1}));
+    Equal(kernel(*input, DataType::FLOAT), Tensor::From<float>({4}, {-3.5F, -0.0F, 7.0F, 1.0F}));
+    Equal(kernel(*input, DataType::DOUBLE), Tensor::From<double>({4}, {-3.5, -0.0, 7.0, 1.0}));
+    Equal(kernel(*input, DataType::INT32), Tensor::From<std::int32_t>({4}, {-3, 0, 7, 1}));
     Equal(kernel(*input, DataType::COMPLEX64), input64);
     Equal(kernel(*input, DataType::COMPLEX128), input128);
     for (DataType unsupported : {DataType::STRING, DataType::FLOAT8E4M3FN, DataType::INT4}) {
@@ -355,7 +342,7 @@ TEST(OnnxLightCastKernel, ComplexPairsPreserveRealAndImaginaryComponents) {
 
 TEST(OnnxLightCastKernel, ComplexBoolUsesBothComponents) {
   const onnx_light_cpu::CastKernel kernel(MakeCtx());
-  Tensor expected = Tensor::From<uint8_t>("expected", {4}, {0, 1, 1, 1});
+  Tensor expected = Tensor::From<uint8_t>({4}, {0, 1, 1, 1});
   expected.data_type = DataType::BOOL;
   Equal(kernel(RawTensor<float>(DataType::COMPLEX64, {4},
                                 {0.0F, 0.0F, 0.0F, 1.0F, -2.0F, 0.0F, 0.0F,
@@ -372,25 +359,24 @@ TEST(OnnxLightCastKernel, ComplexBoolUsesBothComponents) {
 TEST(OnnxLightCastKernel, IntegerToComplex64RoundsDirectlyToFloat) {
   const int64_t value = INT64_C(4611686293305294849);
   const Tensor converted = onnx_light_cpu::CastKernel(MakeCtx())(
-      Tensor::From<int64_t>("data", {1}, {value}), DataType::COMPLEX64);
+      Tensor::From<int64_t>({1}, {value}), DataType::COMPLEX64);
   Equal(converted, RawTensor<float>(DataType::COMPLEX64, {1}, {static_cast<float>(value), 0.0F}));
 }
 
 TEST(OnnxLightCastKernel, UnalignedInputOutputAndSentinels) {
   onnx_light_cpu::CastKernel kernel(MakeCtx());
   BuiltinCast builtin(MakeCtx());
-  const Tensor seed = Tensor::From<double>("data", {9}, {-7, -3.5, -1, -0.0, 0, 1, 3.5, 7, 63});
+  const Tensor seed = Tensor::From<double>({9}, {-7, -3.5, -1, -0.0, 0, 1, 3.5, 7, 63});
   for (DataType from : kBuiltinNumeric) {
     const Tensor aligned = builtin(seed, from);
     std::vector<uint8_t> source(aligned.size_bytes() + 2, 0xa5);
     std::memcpy(source.data() + 1, aligned.bytes(), aligned.size_bytes());
     const Tensor borrowed =
-        Tensor::Borrow("data", from, seed.shape, source.data() + 1, aligned.size_bytes());
+        Tensor::Borrow(from, seed.shape, source.data() + 1, aligned.size_bytes());
     for (DataType to : kBuiltinNumeric) {
       const Tensor expected = kernel(aligned, to);
       std::vector<uint8_t> destination(expected.size_bytes() + 2, 0x5a);
-      Tensor output =
-          Tensor::Borrow("out", to, seed.shape, destination.data() + 1, expected.size_bytes());
+      Tensor output = Tensor::Borrow(to, seed.shape, destination.data() + 1, expected.size_bytes());
       kernel(borrowed, to, output);
       Equal(output, expected);
       EXPECT_EQ(destination.front(), 0x5a);
@@ -403,14 +389,14 @@ TEST(OnnxLightCastKernel, UnalignedInputOutputAndSentinels) {
   std::vector<uint8_t> source(half.size_bytes() + 1);
   std::memcpy(source.data() + 1, half.bytes(), half.size_bytes());
   const Tensor borrowed =
-      Tensor::Borrow("data", DataType::FLOAT16, half.shape, source.data() + 1, half.size_bytes());
+      Tensor::Borrow(DataType::FLOAT16, half.shape, source.data() + 1, half.size_bytes());
   Equal(kernel(borrowed, DataType::FLOAT8E5M2), builtin(half, DataType::FLOAT8E5M2));
 }
 
 TEST(OnnxLightCastKernel, ValidationErrorsDoNotWritePreallocatedOutput) {
   onnx_light_cpu::CastKernel kernel(MakeCtx());
-  const Tensor input = Tensor::From<int32_t>("data", {2}, {1, 2});
-  const Tensor original = Tensor::From<int32_t>("out", {2}, {123, 456});
+  const Tensor input = Tensor::From<int32_t>({2}, {1, 2});
+  const Tensor original = Tensor::From<int32_t>({2}, {123, 456});
   Tensor output = original;
   EXPECT_THROW(kernel(input, DataType::UNDEFINED, output), std::invalid_argument);
   Equal(output, original);
@@ -431,36 +417,35 @@ TEST(OnnxLightCastKernel, ValidationErrorsDoNotWritePreallocatedOutput) {
   output = original;
   output.shape = {1, 2};
   EXPECT_THROW(kernel(input, DataType::INT32, output), std::invalid_argument);
-  output = Tensor::From<int32_t>("out", {1}, {123});
+  output = Tensor::From<int32_t>({1}, {123});
   output.shape = {2};
   EXPECT_THROW(kernel(input, DataType::INT32, output), std::invalid_argument);
   output = original;
-  Tensor alias = Tensor::Borrow("out", DataType::INT32, {2}, input.bytes(), input.size_bytes());
+  Tensor alias = Tensor::Borrow(DataType::INT32, {2}, input.bytes(), input.size_bytes());
   EXPECT_THROW(kernel(input, DataType::INT32, alias), std::invalid_argument);
-  const Tensor null_input = Tensor::Borrow("data", DataType::INT32, {2}, nullptr, 8);
+  const Tensor null_input = Tensor::Borrow(DataType::INT32, {2}, nullptr, 8);
   EXPECT_THROW(kernel(null_input, DataType::INT32, output), std::invalid_argument);
-  Tensor null_output = Tensor::Borrow("out", DataType::INT32, {2}, nullptr, 8);
+  Tensor null_output = Tensor::Borrow(DataType::INT32, {2}, nullptr, 8);
   EXPECT_THROW(kernel(input, DataType::INT32, null_output), std::invalid_argument);
   std::array<uint8_t, 20> shared{};
-  Tensor overlapping_input = Tensor::Borrow("data", DataType::INT32, {2}, shared.data(), 8);
-  Tensor overlapping_output = Tensor::Borrow("out", DataType::INT32, {2}, shared.data() + 4, 8);
+  Tensor overlapping_input = Tensor::Borrow(DataType::INT32, {2}, shared.data(), 8);
+  Tensor overlapping_output = Tensor::Borrow(DataType::INT32, {2}, shared.data() + 4, 8);
   EXPECT_THROW(kernel(overlapping_input, DataType::INT32, overlapping_output),
                std::invalid_argument);
   EXPECT_THROW(kernel(overlapping_output, DataType::INT32, overlapping_input),
                std::invalid_argument);
-  const Tensor invalid_strings = Tensor::FromStrings("data", {2}, {"1", "not-a-number"});
+  const Tensor invalid_strings = Tensor::FromStrings({2}, {"1", "not-a-number"});
   EXPECT_THROW(kernel(invalid_strings, DataType::INT32, output), std::invalid_argument);
   Equal(output, original);
-  Tensor bad_strings = Tensor::FromStrings("data", {1}, {"1"});
+  Tensor bad_strings = Tensor::FromStrings({1}, {"1"});
   bad_strings.shape = {2};
   EXPECT_THROW(kernel(bad_strings, DataType::INT32, output), std::invalid_argument);
-  Tensor strings = Tensor::FromStrings("data", {2}, {"1", "2"});
+  Tensor strings = Tensor::FromStrings({2}, {"1", "2"});
   EXPECT_THROW(kernel(strings, DataType::STRING, strings), std::invalid_argument);
   const Tensor &const_strings = strings;
-  Tensor borrowed_strings = Tensor::BorrowStrings("out", strings.shape, const_strings.AsStrings());
+  Tensor borrowed_strings = Tensor::BorrowStrings(strings.shape, const_strings.AsStrings());
   EXPECT_THROW(kernel(strings, DataType::STRING, borrowed_strings), std::invalid_argument);
-  const Tensor packed =
-      BuiltinCast(MakeCtx())(Tensor::From<float>("data", {2}, {1, 2}), DataType::INT4);
+  const Tensor packed = BuiltinCast(MakeCtx())(Tensor::From<float>({2}, {1, 2}), DataType::INT4);
   EXPECT_THROW(kernel(packed, DataType::INT32, output), std::invalid_argument);
   Equal(output, original);
   Tensor malformed_packed = packed;
@@ -484,7 +469,7 @@ ONNX_LIGHT_NAMESPACE::NodeProto Node(int64_t to, int64_t saturate = 1) {
 }
 
 TEST(OnnxLightCastKernel, NodeAttributesRuntimeUsageAndArity) {
-  const Tensor data = Tensor::From<float>("data", {3}, {-1000, 0, 1000});
+  const Tensor data = Tensor::From<float>({3}, {-1000, 0, 1000});
   for (int64_t saturate : {0, 1}) {
     const auto node = Node(DataType::FLOAT8E5M2, saturate);
     onnx_light_cpu::CastKernel kernel(node, MakeCtx());
@@ -524,15 +509,14 @@ TEST(OnnxLightCastKernel, NodeAttributesRuntimeUsageAndArity) {
 
 TEST(OnnxLightCastKernel, RecordsNumericConversionPath) {
   for (int64_t count : {0, 1, 7, 8, 17, 65537}) {
-    const Tensor seed = Tensor::From<float>(
-        "data", {count}, std::vector<float>(static_cast<std::size_t>(count), 1.5f));
+    const Tensor seed =
+        Tensor::From<float>({count}, std::vector<float>(static_cast<std::size_t>(count), 1.5f));
     for (const auto &[from, to] : {std::pair{DataType::FLOAT, DataType::FLOAT16},
                                    std::pair{DataType::FLOAT16, DataType::FLOAT},
                                    std::pair{DataType::FLOAT, DataType::BFLOAT16},
                                    std::pair{DataType::BFLOAT16, DataType::FLOAT},
                                    std::pair{DataType::FLOAT, DataType::FLOAT}}) {
       Tensor input = BuiltinCast(MakeCtx())(seed, from);
-      input.name = "data";
       const auto node = Node(to);
       onnx_light_cpu::CastKernel kernel(node, MakeCtx());
       rt_ns::RuntimeContext runtime(MakeCtx());
@@ -568,9 +552,9 @@ TEST(OnnxLightCastKernel, ExecutorSmallLargeIdentityAndNestedBypass) {
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
-  Compare(Tensor::From<int64_t>("data", {3}, {1, 5, 7}), DataType::INT32);
+  Compare(Tensor::From<int64_t>({3}, {1, 5, 7}), DataType::INT32);
   EXPECT_EQ(executor.dispatches, 0);
-  const Tensor large = Tensor::From<int64_t>("data", {262145}, std::vector<int64_t>(262145, 17));
+  const Tensor large = Tensor::From<int64_t>({262145}, std::vector<int64_t>(262145, 17));
   Compare(large, DataType::INT32);
   EXPECT_EQ(executor.dispatches, 2);
   EXPECT_GT(executor.blocks, 1);
@@ -608,7 +592,7 @@ TEST(OnnxLightCastKernel, ExecutorParallelComplexConversionAndNestedBypass) {
     expected_values[static_cast<std::size_t>(i)] = real;
   }
   const Tensor input = RawTensor<float>(DataType::COMPLEX64, {count}, components);
-  const Tensor expected = Tensor::From<double>("expected", {count}, expected_values);
+  const Tensor expected = Tensor::From<double>({count}, expected_values);
   const onnx_light_cpu::CastKernel kernel(MakeCtx());
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};

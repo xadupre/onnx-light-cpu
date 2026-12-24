@@ -142,7 +142,7 @@ Projection MakeProjection(const Configuration &c, int64_t rows, int64_t columns,
   }
   const rt_ns::Shape scale_shape = c.block == 0 ? rt_ns::Shape{c.experts, stored_rows}
                                                 : rt_ns::Shape{c.experts, stored_rows, blocks};
-  return {Tensor::FromUint8("", {c.experts, stored_rows, bytes}, packed),
+  return {Tensor::FromUint8({c.experts, stored_rows, bytes}, packed),
           MakeTensor(c.type, scale_shape, scales), std::move(decoded)};
 }
 
@@ -211,7 +211,7 @@ bt_ns::IoData MakeQMoEData(const Configuration &c, bool expected, bool floating_
     inputs.push_back(MakeTensor(c.type, {c.experts, c.intermediate}, b3));
   }
   if (!expected) {
-    return bt_ns::IoData{std::move(inputs), {}, {}, false};
+    return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
   }
   std::vector<float> output(c.tokens * c.hidden);
   for (int64_t t = 0; t < c.tokens; ++t) {

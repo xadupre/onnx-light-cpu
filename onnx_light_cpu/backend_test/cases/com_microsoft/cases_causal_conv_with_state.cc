@@ -57,7 +57,7 @@ void RegisterCpuCausalConvWithStateCases(std::vector<TestCase> &registry, TestMo
                           auto weight = MakeBenchmarkTensor(dtype, {channels, 1, 3}, 2);
                           if (!generate_expected_outputs) {
                             return bt_ns::IoData{
-                                {std::move(input), std::move(weight)}, {}, {}, false};
+                                {std::move(input), std::move(weight)}, {}, {}, {}, false};
                           }
                           const CausalConvWithStateKernel kernel{rt_ns::KernelContext{opset}};
                           auto [output, state] =

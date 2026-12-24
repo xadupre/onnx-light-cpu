@@ -41,7 +41,7 @@ Tensor Payload(DataType type, const Shape &shape) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>(i * 37 + 131);
   }
-  return Tensor("data", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -77,41 +77,41 @@ TEST(OnnxLightGatherKernel, AllFixedByteTypesAndIndexLayouts) {
         values32.push_back(static_cast<int32_t>(value));
       }
       for (const Shape &shape : {Shape{6}, Shape{2, 3}, Shape{1, 2, 1, 3}}) {
-        Compare(data, Tensor::From<int64_t>("indices", shape, values), axis);
-        Compare(data, Tensor::From<int32_t>("indices", shape, values32), axis);
+        Compare(data, Tensor::From<int64_t>(shape, values), axis);
+        Compare(data, Tensor::From<int32_t>(shape, values32), axis);
       }
-      Compare(data, Tensor::From<int64_t>("indices", {}, {-1}), axis);
-      Compare(data, Tensor::From<int32_t>("indices", {}, {0}), axis);
+      Compare(data, Tensor::From<int64_t>({}, {-1}), axis);
+      Compare(data, Tensor::From<int32_t>({}, {0}), axis);
     }
-    Compare(Payload(type, {3}), Tensor::From<int64_t>("indices", {}, {-1}), 0);
+    Compare(Payload(type, {3}), Tensor::From<int64_t>({}, {-1}), 0);
   }
 }
 
 TEST(OnnxLightGatherKernel, FloatingPointPayloadsAreBitwisePreserved) {
   const std::vector<uint32_t> patterns = {0x7fc12345, 0xff812345, 0x80000000, 0x00000000,
                                           0x7f800000, 0xff800000, 0x00000001, 0x807fffff};
-  Tensor data = Tensor::From<uint32_t>("data", {2, 4}, patterns);
+  Tensor data = Tensor::From<uint32_t>({2, 4}, patterns);
   data.data_type = DataType::FLOAT;
-  Compare(data, Tensor::From<int64_t>("indices", {4}, {-1, 0, 0, 1}), 0);
-  Compare(data, Tensor::From<int32_t>("indices", {4}, {3, 0, 1, 2}), 1);
+  Compare(data, Tensor::From<int64_t>({4}, {-1, 0, 0, 1}), 0);
+  Compare(data, Tensor::From<int32_t>({4}, {3, 0, 1, 2}), 1);
 }
 
 TEST(OnnxLightGatherKernel, EmptyInputsAndIndices) {
   for (DataType type : kTypes) {
     for (const Shape &shape : {Shape{3, 4}, Shape{0, 4}, Shape{3, 0}, Shape{0, 0}}) {
       for (int64_t axis : {0, 1}) {
-        Compare(Payload(type, shape), Tensor::From<int32_t>("indices", {0}, {}), axis);
-        Compare(Payload(type, shape), Tensor::From<int64_t>("indices", {2, 0, 3}, {}), axis);
+        Compare(Payload(type, shape), Tensor::From<int32_t>({0}, {}), axis);
+        Compare(Payload(type, shape), Tensor::From<int64_t>({2, 0, 3}, {}), axis);
       }
     }
-    Compare(Payload(type, {0, 3}), Tensor::From<int64_t>("indices", {2}, {0, -1}), 1);
-    Compare(Payload(type, {3, 0}), Tensor::From<int32_t>("indices", {}, {-1}), 0);
+    Compare(Payload(type, {0, 3}), Tensor::From<int64_t>({2}, {0, -1}), 1);
+    Compare(Payload(type, {3, 0}), Tensor::From<int32_t>({}, {-1}), 0);
   }
 }
 
 TEST(OnnxLightGatherKernel, InvalidRankAxesAndIndices) {
   const Tensor data = Payload(DataType::FLOAT, {3, 4});
-  const Tensor indices = Tensor::From<int64_t>("indices", {1}, {0});
+  const Tensor indices = Tensor::From<int64_t>({1}, {0});
   BuiltinGather reference(MakeCtx());
   for (int64_t axis : {std::numeric_limits<int64_t>::min(), int64_t{-3}, int64_t{2},
                        std::numeric_limits<int64_t>::max()}) {
@@ -124,13 +124,13 @@ TEST(OnnxLightGatherKernel, InvalidRankAxesAndIndices) {
   EXPECT_THROW(reference(scalar, indices), std::invalid_argument);
   for (int64_t value : {std::numeric_limits<int64_t>::min(), int64_t{-4}, int64_t{3},
                         std::numeric_limits<int64_t>::max()}) {
-    const Tensor bad = Tensor::From<int64_t>("indices", {2}, {0, value});
+    const Tensor bad = Tensor::From<int64_t>({2}, {0, value});
     EXPECT_THROW(onnx_light_cpu::GatherKernel{MakeCtx()}(data, bad), std::invalid_argument);
     EXPECT_THROW(reference(data, bad), std::invalid_argument);
   }
   for (int32_t value : {std::numeric_limits<int32_t>::min(), int32_t{-4}, int32_t{3},
                         std::numeric_limits<int32_t>::max()}) {
-    const Tensor bad = Tensor::From<int32_t>("indices", {1}, {value});
+    const Tensor bad = Tensor::From<int32_t>({1}, {value});
     EXPECT_THROW(onnx_light_cpu::GatherKernel{MakeCtx()}(data, bad), std::invalid_argument);
     EXPECT_THROW(reference(data, bad), std::invalid_argument);
   }
@@ -140,19 +140,19 @@ TEST(OnnxLightGatherKernel, InvalidRankAxesAndIndices) {
 }
 
 TEST(OnnxLightGatherKernel, ValidatesIndicesEvenWhenOutputIsEmpty) {
-  const Tensor indices = Tensor::From<int64_t>("indices", {1}, {0});
+  const Tensor indices = Tensor::From<int64_t>({1}, {0});
   EXPECT_THROW(onnx_light_cpu::GatherKernel{MakeCtx()}(Payload(DataType::FLOAT, {0, 3}), indices),
                std::invalid_argument);
   EXPECT_THROW(
       onnx_light_cpu::GatherKernel(MakeCtx(), 1)(Payload(DataType::FLOAT, {0, 0}), indices),
       std::invalid_argument);
-  const Tensor bad = Tensor::From<int64_t>("indices", {1}, {3});
+  const Tensor bad = Tensor::From<int64_t>({1}, {3});
   EXPECT_THROW(onnx_light_cpu::GatherKernel{MakeCtx()}(Payload(DataType::FLOAT, {3, 0}), bad),
                std::invalid_argument);
 }
 
 TEST(OnnxLightGatherKernel, UnsupportedTypesPreserveBuiltinErrors) {
-  const Tensor indices = Tensor::From<int64_t>("indices", {1}, {0});
+  const Tensor indices = Tensor::From<int64_t>({1}, {0});
   BuiltinGather reference(MakeCtx());
   for (DataType type :
        {DataType::STRING, DataType::INT4, DataType::UINT4, DataType::FLOAT4E2M1, DataType::INT2,
@@ -167,7 +167,7 @@ TEST(OnnxLightGatherKernel, UnsupportedTypesPreserveBuiltinErrors) {
 
 TEST(OnnxLightGatherKernel, CheckedShapesBytesAndBuffers) {
   onnx_light_cpu::GatherKernel kernel(MakeCtx());
-  const Tensor indices = Tensor::From<int64_t>("indices", {1}, {0});
+  const Tensor indices = Tensor::From<int64_t>({1}, {0});
   Tensor malformed;
   malformed.data_type = DataType::FLOAT;
   for (const Shape &shape : {Shape{-1}, Shape{std::numeric_limits<int64_t>::max(), 2},
@@ -183,7 +183,7 @@ TEST(OnnxLightGatherKernel, CheckedShapesBytesAndBuffers) {
   EXPECT_THROW(kernel(data, bad_indices), std::invalid_argument);
   bad_indices.shape = {std::numeric_limits<int64_t>::max(), 2};
   EXPECT_THROW(kernel(data, bad_indices), std::invalid_argument);
-  const Tensor two_indices = Tensor::From<int64_t>("indices", {2}, {0, 0});
+  const Tensor two_indices = Tensor::From<int64_t>({2}, {0, 0});
   malformed.shape = {0, std::numeric_limits<int64_t>::max()};
   EXPECT_THROW(kernel(malformed, two_indices), std::invalid_argument);
   malformed.shape = {0, std::numeric_limits<int64_t>::max() / 2};
@@ -191,18 +191,17 @@ TEST(OnnxLightGatherKernel, CheckedShapesBytesAndBuffers) {
 
   Shape max_rank;
   max_rank.assign(Shape::kMaxRank, 1);
-  EXPECT_THROW(
-      kernel(Payload(DataType::FLOAT, max_rank), Tensor::From<int64_t>("indices", {1, 1}, {0})),
-      std::invalid_argument);
+  EXPECT_THROW(kernel(Payload(DataType::FLOAT, max_rank), Tensor::From<int64_t>({1, 1}, {0})),
+               std::invalid_argument);
 }
 
 TEST(OnnxLightGatherKernel, PreallocatedOutputValidationAndNoPartialWrites) {
   onnx_light_cpu::GatherKernel kernel(MakeCtx());
   const Tensor data = Payload(DataType::FLOAT, {3, 2});
-  const Tensor indices = Tensor::From<int64_t>("indices", {2}, {2, 0});
+  const Tensor indices = Tensor::From<int64_t>({2}, {2, 0});
   Tensor output = Payload(DataType::FLOAT, {2, 2});
   const Tensor original = Payload(DataType::FLOAT, {2, 2});
-  const Tensor invalid = Tensor::From<int64_t>("indices", {2}, {0, 3});
+  const Tensor invalid = Tensor::From<int64_t>({2}, {0, 3});
   EXPECT_THROW(kernel(data, invalid, output), std::invalid_argument);
   EqualBytes(output, original);
   output.data_type = DataType::INT32;
@@ -214,11 +213,11 @@ TEST(OnnxLightGatherKernel, PreallocatedOutputValidationAndNoPartialWrites) {
   output.shape = {2, 2};
   EXPECT_THROW(kernel(data, indices, output), std::invalid_argument);
 
-  Tensor alias = Tensor::Borrow("output", data.data_type, {2, 2}, data.bytes(), 16);
+  Tensor alias = Tensor::Borrow(data.data_type, {2, 2}, data.bytes(), 16);
   EXPECT_THROW(kernel(data, indices, alias), std::invalid_argument);
   const Tensor int_data = Payload(DataType::INT64, {2});
-  const Tensor valid_indices = Tensor::From<int64_t>("indices", {2}, {1, 0});
-  Tensor index_alias = Tensor::Borrow("output", DataType::INT64, {2}, valid_indices.bytes(), 16);
+  const Tensor valid_indices = Tensor::From<int64_t>({2}, {1, 0});
+  Tensor index_alias = Tensor::Borrow(DataType::INT64, {2}, valid_indices.bytes(), 16);
   EXPECT_THROW(kernel(int_data, valid_indices, index_alias), std::invalid_argument);
 }
 
@@ -231,7 +230,7 @@ TEST(OnnxLightGatherKernel, NodeConstructorReadsAxis) {
   axis->set_i(-1);
   onnx_light_cpu::GatherKernel kernel(node, MakeCtx());
   const Tensor data = Payload(DataType::FLOAT, {2, 3});
-  const Tensor indices = Tensor::From<int64_t>("indices", {2}, {2, 0});
+  const Tensor indices = Tensor::From<int64_t>({2}, {2, 0});
   EqualBytes(kernel(data, indices), BuiltinGather(MakeCtx())(data, indices, -1));
 }
 
@@ -253,7 +252,7 @@ struct InlineExecutor {
       if (self.run_nested) {
         ml_cpu_compute::detail::ExecutionRegionScope region;
         Compare(Payload(DataType::FLOAT, {16, 32768}),
-                Tensor::From<int32_t>("indices", {16}, std::vector<int32_t>(16, -1)), 0);
+                Tensor::From<int32_t>({16}, std::vector<int32_t>(16, -1)), 0);
       }
       task(task_context, i);
     }
@@ -290,8 +289,8 @@ TEST(OnnxLightGatherKernel, CacheSizedLayoutsUseBoundedTeamsAndPreservePayloads)
         InlineExecutor executor;
         ml_cpu_compute::ExecutionExecutorView view{&executor, threads, &InlineExecutor::Run};
         ml_cpu_compute::ExecutionExecutorScope scope(&view);
-        Compare(data, Tensor::From<int32_t>("indices", {test.count}, indices32), test.axis);
-        Compare(data, Tensor::From<int64_t>("indices", {test.count}, indices64), test.axis);
+        Compare(data, Tensor::From<int32_t>({test.count}, indices32), test.axis);
+        Compare(data, Tensor::From<int64_t>({test.count}, indices64), test.axis);
         if (bytes < 192 * 1024) {
           EXPECT_EQ(executor.dispatches, 0);
         } else {
@@ -314,7 +313,7 @@ TEST(OnnxLightGatherKernel, ParallelThresholdAndUnalignedBlockTails) {
     for (int64_t i = 0; i < count; ++i) {
       values[i] = static_cast<int32_t>(i % 1024) - 1024;
     }
-    const auto indices = Tensor::From<int32_t>("indices", {count}, values);
+    const auto indices = Tensor::From<int32_t>({count}, values);
     for (const int64_t threads : {1, 3, 32}) {
       InlineExecutor executor;
       ml_cpu_compute::ExecutionExecutorView view{&executor, threads, &InlineExecutor::Run};
@@ -338,34 +337,30 @@ TEST(OnnxLightGatherKernel, RuntimeSchedulingSmallLargeAndNested) {
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
-  Compare(Payload(DataType::FLOAT, {3, 4}), Tensor::From<int32_t>("indices", {2}, {2, 0}), 0);
+  Compare(Payload(DataType::FLOAT, {3, 4}), Tensor::From<int32_t>({2}, {2, 0}), 0);
   EXPECT_EQ(executor.dispatches, 0);
   executor.run_nested = true;
-  Compare(
-      Payload(DataType::FLOAT, {16, 32768}),
-      Tensor::From<int64_t>("indices", {16}, {15, 0, 3, 2, 1, -1, 7, 8, 3, 3, 2, 2, 1, 1, 0, 0}),
-      0);
+  Compare(Payload(DataType::FLOAT, {16, 32768}),
+          Tensor::From<int64_t>({16}, {15, 0, 3, 2, 1, -1, 7, 8, 3, 3, 2, 2, 1, 1, 0, 0}), 0);
   EXPECT_GT(executor.dispatches, 0);
   EXPECT_GT(executor.blocks, 1);
   EXPECT_LE(executor.blocks, view.effective_threads);
   EXPECT_EQ(executor.maximum_depth, 1);
   executor.run_nested = false;
-  Compare(Payload(DataType::FLOAT, {4, 1048576}), Tensor::From<int32_t>("indices", {2}, {0, -4}),
-          0);
+  Compare(Payload(DataType::FLOAT, {4, 1048576}), Tensor::From<int32_t>({2}, {0, -4}), 0);
   EXPECT_GT(executor.blocks, 2);
   EXPECT_LE(executor.blocks, view.effective_threads);
-  Compare(Payload(DataType::FLOAT, {3, 75001}), Tensor::From<int32_t>("indices", {3}, {0, -1, 1}),
-          0);
+  Compare(Payload(DataType::FLOAT, {3, 75001}), Tensor::From<int32_t>({3}, {0, -1, 1}), 0);
   EXPECT_GT(executor.blocks, 1);
   EXPECT_LE(executor.blocks, view.effective_threads);
   Compare(Payload(DataType::FLOAT, {65537, 8}),
-          Tensor::From<int32_t>("indices", {8}, {7, 0, -1, 3, 2, 1, 0, 0}), 1);
+          Tensor::From<int32_t>({8}, {7, 0, -1, 3, 2, 1, 0, 0}), 1);
   EXPECT_GT(executor.blocks, 1);
   const int64_t calls = executor.dispatches;
   {
     ml_cpu_compute::detail::ExecutionRegionScope region;
     Compare(Payload(DataType::FLOAT, {16, 32768}),
-            Tensor::From<int32_t>("indices", {16}, std::vector<int32_t>(16, -1)), 0);
+            Tensor::From<int32_t>({16}, std::vector<int32_t>(16, -1)), 0);
   }
   EXPECT_EQ(executor.dispatches, calls);
 }
@@ -374,8 +369,7 @@ TEST(OnnxLightGatherKernel, LargeSlicesUseCacheSizedByteBlocks) {
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 32, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
-  Compare(Payload(DataType::FLOAT16, {4, 1048576}), Tensor::From<int64_t>("indices", {2}, {0, -4}),
-          0);
+  Compare(Payload(DataType::FLOAT16, {4, 1048576}), Tensor::From<int64_t>({2}, {0, -4}), 0);
   EXPECT_EQ(executor.dispatches, 2);
   EXPECT_EQ(executor.blocks, 16);
 }

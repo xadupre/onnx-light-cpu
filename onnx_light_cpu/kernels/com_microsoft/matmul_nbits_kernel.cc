@@ -506,17 +506,17 @@ void MatMulNBitsKernel::PrepareImmutableInputs(
     const auto &raw_data = encoded->Encoded().raw_data();
     const std::size_t weight_bytes = inputs.weights.raw_data().size();
     Tensor weights =
-        Tensor::Borrow("B", inputs.weights.data_type(),
-                       rt_ns::Shape(inputs.weights.dims().values()), raw_data.data(), weight_bytes);
-    Tensor scales = Tensor::Borrow("scales", inputs.scales.data_type(),
-                                   rt_ns::Shape(inputs.scales.dims().values()),
-                                   raw_data.data() + weight_bytes, inputs.scales.raw_data().size());
+        Tensor::Borrow(inputs.weights.data_type(), rt_ns::Shape(inputs.weights.dims().values()),
+                       raw_data.data(), weight_bytes);
+    Tensor scales =
+        Tensor::Borrow(inputs.scales.data_type(), rt_ns::Shape(inputs.scales.dims().values()),
+                       raw_data.data() + weight_bytes, inputs.scales.raw_data().size());
     std::optional<Tensor> zero_points;
     if (inputs.zero_points) {
       const auto &zero = *inputs.zero_points;
-      zero_points = Tensor::Borrow(
-          "zero_points", zero.data_type(), rt_ns::Shape(zero.dims().values()),
-          raw_data.data() + weight_bytes + inputs.scales.raw_data().size(), zero.raw_data().size());
+      zero_points = Tensor::Borrow(zero.data_type(), rt_ns::Shape(zero.dims().values()),
+                                   raw_data.data() + weight_bytes + inputs.scales.raw_data().size(),
+                                   zero.raw_data().size());
     }
     prepared_encoded_ = std::make_unique<PreparedEncodedState>(
         encoded->encoded, std::move(weights), std::move(scales), std::move(zero_points));
@@ -615,17 +615,17 @@ Tensor MatMulNBitsKernel::operator()(const Tensor &a,
   const auto &raw_data = packed_weights.raw_data();
   const std::size_t weight_bytes = inputs.weights.raw_data().size();
   const Tensor b =
-      Tensor::Borrow("B", inputs.weights.data_type(), rt_ns::Shape(inputs.weights.dims().values()),
+      Tensor::Borrow(inputs.weights.data_type(), rt_ns::Shape(inputs.weights.dims().values()),
                      raw_data.data(), weight_bytes);
-  const Tensor scales = Tensor::Borrow(
-      "scales", inputs.scales.data_type(), rt_ns::Shape(inputs.scales.dims().values()),
-      raw_data.data() + weight_bytes, inputs.scales.raw_data().size());
+  const Tensor scales =
+      Tensor::Borrow(inputs.scales.data_type(), rt_ns::Shape(inputs.scales.dims().values()),
+                     raw_data.data() + weight_bytes, inputs.scales.raw_data().size());
   std::optional<Tensor> zero_points;
   if (inputs.zero_points) {
     const auto &zero = *inputs.zero_points;
-    zero_points = Tensor::Borrow(
-        "zero_points", zero.data_type(), rt_ns::Shape(zero.dims().values()),
-        raw_data.data() + weight_bytes + inputs.scales.raw_data().size(), zero.raw_data().size());
+    zero_points = Tensor::Borrow(zero.data_type(), rt_ns::Shape(zero.dims().values()),
+                                 raw_data.data() + weight_bytes + inputs.scales.raw_data().size(),
+                                 zero.raw_data().size());
   }
   return Compute(a, b, scales, bias, rt, false, zero_points ? &*zero_points : nullptr);
 }

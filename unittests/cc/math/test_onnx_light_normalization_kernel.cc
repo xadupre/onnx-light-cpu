@@ -65,13 +65,13 @@ rt_ns::Tensor MakeTensor(rt_ns::DataType type, const rt_ns::Shape &shape,
                          const std::vector<float> &values) {
   switch (type) {
   case rt_ns::DataType::FLOAT:
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   case rt_ns::DataType::DOUBLE:
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   case rt_ns::DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   case rt_ns::DataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   default:
     throw std::invalid_argument("unsupported test data type");
   }
@@ -99,11 +99,11 @@ float RoundFloat(rt_ns::DataType type, float value) {
 
 TEST(OnnxLightNormalizationKernel, BatchNormalizationSupportsMixedParameterTypes) {
   const onnx_light_cpu::BatchNormalizationKernel kernel(MakeContext(15));
-  const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor("", {1, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {2}, {2.0F, 0.5F});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {2}, {1.0F, -1.0F});
-  const rt_ns::Tensor mean = rt_ns::MakeBfloat16Tensor("", {2}, {2.0F, 4.0F});
-  const rt_ns::Tensor variance = rt_ns::MakeBfloat16Tensor("", {2}, {1.0F, 4.0F});
+  const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor({1, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2}, {2.0F, 0.5F});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({2}, {1.0F, -1.0F});
+  const rt_ns::Tensor mean = rt_ns::MakeBfloat16Tensor({2}, {2.0F, 4.0F});
+  const rt_ns::Tensor variance = rt_ns::MakeBfloat16Tensor({2}, {1.0F, 4.0F});
   const rt_ns::Tensor y = kernel(x, scale, bias, mean, variance, 0.0F);
 
   EXPECT_EQ(y.data_type, static_cast<std::int32_t>(rt_ns::DataType::FLOAT16));
@@ -126,12 +126,12 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationFloat16AlignedAndTailSlices
     for (std::size_t i = 0; i < values.size(); ++i) {
       values[i] = static_cast<float>(static_cast<int>(i % 29) - 14) * 0.125F;
     }
-    const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor("", shape, values);
+    const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor(shape, values);
     const rt_ns::Tensor y =
-        kernel(x, rt_ns::Tensor::FromFloat("", {3}, {scales[0], scales[1], scales[2]}),
-               rt_ns::Tensor::FromFloat("", {3}, {biases[0], biases[1], biases[2]}),
-               rt_ns::Tensor::FromFloat("", {3}, {means[0], means[1], means[2]}),
-               rt_ns::Tensor::FromFloat("", {3}, {variances[0], variances[1], variances[2]}), 0.0F);
+        kernel(x, rt_ns::Tensor::FromFloat({3}, {scales[0], scales[1], scales[2]}),
+               rt_ns::Tensor::FromFloat({3}, {biases[0], biases[1], biases[2]}),
+               rt_ns::Tensor::FromFloat({3}, {means[0], means[1], means[2]}),
+               rt_ns::Tensor::FromFloat({3}, {variances[0], variances[1], variances[2]}), 0.0F);
     for (std::size_t i = 0; i < values.size(); ++i) {
       const std::size_t channel = (i / static_cast<std::size_t>(spatial)) % 3;
       const float multiplier = scales[channel] / std::sqrt(variances[channel]);
@@ -384,11 +384,11 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationTrainingModeUpdatesRunningS
   AddFloatAttribute(node, "momentum", 0.75F);
   rt_ns::RuntimeContext rt(MakeContext(15));
   rt.Set("X",
-         rt_ns::MakeFloat16Tensor("", {2, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F, 5.0F, 7.0F, 4.0F, 8.0F}));
-  rt.Set("scale", rt_ns::Tensor::FromFloat("", {2}, {2.0F, 0.5F}));
-  rt.Set("B", rt_ns::Tensor::FromFloat("", {2}, {1.0F, -1.0F}));
-  rt.Set("mean", rt_ns::MakeBfloat16Tensor("", {2}, {10.0F, 20.0F}));
-  rt.Set("variance", rt_ns::MakeBfloat16Tensor("", {2}, {9.0F, 13.0F}));
+         rt_ns::MakeFloat16Tensor({2, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F, 5.0F, 7.0F, 4.0F, 8.0F}));
+  rt.Set("scale", rt_ns::Tensor::FromFloat({2}, {2.0F, 0.5F}));
+  rt.Set("B", rt_ns::Tensor::FromFloat({2}, {1.0F, -1.0F}));
+  rt.Set("mean", rt_ns::MakeBfloat16Tensor({2}, {10.0F, 20.0F}));
+  rt.Set("variance", rt_ns::MakeBfloat16Tensor({2}, {9.0F, 13.0F}));
   onnx_light_cpu::BatchNormalizationKernel kernel(MakeContext(15));
   kernel.set_node(node);
   ASSERT_NO_THROW(kernel.Run(rt));
@@ -420,7 +420,7 @@ TEST(OnnxLightNormalizationKernel, BatchTrainingAlignedAndTailSlicesMatchBuiltin
                                : static_cast<float>(static_cast<int>(i % 17) - 8) * 0.25F +
                                      static_cast<float>(channel) * 8.0F;
     }
-    const auto x = rt_ns::Tensor::FromFloat("", shape, values);
+    const auto x = rt_ns::Tensor::FromFloat(shape, values);
     const auto [expected_y, expected_mean, expected_variance] = reference.TrainingForward(
         x, MakeTensor(rt_ns::DataType::FLOAT, {3}, {0.5F, -1.25F, 2.0F}),
         MakeTensor(rt_ns::DataType::FLOAT, {3}, {1.0F, 0.5F, -0.25F}),
@@ -466,11 +466,11 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationTrainingAllowsOptionalStati
     AddIntAttribute(node, "training_mode", 1);
 
     rt_ns::RuntimeContext rt(MakeContext(15));
-    rt.Set("X", rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1.0F, 3.0F}));
-    rt.Set("scale", rt_ns::Tensor::FromFloat("", {1}, {1.0F}));
-    rt.Set("B", rt_ns::Tensor::FromFloat("", {1}, {0.0F}));
-    rt.Set("mean", rt_ns::Tensor::FromFloat("", {1}, {4.0F}));
-    rt.Set("variance", rt_ns::Tensor::FromFloat("", {1}, {9.0F}));
+    rt.Set("X", rt_ns::Tensor::FromFloat({1, 1, 2}, {1.0F, 3.0F}));
+    rt.Set("scale", rt_ns::Tensor::FromFloat({1}, {1.0F}));
+    rt.Set("B", rt_ns::Tensor::FromFloat({1}, {0.0F}));
+    rt.Set("mean", rt_ns::Tensor::FromFloat({1}, {4.0F}));
+    rt.Set("variance", rt_ns::Tensor::FromFloat({1}, {9.0F}));
     onnx_light_cpu::BatchNormalizationKernel kernel(MakeContext(15));
     kernel.set_node(node);
     ASSERT_NO_THROW(kernel.Run(rt));
@@ -491,11 +491,11 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationInferenceAllowsEmptyOutputP
   node.add_output("");
 
   rt_ns::RuntimeContext rt(MakeContext(15));
-  rt.Set("X", rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1.0F, 3.0F}));
-  rt.Set("scale", rt_ns::Tensor::FromFloat("", {1}, {1.0F}));
-  rt.Set("B", rt_ns::Tensor::FromFloat("", {1}, {0.0F}));
-  rt.Set("mean", rt_ns::Tensor::FromFloat("", {1}, {2.0F}));
-  rt.Set("variance", rt_ns::Tensor::FromFloat("", {1}, {1.0F}));
+  rt.Set("X", rt_ns::Tensor::FromFloat({1, 1, 2}, {1.0F, 3.0F}));
+  rt.Set("scale", rt_ns::Tensor::FromFloat({1}, {1.0F}));
+  rt.Set("B", rt_ns::Tensor::FromFloat({1}, {0.0F}));
+  rt.Set("mean", rt_ns::Tensor::FromFloat({1}, {2.0F}));
+  rt.Set("variance", rt_ns::Tensor::FromFloat({1}, {1.0F}));
   onnx_light_cpu::BatchNormalizationKernel kernel(MakeContext(15));
   kernel.set_node(node);
   ASSERT_NO_THROW(kernel.Run(rt));
@@ -505,11 +505,11 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationInferenceAllowsEmptyOutputP
 TEST(OnnxLightNormalizationKernel, BatchNormalizationRejectsInvalidOutputCounts) {
   auto make_runtime = []() {
     rt_ns::RuntimeContext rt(MakeContext(15));
-    rt.Set("X", rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1.0F, 2.0F}));
-    rt.Set("scale", rt_ns::Tensor::FromFloat("", {1}, {1.0F}));
-    rt.Set("B", rt_ns::Tensor::FromFloat("", {1}, {0.0F}));
-    rt.Set("mean", rt_ns::Tensor::FromFloat("", {1}, {0.0F}));
-    rt.Set("variance", rt_ns::Tensor::FromFloat("", {1}, {1.0F}));
+    rt.Set("X", rt_ns::Tensor::FromFloat({1, 1, 2}, {1.0F, 2.0F}));
+    rt.Set("scale", rt_ns::Tensor::FromFloat({1}, {1.0F}));
+    rt.Set("B", rt_ns::Tensor::FromFloat({1}, {0.0F}));
+    rt.Set("mean", rt_ns::Tensor::FromFloat({1}, {0.0F}));
+    rt.Set("variance", rt_ns::Tensor::FromFloat({1}, {1.0F}));
     return rt;
   };
   auto make_node = [](bool training) {
@@ -543,10 +543,10 @@ TEST(OnnxLightNormalizationKernel, BatchNormalizationRejectsInvalidOutputCounts)
 
 TEST(OnnxLightNormalizationKernel, GroupNormalizationUsesNchwGroupsAndAffine) {
   const onnx_light_cpu::GroupNormalizationKernel kernel(MakeContext(21));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
-      "", {1, 4, 2}, {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {4}, {1.0F, 2.0F, 1.0F, 0.5F});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {4}, {0.0F, 1.0F, -1.0F, 2.0F});
+  const rt_ns::Tensor x =
+      rt_ns::Tensor::FromFloat({1, 4, 2}, {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({4}, {1.0F, 2.0F, 1.0F, 0.5F});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({4}, {0.0F, 1.0F, -1.0F, 2.0F});
   const rt_ns::Tensor y = kernel(x, scale, bias, 2, 0.0F);
 
   const float inv = 1.0F / std::sqrt(5.0F);
@@ -560,10 +560,10 @@ TEST(OnnxLightNormalizationKernel, GroupNormalizationUsesNchwGroupsAndAffine) {
 
 TEST(OnnxLightNormalizationKernel, GroupNormalizationOpset18UsesGroupAffineParameters) {
   const onnx_light_cpu::GroupNormalizationKernel kernel(MakeContext(18));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
-      "", {1, 4, 2}, {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {2}, {2.0F, 0.5F});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {2}, {1.0F, -2.0F});
+  const rt_ns::Tensor x =
+      rt_ns::Tensor::FromFloat({1, 4, 2}, {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2}, {2.0F, 0.5F});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({2}, {1.0F, -2.0F});
   const rt_ns::Tensor y = kernel(x, scale, bias, 2, 0.0F);
 
   const float inv = 1.0F / std::sqrt(5.0F);
@@ -576,9 +576,9 @@ TEST(OnnxLightNormalizationKernel, GroupNormalizationOpset18UsesGroupAffineParam
 TEST(OnnxLightNormalizationKernel, GroupNormalizationOpset18UsesDoubleMoments) {
   const onnx_light_cpu::GroupNormalizationKernel kernel(MakeContext(18));
   const rt_ns::Tensor x =
-      rt_ns::Tensor::FromDouble("", {1, 1, 4}, {10000000.1, 10000000.2, 10000000.3, 10000000.4});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble("", {1}, {1.0});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromDouble("", {1}, {0.0});
+      rt_ns::Tensor::FromDouble({1, 1, 4}, {10000000.1, 10000000.2, 10000000.3, 10000000.4});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble({1}, {1.0});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromDouble({1}, {0.0});
   const rt_ns::Tensor y = kernel(x, scale, bias, 1, 1.0F, 16);
 
   EXPECT_FLOAT_EQ(static_cast<float>(Value(x, 0)), static_cast<float>(Value(x, 3)));
@@ -590,9 +590,9 @@ TEST(OnnxLightNormalizationKernel, GroupNormalizationOpset18UsesDoubleMoments) {
 
 TEST(OnnxLightNormalizationKernel, GroupNormalizationUsesFloatStashForDoubleInput) {
   const onnx_light_cpu::GroupNormalizationKernel kernel(MakeContext(21));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("", {1, 1, 2}, {100000001.0, 100000002.0});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble("", {1}, {1.0});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromDouble("", {1}, {0.0});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({1, 1, 2}, {100000001.0, 100000002.0});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble({1}, {1.0});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromDouble({1}, {0.0});
   const rt_ns::Tensor y = kernel(x, scale, bias, 1);
   EXPECT_DOUBLE_EQ(Value(y, 0), 0.0);
   EXPECT_DOUBLE_EQ(Value(y, 1), 0.0);
@@ -693,11 +693,11 @@ TEST(OnnxLightNormalizationKernel, ScaleBiasPreservesRoundingTailsAndInPlaceOutp
 TEST(OnnxLightNormalizationKernel, InstanceSimdAffinePreservesLargeConstantSlices) {
   const onnx_light_cpu::InstanceNormalizationKernel kernel(MakeContext(22));
   constexpr std::int64_t channels = 512;
-  const auto scale = rt_ns::Tensor::FromFloat("", {channels}, std::vector<float>(channels, 1.0F));
-  const auto bias = rt_ns::Tensor::FromFloat("", {channels}, std::vector<float>(channels, 0.0F));
+  const auto scale = rt_ns::Tensor::FromFloat({channels}, std::vector<float>(channels, 1.0F));
+  const auto bias = rt_ns::Tensor::FromFloat({channels}, std::vector<float>(channels, 0.0F));
   for (const float value : {256.1F, -256.1F, std::ldexp(1.0F, 70)}) {
     const auto x =
-        rt_ns::Tensor::FromFloat("", {1, channels, 34}, std::vector<float>(channels * 34, value));
+        rt_ns::Tensor::FromFloat({1, channels, 34}, std::vector<float>(channels * 34, value));
     const auto y = kernel(x, scale, bias);
     for (std::size_t i = 0; i < channels * 34; ++i) {
       EXPECT_EQ(Value(y, i), 0.0) << value << ", " << i;
@@ -711,9 +711,9 @@ TEST(OnnxLightNormalizationKernel, InstanceSimdAffinePreservesExecutorAndNestedR
   for (std::size_t i = 0; i < values.size(); ++i) {
     values[i] = static_cast<float>(static_cast<int>(i % 29) - 14) * 0.125F;
   }
-  const auto x = rt_ns::Tensor::FromFloat("", {2, 128, 513}, values);
-  const auto scale = rt_ns::Tensor::FromFloat("", {128}, std::vector<float>(128, -1.25F));
-  const auto bias = rt_ns::Tensor::FromFloat("", {128}, std::vector<float>(128, 0.75F));
+  const auto x = rt_ns::Tensor::FromFloat({2, 128, 513}, values);
+  const auto scale = rt_ns::Tensor::FromFloat({128}, std::vector<float>(128, -1.25F));
+  const auto bias = rt_ns::Tensor::FromFloat({128}, std::vector<float>(128, 0.75F));
   const auto expected = kernel(x, scale, bias);
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
@@ -768,8 +768,8 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationUsesChanMomentsForShiftedIn
   const double variance = squared_deviations / static_cast<double>(values.size());
 
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
-  const auto x = rt_ns::Tensor::FromFloat("", {1, width}, values);
-  const auto scale = rt_ns::Tensor::FromFloat("", {width}, std::vector<float>(width, 1.0F));
+  const auto x = rt_ns::Tensor::FromFloat({1, width}, values);
+  const auto scale = rt_ns::Tensor::FromFloat({width}, std::vector<float>(width, 1.0F));
   const auto result = kernel(x, scale, nullptr, 1, 1.0e-5F, 1, true, true);
   ASSERT_TRUE(result.mean);
   ASSERT_TRUE(result.inv_std_dev);
@@ -815,9 +815,9 @@ TEST(OnnxLightNormalizationKernel, InstanceAndMvnFloat32ContiguousMomentsMatchCe
             row % 3 == 0 ? 8.0F : variation * 0.125F + (row % 3 == 1 ? 0.0F : 256.0F);
       }
     }
-    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", shape, values);
-    const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {shape[1]}, scales);
-    const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {shape[1]}, biases);
+    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(shape, values);
+    const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({shape[1]}, scales);
+    const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({shape[1]}, biases);
     const rt_ns::Tensor instance_y = instance(x, scale, bias, 1.0e-5F);
     const rt_ns::Tensor mvn_y = mvn(x, axes);
     for (std::size_t row = 0; row < rows; ++row) {
@@ -848,14 +848,14 @@ TEST(OnnxLightNormalizationKernel, InstanceAndMvnFloat32ContiguousMomentsMatchCe
 TEST(OnnxLightNormalizationKernel, InstanceAndMvnFloat32ContiguousSpecialValues) {
   const onnx_light_cpu::InstanceNormalizationKernel instance(MakeContext(22));
   const onnx_light_cpu::MeanVarianceNormalizationKernel mvn(MakeContext(13));
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {1}, {1.0F});
-  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat("", {1}, {0.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({1}, {1.0F});
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({1}, {0.0F});
   for (float special :
        {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
         -std::numeric_limits<float>::infinity()}) {
     std::vector<float> values(65, 1.0F);
     values.back() = special;
-    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {1, 1, 65}, values);
+    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({1, 1, 65}, values);
     const rt_ns::Tensor instance_y = instance(x, scale, bias);
     const rt_ns::Tensor mvn_y = mvn(x, {2});
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -864,7 +864,7 @@ TEST(OnnxLightNormalizationKernel, InstanceAndMvnFloat32ContiguousSpecialValues)
     }
   }
   const rt_ns::Tensor constant =
-      rt_ns::Tensor::FromFloat("", {1, 1, 64}, std::vector<float>(64, std::ldexp(1.0F, 70)));
+      rt_ns::Tensor::FromFloat({1, 1, 64}, std::vector<float>(64, std::ldexp(1.0F, 70)));
   const rt_ns::Tensor instance_y = instance(constant, scale, bias);
   const rt_ns::Tensor mvn_y = mvn(constant, {2});
   for (std::size_t i = 0; i < 64; ++i) {
@@ -876,7 +876,7 @@ TEST(OnnxLightNormalizationKernel, InstanceAndMvnFloat32ContiguousSpecialValues)
 TEST(OnnxLightNormalizationKernel, MvnConstantSimdTailPreservesOriginalMean) {
   const onnx_light_cpu::MeanVarianceNormalizationKernel mvn(MakeContext(13));
   for (float value : {256.1F, -256.1F}) {
-    const auto x = rt_ns::Tensor::FromFloat("", {1, 1, 34}, std::vector<float>(34, value));
+    const auto x = rt_ns::Tensor::FromFloat({1, 1, 34}, std::vector<float>(34, value));
     const auto y = mvn(x, {2});
     for (std::size_t i = 0; i < 34; ++i) {
       EXPECT_EQ(Value(y, i), 0.0);
@@ -886,9 +886,9 @@ TEST(OnnxLightNormalizationKernel, MvnConstantSimdTailPreservesOriginalMean) {
 
 TEST(OnnxLightNormalizationKernel, LayerNormalizationBroadcastsAndReturnsFloatStats) {
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
-  const rt_ns::Tensor x = rt_ns::MakeBfloat16Tensor("", {2, 2, 2}, {1, 2, 3, 4, 2, 4, 6, 8});
-  const rt_ns::Tensor scale = rt_ns::MakeBfloat16Tensor("", {2}, {1.0F, 2.0F});
-  const rt_ns::Tensor bias = rt_ns::MakeBfloat16Tensor("", {1}, {0.5F});
+  const rt_ns::Tensor x = rt_ns::MakeBfloat16Tensor({2, 2, 2}, {1, 2, 3, 4, 2, 4, 6, 8});
+  const rt_ns::Tensor scale = rt_ns::MakeBfloat16Tensor({2}, {1.0F, 2.0F});
+  const rt_ns::Tensor bias = rt_ns::MakeBfloat16Tensor({1}, {0.5F});
   const onnx_light_cpu::LayerNormalizationResult result =
       kernel(x, scale, &bias, 1, 0.0F, 1, true, true);
 
@@ -913,8 +913,8 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationRunHandlesOmittedBiasAndOut
   node.add_output("");
   node.add_output("InvStdDev");
   rt_ns::RuntimeContext rt(MakeContext(17));
-  rt.Set("X", rt_ns::Tensor::FromFloat("", {2, 2}, {1.0F, 3.0F, 2.0F, 6.0F}));
-  rt.Set("Scale", rt_ns::Tensor::FromFloat("", {2}, {1.0F, 1.0F}));
+  rt.Set("X", rt_ns::Tensor::FromFloat({2, 2}, {1.0F, 3.0F, 2.0F, 6.0F}));
+  rt.Set("Scale", rt_ns::Tensor::FromFloat({2}, {1.0F, 1.0F}));
   onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
   kernel.set_node(node);
   EXPECT_NO_THROW(kernel.Run(rt));
@@ -924,14 +924,14 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationRunHandlesOmittedBiasAndOut
 
 TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsEmptyNormalizedRegion) {
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {0}, {});
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {3, 0}, {});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({0}, {});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({3, 0}, {});
   const onnx_light_cpu::LayerNormalizationResult result = kernel(x, scale);
   EXPECT_EQ(result.y.shape, (rt_ns::Shape{3, 0}));
   // Statistics of an empty region are undefined for non-empty rows.
   EXPECT_THROW(kernel(x, scale, nullptr, -1, 1.0e-5F, 1, true, false), std::invalid_argument);
 
-  const rt_ns::Tensor empty = rt_ns::Tensor::FromFloat("", {0, 0}, {});
+  const rt_ns::Tensor empty = rt_ns::Tensor::FromFloat({0, 0}, {});
   const onnx_light_cpu::LayerNormalizationResult stats =
       kernel(empty, scale, nullptr, -1, 1.0e-5F, 1, true, true);
   EXPECT_EQ(stats.y.shape, (rt_ns::Shape{0, 0}));
@@ -941,8 +941,8 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsEmptyNormalizedRegio
 
 TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsFullInputAffineShape) {
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {2, 2}, {1.0F, 3.0F, 2.0F, 6.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {2, 2}, {1.0F, 2.0F, 3.0F, 4.0F});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 2}, {1.0F, 3.0F, 2.0F, 6.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2, 2}, {1.0F, 2.0F, 3.0F, 4.0F});
   const onnx_light_cpu::LayerNormalizationResult result = kernel(x, scale);
   EXPECT_NEAR(Value(result.y, 0), -1.0, 2.0e-5);
   EXPECT_NEAR(Value(result.y, 1), 2.0, 2.0e-5);
@@ -952,8 +952,8 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationAcceptsFullInputAffineShape
 
 TEST(OnnxLightNormalizationKernel, LayerNormalizationUsesFloatStashForDoubleInput) {
   const onnx_light_cpu::LayerNormalizationKernel kernel(MakeContext(17));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("", {1, 2}, {100000001.0, 100000002.0});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble("", {2}, {1.0, 1.0});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({1, 2}, {100000001.0, 100000002.0});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble({2}, {1.0, 1.0});
   const onnx_light_cpu::LayerNormalizationResult result = kernel(x, scale);
   EXPECT_DOUBLE_EQ(Value(result.y, 0), 0.0);
   EXPECT_DOUBLE_EQ(Value(result.y, 1), 0.0);
@@ -999,9 +999,9 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationUsesExecutorForLargeRowSets
     values[i] = static_cast<float>(i % width) * 0.01F;
   }
   const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
-      "", {static_cast<std::int64_t>(rows), static_cast<std::int64_t>(width)}, values);
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("", {static_cast<std::int64_t>(width)},
-                                                       std::vector<float>(width, 1.0F));
+      {static_cast<std::int64_t>(rows), static_cast<std::int64_t>(width)}, values);
+  const rt_ns::Tensor scale =
+      rt_ns::Tensor::FromFloat({static_cast<std::int64_t>(width)}, std::vector<float>(width, 1.0F));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &InlineExecutor::Run};
   {
@@ -1028,11 +1028,9 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationFloat32SimdHandlesVectorTai
     biases[i] = static_cast<float>(static_cast<int>(i % 5) - 2) * 0.25F;
   }
   const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
-      "", {static_cast<std::int64_t>(rows), static_cast<std::int64_t>(width)}, values);
-  const rt_ns::Tensor scale =
-      rt_ns::Tensor::FromFloat("", {static_cast<std::int64_t>(width)}, scales);
-  const rt_ns::Tensor bias =
-      rt_ns::Tensor::FromFloat("", {static_cast<std::int64_t>(width)}, biases);
+      {static_cast<std::int64_t>(rows), static_cast<std::int64_t>(width)}, values);
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({static_cast<std::int64_t>(width)}, scales);
+  const rt_ns::Tensor bias = rt_ns::Tensor::FromFloat({static_cast<std::int64_t>(width)}, biases);
   const onnx_light_cpu::LayerNormalizationResult result =
       onnx_light_cpu::LayerNormalizationKernel(MakeContext(17))(x, scale, &bias);
 
@@ -1060,7 +1058,7 @@ TEST(OnnxLightNormalizationKernel, LayerNormalizationFloat32SimdHandlesVectorTai
 
 TEST(OnnxLightNormalizationKernel, LpNormalizationHandlesStridedAxesAndZeroNorm) {
   const onnx_light_cpu::LpNormalizationKernel kernel(MakeContext(22));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("", {2, 2}, {3.0, 0.0, 4.0, 0.0});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({2, 2}, {3.0, 0.0, 4.0, 0.0});
   const rt_ns::Tensor y = kernel(x, 0, 2);
   EXPECT_NEAR(Value(y, 0), 0.6, 1.0e-12);
   EXPECT_NEAR(Value(y, 2), 0.8, 1.0e-12);
@@ -1083,7 +1081,7 @@ TEST(OnnxLightNormalizationKernel, LpNormalizationSubnormalInputsMatchBuiltin) {
       AddIntAttribute(node, "p", p);
       rt_ns::RuntimeContext actual_rt(MakeContext(22));
       rt_ns::RuntimeContext reference_rt(MakeContext(22));
-      const auto x = rt_ns::Tensor::FromFloat("", {2, 2}, {tiny, -tiny, -tiny, tiny});
+      const auto x = rt_ns::Tensor::FromFloat({2, 2}, {tiny, -tiny, -tiny, tiny});
       actual_rt.Set("X", x);
       reference_rt.Set("X", x);
       onnx_light_cpu::LpNormalizationKernel kernel(MakeContext(22));
@@ -1112,7 +1110,7 @@ TEST(OnnxLightNormalizationKernel, LpNormalizationFloat32ContiguousPreservesDoub
       values[2 * count + i] = value * 1.0e20F;
       values[3 * count + i] = value * 1.0e-30F;
     }
-    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {2, 2, width}, values);
+    const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 2, width}, values);
     for (std::int64_t p : {1, 2}) {
       const rt_ns::Tensor y = kernel(x, -1, p);
       for (std::size_t row = 0; row < 4; ++row) {
@@ -1133,7 +1131,7 @@ TEST(OnnxLightNormalizationKernel, LpNormalizationFloat32ContiguousPreservesDoub
 
 TEST(OnnxLightNormalizationKernel, MeanVarianceNormalizationUsesRequestedAxes) {
   const onnx_light_cpu::MeanVarianceNormalizationKernel kernel(MakeContext(13));
-  const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor("", {2, 2}, {1.0F, 3.0F, 5.0F, 7.0F});
+  const rt_ns::Tensor x = rt_ns::MakeFloat16Tensor({2, 2}, {1.0F, 3.0F, 5.0F, 7.0F});
   const rt_ns::Tensor y = kernel(x, {1});
   EXPECT_NEAR(Value(y, 0), -1.0, 2.0e-3);
   EXPECT_NEAR(Value(y, 1), 1.0, 2.0e-3);
@@ -1211,7 +1209,7 @@ TEST(OnnxLightNormalizationKernel, MvnRetainedAxisAlignedAndTailSlicesMatchCente
       const float variation = static_cast<float>(static_cast<int>(i % 29) - 14) * 0.125F;
       values[i] = channel % 3 == 0 ? 8.0F : variation + (channel % 3 == 1 ? 0.0F : 256.0F);
     }
-    const auto x = rt_ns::Tensor::FromFloat("", shape, values);
+    const auto x = rt_ns::Tensor::FromFloat(shape, values);
     const auto y = shape.size() == 4 ? kernel(x) : kernel(x, {0, 2});
     const auto negative_axes = shape.size() == 4 ? kernel(x, {-4, -2, -1}) : kernel(x, {-3, -1});
     for (std::size_t channel = 0; channel < channels; ++channel) {
@@ -1251,7 +1249,7 @@ TEST(OnnxLightNormalizationKernel, MvnRetainedAxisPreservesSpecialValuesAndEmpty
           -std::numeric_limits<float>::infinity()}) {
       std::vector<float> values(static_cast<std::size_t>(2 * 2 * width), 1.0F);
       values.back() = special;
-      const auto x = rt_ns::Tensor::FromFloat("", {2, 2, width}, values);
+      const auto x = rt_ns::Tensor::FromFloat({2, 2, width}, values);
       const auto y = kernel(x, {0, 2});
       for (std::size_t i = 0; i < values.size(); ++i) {
         if ((i / static_cast<std::size_t>(width)) % 2 == 1) {
@@ -1262,16 +1260,16 @@ TEST(OnnxLightNormalizationKernel, MvnRetainedAxisPreservesSpecialValuesAndEmpty
       }
     }
     const auto x = rt_ns::Tensor::FromFloat(
-        "", {2, 2, width},
+        {2, 2, width},
         std::vector<float>(static_cast<std::size_t>(4 * width), std::ldexp(1.0F, 70)));
     const auto y = kernel(x, {0, 2});
     for (std::size_t i = 0; i < static_cast<std::size_t>(4 * width); ++i) {
       EXPECT_EQ(Value(y, i), 0.0);
     }
   }
-  const auto empty = rt_ns::Tensor::FromFloat("", {8, 0, 128}, {});
+  const auto empty = rt_ns::Tensor::FromFloat({8, 0, 128}, {});
   EXPECT_EQ(kernel(empty, {0, 2}).shape.product(), 0);
-  const auto empty_reduction = rt_ns::Tensor::FromFloat("", {0, 32, 128}, {});
+  const auto empty_reduction = rt_ns::Tensor::FromFloat({0, 32, 128}, {});
   EXPECT_THROW(kernel(empty_reduction, {0, 2}), std::invalid_argument);
 }
 
@@ -1281,12 +1279,12 @@ TEST(OnnxLightNormalizationKernel, MvnRetainedAxisPreservesExecutorScheduling) {
   for (std::size_t i = 0; i < values.size(); ++i) {
     values[i] = static_cast<float>(static_cast<int>(i % 29) - 14) * 0.125F;
   }
-  const auto x = rt_ns::Tensor::FromFloat("", {16, 64, 16, 16}, values);
+  const auto x = rt_ns::Tensor::FromFloat({16, 64, 16, 16}, values);
   const auto expected = kernel(x);
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
-  const auto small = rt_ns::Tensor::FromFloat("", {2, 2, 4}, std::vector<float>(16, 1.0F));
+  const auto small = rt_ns::Tensor::FromFloat({2, 2, 4}, std::vector<float>(16, 1.0F));
   kernel(small, {0, 2});
   EXPECT_EQ(executor.dispatches, 0);
   const auto actual = kernel(x);
@@ -1304,7 +1302,7 @@ TEST(OnnxLightNormalizationKernel, MvnRetainedAxisPreservesExecutorScheduling) {
 
 TEST(OnnxLightNormalizationKernel, MeanVarianceNormalizationHandlesOverflowingRawMoments) {
   const onnx_light_cpu::MeanVarianceNormalizationKernel kernel(MakeContext(13));
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("", {2, 1}, {2.0e20F, 2.0e20F});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 1}, {2.0e20F, 2.0e20F});
   const rt_ns::Tensor y = kernel(x, {0});
 
   EXPECT_FLOAT_EQ(Value(y, 0), 0.0F);
@@ -1314,7 +1312,7 @@ TEST(OnnxLightNormalizationKernel, MeanVarianceNormalizationHandlesOverflowingRa
 TEST(OnnxLightNormalizationKernel, MeanVarianceNormalizationKeepsGenericMaskFallback) {
   const onnx_light_cpu::MeanVarianceNormalizationKernel kernel(MakeContext(13));
   const rt_ns::Tensor x =
-      rt_ns::Tensor::FromFloat("", {2, 2, 2}, {1.0F, 10.0F, 3.0F, 14.0F, 2.0F, 8.0F, 6.0F, 16.0F});
+      rt_ns::Tensor::FromFloat({2, 2, 2}, {1.0F, 10.0F, 3.0F, 14.0F, 2.0F, 8.0F, 6.0F, 16.0F});
   const rt_ns::Tensor y = kernel(x, {1});
   const std::vector<double> expected = {-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0};
   for (std::size_t i = 0; i < expected.size(); ++i) {

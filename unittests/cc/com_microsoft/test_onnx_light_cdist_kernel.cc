@@ -33,9 +33,8 @@ rt_ns::KernelContext MakeCtx() { return rt_ns::KernelContext(rt_ns::OpsetId("com
 
 TEST(OnnxLightCDistKernel, Float32DefaultMetricIsSqEuclidean) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a =
-      rt_ns::Tensor::FromFloat("A", {3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
   const rt_ns::Tensor c = kernel(a, b);
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveCDistKernel(MakeCtx())(a, b);
   ASSERT_EQ(c.shape.size(), 2u);
@@ -51,9 +50,8 @@ TEST(OnnxLightCDistKernel, Float32DefaultMetricIsSqEuclidean) {
 
 TEST(OnnxLightCDistKernel, Float32EuclideanTakesSquareRoot) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a =
-      rt_ns::Tensor::FromFloat("A", {3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({3, 2}, {0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 0.0f});
   const rt_ns::Tensor c = kernel(a, b, "euclidean");
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveCDistKernel(MakeCtx())(a, b, "euclidean");
   const float *pc = c.AsFloat();
@@ -67,8 +65,8 @@ TEST(OnnxLightCDistKernel, Float32EuclideanTakesSquareRoot) {
 
 TEST(OnnxLightCDistKernel, Float64Works) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromDouble("A", {2, 3}, {1.0, 2.0, 3.0, -1.0, 0.0, 1.0});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble("B", {1, 3}, {0.0, 0.0, 0.0});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromDouble({2, 3}, {1.0, 2.0, 3.0, -1.0, 0.0, 1.0});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble({1, 3}, {0.0, 0.0, 0.0});
   const rt_ns::Tensor c = kernel(a, b, "sqeuclidean");
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveCDistKernel(MakeCtx())(a, b, "sqeuclidean");
   ASSERT_EQ(c.element_count(), 2);
@@ -81,29 +79,29 @@ TEST(OnnxLightCDistKernel, Float64Works) {
 
 TEST(OnnxLightCDistKernel, RejectsInvalidMetric) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
   EXPECT_THROW((void)kernel(a, b, "cityblock"), std::invalid_argument);
 }
 
 TEST(OnnxLightCDistKernel, RejectsRankMismatch) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 2, 2}, std::vector<float>(8, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 2, 2}, std::vector<float>(8, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 1.0f, 1.0f});
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
 TEST(OnnxLightCDistKernel, RejectsMismatchedFeatureDimension) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 3}, std::vector<float>(6, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {2, 2}, std::vector<float>(4, 1.0f));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 3}, std::vector<float>(6, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({2, 2}, std::vector<float>(4, 1.0f));
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
 TEST(OnnxLightCDistKernel, RejectsZeroFeatureDimensionLikeOnnxRuntime) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 0}, std::vector<float>{});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {3, 0}, std::vector<float>{});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 0}, std::vector<float>{});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({3, 0}, std::vector<float>{});
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
@@ -124,8 +122,8 @@ TEST(OnnxLightCDistKernel, RejectsNegativeDimensionsAndOutputByteOverflow) {
 
 TEST(OnnxLightCDistKernel, RejectsMismatchedDataTypes) {
   onnx_light_cpu::CDistKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 2}, std::vector<float>(4, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble("B", {2, 2}, std::vector<double>(4, 1.0));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 2}, std::vector<float>(4, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble({2, 2}, std::vector<double>(4, 1.0));
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
@@ -193,9 +191,9 @@ TEST(OnnxLightCDistKernel, RegistersAndAppliesValidatedTuning) {
     b_values[i] = static_cast<float>(static_cast<int>(i % 17) - 8) / 11.0f;
   }
   const rt_ns::Tensor a =
-      rt_ns::Tensor::FromFloat("A", {static_cast<int64_t>(m), static_cast<int64_t>(n)}, a_values);
+      rt_ns::Tensor::FromFloat({static_cast<int64_t>(m), static_cast<int64_t>(n)}, a_values);
   const rt_ns::Tensor b =
-      rt_ns::Tensor::FromFloat("B", {static_cast<int64_t>(k), static_cast<int64_t>(n)}, b_values);
+      rt_ns::Tensor::FromFloat({static_cast<int64_t>(k), static_cast<int64_t>(n)}, b_values);
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -233,8 +231,8 @@ TEST(OnnxLightCDistKernel, RunReadsMetricAttributeAndWritesOutput) {
   metric->set_s("euclidean");
 
   rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::OpsetId("com.microsoft", 1)));
-  rt.Set("A", rt_ns::Tensor::FromFloat("A", {2, 2}, {0.0f, 0.0f, 3.0f, 4.0f}));
-  rt.Set("B", rt_ns::Tensor::FromFloat("B", {1, 2}, {0.0f, 0.0f}));
+  rt.Set("A", rt_ns::Tensor::FromFloat({2, 2}, {0.0f, 0.0f, 3.0f, 4.0f}));
+  rt.Set("B", rt_ns::Tensor::FromFloat({1, 2}, {0.0f, 0.0f}));
 
   onnx_light_cpu::CDistKernel kernel(node, MakeCtx());
   kernel.Run(rt);

@@ -46,13 +46,13 @@ const rt_ns::KernelContext &Context() {
 }
 
 struct Inputs {
-  Tensor x = Tensor::FromFloat("", {1, 2}, {2.0f, -1.0f});
-  Tensor router = Tensor::FromFloat("", {1, 1}, {0.0f});
+  Tensor x = Tensor::FromFloat({1, 2}, {2.0f, -1.0f});
+  Tensor router = Tensor::FromFloat({1, 1}, {0.0f});
   // Blockwise matrices are input-major, offset-eight INT4, low nibble first.
-  Tensor w1 = Tensor::FromUint8("", {1, 2, 1}, {0xA9, 0xCB});
-  Tensor s1 = Tensor::FromFloat("", {1, 2, 1}, {0.5f, 0.25f});
-  Tensor w2 = Tensor::FromUint8("", {1, 2, 1}, {0xA9, 0xCB});
-  Tensor s2 = Tensor::FromFloat("", {1, 2, 1}, {0.5f, 0.25f});
+  Tensor w1 = Tensor::FromUint8({1, 2, 1}, {0xA9, 0xCB});
+  Tensor s1 = Tensor::FromFloat({1, 2, 1}, {0.5f, 0.25f});
+  Tensor w2 = Tensor::FromUint8({1, 2, 1}, {0xA9, 0xCB});
+  Tensor s2 = Tensor::FromFloat({1, 2, 1}, {0.5f, 0.25f});
 
   Tensor Run(const QMoEKernel &kernel) const {
     return kernel(x, router, w1, s1, nullptr, w2, s2, nullptr);
@@ -69,7 +69,7 @@ TEST(QMoERuntime, BlockWeightsHaveIndependentExpectedValues) {
 
 TEST(QMoERuntime, PreservesThreeDimensionalInputShape) {
   Inputs inputs;
-  inputs.x = Tensor::FromFloat("", {1, 1, 2}, {2.0f, -1.0f});
+  inputs.x = Tensor::FromFloat({1, 1, 2}, {2.0f, -1.0f});
   const Tensor output = inputs.Run(QMoEKernel(MakeNode(), Context()));
   EXPECT_EQ(output.shape, (rt_ns::Shape{1, 1, 2}));
   EXPECT_FLOAT_EQ(output.AsFloat()[0], 0.875f);
@@ -78,8 +78,8 @@ TEST(QMoERuntime, PreservesThreeDimensionalInputShape) {
 
 TEST(QMoERuntime, AcceptsIndependentFloatingScaleTypes) {
   Inputs inputs;
-  inputs.s1 = rt_ns::MakeFloat16Tensor("", {1, 2, 1}, {0.5f, 0.25f});
-  inputs.s2 = rt_ns::MakeBfloat16Tensor("", {1, 2, 1}, {0.5f, 0.25f});
+  inputs.s1 = rt_ns::MakeFloat16Tensor({1, 2, 1}, {0.5f, 0.25f});
+  inputs.s2 = rt_ns::MakeBfloat16Tensor({1, 2, 1}, {0.5f, 0.25f});
   const Tensor output = inputs.Run(QMoEKernel(MakeNode(), Context()));
   EXPECT_FLOAT_EQ(output.AsFloat()[0], 0.875f);
   EXPECT_FLOAT_EQ(output.AsFloat()[1], 1.25f);
@@ -88,8 +88,8 @@ TEST(QMoERuntime, AcceptsIndependentFloatingScaleTypes) {
 TEST(QMoERuntime, BlockScalesApplyToStoredRowsRatherThanOutputColumns) {
   for (const int64_t block : {16, 32, 64}) {
     Inputs inputs;
-    inputs.s1 = Tensor::FromFloat("", {1, 2, 1}, {0.5f, 0.25f});
-    inputs.s2 = Tensor::FromFloat("", {1, 2, 1}, {0.5f, 0.25f});
+    inputs.s1 = Tensor::FromFloat({1, 2, 1}, {0.5f, 0.25f});
+    inputs.s2 = Tensor::FromFloat({1, 2, 1}, {0.5f, 0.25f});
     const Tensor output = inputs.Run(QMoEKernel(MakeNode(4, block), Context()));
     // X * [[.5,1],[.75,1]] = [.25,1], followed by the same FC2.
     EXPECT_FLOAT_EQ(output.AsFloat()[0], 0.875f);
@@ -100,13 +100,13 @@ TEST(QMoERuntime, BlockScalesApplyToStoredRowsRatherThanOutputColumns) {
 TEST(QMoERuntime, AcceptsCanonicalOutputMajorTensorScalesAndUnsignedInt8) {
   for (const int64_t bits : {4, 8}) {
     Inputs inputs;
-    inputs.x = Tensor::FromFloat("", {1, 3}, {2, 4, 6});
-    inputs.w1 = bits == 4 ? Tensor::FromUint8("", {1, 2, 2}, {0x89, 0x08, 0x98, 0x08})
-                          : Tensor::FromUint8("", {1, 2, 3}, {129, 128, 128, 128, 129, 128});
-    inputs.s1 = Tensor::FromFloat("", {1, 2}, {0.5f, 0.25f});
-    inputs.w2 = bits == 4 ? Tensor::FromUint8("", {1, 3, 1}, {0x89, 0x98, 0x99})
-                          : Tensor::FromUint8("", {1, 3, 2}, {129, 128, 128, 129, 129, 129});
-    inputs.s2 = Tensor::FromFloat("", {1, 3}, {1, 2, 3});
+    inputs.x = Tensor::FromFloat({1, 3}, {2, 4, 6});
+    inputs.w1 = bits == 4 ? Tensor::FromUint8({1, 2, 2}, {0x89, 0x08, 0x98, 0x08})
+                          : Tensor::FromUint8({1, 2, 3}, {129, 128, 128, 128, 129, 128});
+    inputs.s1 = Tensor::FromFloat({1, 2}, {0.5f, 0.25f});
+    inputs.w2 = bits == 4 ? Tensor::FromUint8({1, 3, 1}, {0x89, 0x98, 0x99})
+                          : Tensor::FromUint8({1, 3, 2}, {129, 128, 128, 129, 129, 129});
+    inputs.s2 = Tensor::FromFloat({1, 3}, {1, 2, 3});
     const Tensor output = inputs.Run(QMoEKernel(MakeNode(bits, 0), Context()));
     EXPECT_FLOAT_EQ(output.AsFloat()[0], 1.0f);
     EXPECT_FLOAT_EQ(output.AsFloat()[1], 2.0f);
@@ -116,11 +116,11 @@ TEST(QMoERuntime, AcceptsCanonicalOutputMajorTensorScalesAndUnsignedInt8) {
 
 TEST(QMoERuntime, RejectsLegacyColumnScaledTensorPacking) {
   Inputs inputs;
-  inputs.s1 = Tensor::FromFloat("", {1, 2}, {0.5f, 0.25f});
-  inputs.s2 = Tensor::FromFloat("", {1, 3}, {1, 1, 1});
-  inputs.x = Tensor::FromFloat("", {1, 3}, {1, 2, 3});
-  inputs.w1 = Tensor::FromUint8("", {1, 3, 1}, {0x99, 0x99, 0x99});
-  inputs.w2 = Tensor::FromUint8("", {1, 2, 2}, {0x99, 0x09, 0x99, 0x09});
+  inputs.s1 = Tensor::FromFloat({1, 2}, {0.5f, 0.25f});
+  inputs.s2 = Tensor::FromFloat({1, 3}, {1, 1, 1});
+  inputs.x = Tensor::FromFloat({1, 3}, {1, 2, 3});
+  inputs.w1 = Tensor::FromUint8({1, 3, 1}, {0x99, 0x99, 0x99});
+  inputs.w2 = Tensor::FromUint8({1, 2, 2}, {0x99, 0x09, 0x99, 0x09});
   EXPECT_THROW(inputs.Run(QMoEKernel(MakeNode(4, 0), Context())), std::invalid_argument);
 }
 
@@ -146,7 +146,7 @@ rt_ns::Tensors RunGraph(const NodeProto &node) {
                               {"S1", std::move(inputs.s1)},
                               {"W2", std::move(inputs.w2)},
                               {"S2", std::move(inputs.s2)},
-                              {"zero_points", Tensor::FromUint8("", {1}, {8})}},
+                              {"zero_points", Tensor::FromUint8({1}, {8})}},
                              runtime);
   for (auto &output : outputs) {
     output = output.ToOwned();
@@ -175,8 +175,8 @@ TEST(QMoERuntime, DispatchesIntegerNodesWithEmptyExtendedSlots) {
 TEST(QMoERuntime, EmptyTokensPreserveShapeAndType) {
   for (const int64_t block : {16, 32, 64}) {
     Inputs inputs;
-    inputs.x = Tensor::FromFloat("", {0, 2}, {});
-    inputs.router = Tensor::FromFloat("", {0, 1}, {});
+    inputs.x = Tensor::FromFloat({0, 2}, {});
+    inputs.router = Tensor::FromFloat({0, 1}, {});
     const Tensor output = inputs.Run(QMoEKernel(MakeNode(4, block), Context()));
     EXPECT_EQ(output.shape, (rt_ns::Shape{0, 2}));
     EXPECT_EQ(output.data_type, static_cast<int32_t>(rt_ns::DataType::FLOAT));
@@ -256,49 +256,49 @@ TEST(QMoERuntime, RejectsInputRouterAndWeightContractViolations) {
     Inputs inputs;
     switch (scenario) {
     case 0:
-      inputs.x = Tensor::FromFloat("", {2}, {1, 2});
+      inputs.x = Tensor::FromFloat({2}, {1, 2});
       break;
     case 1:
-      inputs.router = Tensor::FromFloat("", {2, 1}, {0, 0});
+      inputs.router = Tensor::FromFloat({2, 1}, {0, 0});
       break;
     case 2:
-      inputs.router = Tensor::FromFloat("", {1, 2}, {0, 0});
+      inputs.router = Tensor::FromFloat({1, 2}, {0, 0});
       break;
     case 3:
-      inputs.w1 = Tensor::FromUint8("", {2, 1}, {1, 2});
+      inputs.w1 = Tensor::FromUint8({2, 1}, {1, 2});
       break;
     case 4:
-      inputs.w1 = Tensor::FromFloat("", {1, 2, 1}, {1, 2});
+      inputs.w1 = Tensor::FromFloat({1, 2, 1}, {1, 2});
       break;
     case 5:
-      inputs.w1 = Tensor::FromUint8("", {1, 3, 1}, {1, 2, 3});
+      inputs.w1 = Tensor::FromUint8({1, 3, 1}, {1, 2, 3});
       break;
     case 6:
-      inputs.s1 = Tensor::FromFloat("", {1, 3}, {1, 1, 1});
+      inputs.s1 = Tensor::FromFloat({1, 3}, {1, 1, 1});
       break;
     case 7:
-      inputs.s2 = Tensor::FromFloat("", {1, 1}, {1});
+      inputs.s2 = Tensor::FromFloat({1, 1}, {1});
       break;
     case 8:
-      inputs.router = Tensor::FromInt32("", {1, 1}, {0});
+      inputs.router = Tensor::FromInt32({1, 1}, {0});
       break;
     case 9:
-      inputs.x = Tensor::FromFloat("", {1, 1, 1, 2}, {1, 2});
+      inputs.x = Tensor::FromFloat({1, 1, 1, 2}, {1, 2});
       break;
     case 10:
-      inputs.x = Tensor::FromFloat("", {1, 0}, {});
+      inputs.x = Tensor::FromFloat({1, 0}, {});
       break;
     case 11:
-      inputs.router = Tensor::FromFloat("", {1}, {0});
+      inputs.router = Tensor::FromFloat({1}, {0});
       break;
     case 12:
-      inputs.s1 = Tensor::FromInt32("", {1, 2}, {1, 1});
+      inputs.s1 = Tensor::FromInt32({1, 2}, {1, 1});
       break;
     case 13:
-      inputs.w2 = Tensor::FromUint8("", {1, 0, 1}, {});
+      inputs.w2 = Tensor::FromUint8({1, 0, 1}, {});
       break;
     case 14:
-      inputs.router = Tensor::FromFloat("", {1, 0}, {});
+      inputs.router = Tensor::FromFloat({1, 0}, {});
       break;
     }
     EXPECT_THROW(inputs.Run(kernel), std::invalid_argument);
@@ -308,7 +308,7 @@ TEST(QMoERuntime, RejectsInputRouterAndWeightContractViolations) {
 TEST(QMoERuntime, RejectsMalformedBiasAndUnpairedThirdProjection) {
   Inputs inputs;
   const QMoEKernel kernel(MakeNode(), Context());
-  const Tensor bias = Tensor::FromFloat("", {1, 3}, {0, 0, 0});
+  const Tensor bias = Tensor::FromFloat({1, 3}, {0, 0, 0});
   EXPECT_THROW(
       kernel(inputs.x, inputs.router, inputs.w1, inputs.s1, &bias, inputs.w2, inputs.s2, nullptr),
       std::invalid_argument);
@@ -326,7 +326,7 @@ TEST(QMoERuntime, RejectsTopKLargerThanExpertCountAndInvalidBlockScales) {
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, "k", int64_t{2});
   EXPECT_THROW(inputs.Run(QMoEKernel(node, Context())), std::invalid_argument);
   node = MakeNode(4, 32);
-  inputs.s1 = Tensor::FromFloat("", {1, 2}, {0.5f, 0.25f});
+  inputs.s1 = Tensor::FromFloat({1, 2}, {0.5f, 0.25f});
   EXPECT_THROW(inputs.Run(QMoEKernel(node, Context())), std::invalid_argument);
 }
 

@@ -101,12 +101,10 @@ void RegisterGroupQueryAttentionCase(
         Tensor query = MakeBenchmarkTensor(data_type, {batch, sequence, query_width}, 987654321ULL);
         Tensor key = MakeBenchmarkTensor(data_type, {batch, sequence, kv_width}, 246813579ULL);
         Tensor value = MakeBenchmarkTensor(data_type, {batch, sequence, kv_width}, 135792468ULL);
-        Tensor seqlens_k =
-            Tensor::FromInt32("", {batch},
-                              std::vector<std::int32_t>(static_cast<std::size_t>(batch),
-                                                        static_cast<std::int32_t>(sequence - 1)));
-        Tensor total_sequence_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(sequence)});
+        Tensor seqlens_k = Tensor::FromInt32(
+            {batch}, std::vector<std::int32_t>(static_cast<std::size_t>(batch),
+                                               static_cast<std::int32_t>(sequence - 1)));
+        Tensor total_sequence_length = Tensor::FromInt32({}, {static_cast<std::int32_t>(sequence)});
         Tensor output;
         if (benchmark) {
           const GroupQueryAttentionKernel kernel{node, KernelContext{microsoft_opset}};
@@ -164,12 +162,10 @@ void RegisterPackedGroupQueryAttentionCase(
         Tensor key = MakeTensor(data_type, {batch, sequence, kv_width}, key_values);
         Tensor value = MakeTensor(data_type, {batch, sequence, kv_width}, value_values);
         Tensor packed = MakeTensor(data_type, {batch, sequence, packed_width}, packed_values);
-        Tensor seqlens_k =
-            Tensor::FromInt32("", {batch},
-                              std::vector<std::int32_t>(static_cast<std::size_t>(batch),
-                                                        static_cast<std::int32_t>(sequence - 1)));
-        Tensor total_sequence_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(sequence)});
+        Tensor seqlens_k = Tensor::FromInt32(
+            {batch}, std::vector<std::int32_t>(static_cast<std::size_t>(batch),
+                                               static_cast<std::int32_t>(sequence - 1)));
+        Tensor total_sequence_length = Tensor::FromInt32({}, {static_cast<std::int32_t>(sequence)});
         const NodeProto separate_node =
             MakeGroupQueryAttentionNode(num_heads, kv_num_heads, causal, scale, softcap);
         const NaiveGroupQueryAttentionKernel oracle{separate_node, KernelContext{microsoft_opset}};
@@ -210,18 +206,18 @@ void RegisterExplicitPositionIdsCase(std::vector<TestCase> &registry,
       registry, node, "test_cpu_group_query_attention_nonconsecutive_position_ids_float32",
       {DefaultOpset(27), microsoft_opset},
       []() -> IoData {
-        Tensor query = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
-        Tensor key = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
-        Tensor value = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
-        Tensor seqlens_k = Tensor::FromInt32("", {1}, {1});
-        Tensor total_sequence_length = Tensor::FromInt32("", {}, {2});
-        Tensor cos_cache = Tensor::FromFloat("", {3, 1}, {1.0f, 0.0f, -1.0f});
-        Tensor sin_cache = Tensor::FromFloat("", {3, 1}, {0.0f, 1.0f, 0.0f});
-        Tensor position_ids = Tensor::FromInt64("", {1, 2}, {2, 0});
+        Tensor query = Tensor::FromFloat({1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
+        Tensor key = Tensor::FromFloat({1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
+        Tensor value = Tensor::FromFloat({1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
+        Tensor seqlens_k = Tensor::FromInt32({1}, {1});
+        Tensor total_sequence_length = Tensor::FromInt32({}, {2});
+        Tensor cos_cache = Tensor::FromFloat({3, 1}, {1.0f, 0.0f, -1.0f});
+        Tensor sin_cache = Tensor::FromFloat({3, 1}, {0.0f, 1.0f, 0.0f});
+        Tensor position_ids = Tensor::FromInt64({1, 2}, {2, 0});
 
-        Tensor output = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
-        Tensor present_key = Tensor::FromFloat("", {1, 1, 2, 2}, {-1.0f, 0.0f, 1.0f, 0.0f});
-        Tensor present_value = Tensor::FromFloat("", {1, 1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
+        Tensor output = Tensor::FromFloat({1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
+        Tensor present_key = Tensor::FromFloat({1, 1, 2, 2}, {-1.0f, 0.0f, 1.0f, 0.0f});
+        Tensor present_value = Tensor::FromFloat({1, 1, 2, 2}, {1.0f, 2.0f, 1.0f, 2.0f});
         return IoData{{std::move(query), std::move(key), std::move(value), std::move(seqlens_k),
                        std::move(total_sequence_length), std::move(cos_cache), std::move(sin_cache),
                        std::move(position_ids)},
@@ -310,9 +306,9 @@ void RegisterQwen3GroupQueryAttentionBenchmarkCase(std::vector<TestCase> &regist
         Tensor past_value = MakeBenchmarkTensor(
             DataType::FLOAT, {kBatch, kKvNumHeads, past_length, kHeadDim}, 222222222ULL);
         Tensor seqlens_k =
-            Tensor::FromInt32("", {kBatch}, {static_cast<std::int32_t>(total_length - 1)});
+            Tensor::FromInt32({kBatch}, {static_cast<std::int32_t>(total_length - 1)});
         Tensor total_sequence_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(total_length)});
+            Tensor::FromInt32({}, {static_cast<std::int32_t>(total_length)});
         Tensor cos_cache =
             MakeBenchmarkTensor(DataType::FLOAT, {kMaxPosition, kHalfHeadDim}, 333333333ULL);
         Tensor sin_cache =
@@ -323,6 +319,7 @@ void RegisterQwen3GroupQueryAttentionBenchmarkCase(std::vector<TestCase> &regist
                          std::move(past_value), std::move(seqlens_k),
                          std::move(total_sequence_length), std::move(cos_cache),
                          std::move(sin_cache)},
+                        {},
                         {},
                         {},
                         false};
@@ -378,7 +375,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
       {DefaultOpset(27), microsoft_opset},
       [=]() -> IoData {
         Tensor query = Tensor::FromFloat(
-            "", {1, 2, 32},
+            {1, 2, 32},
             {-0.42714751f, 0.37911853f,  -0.26119852f, -0.07775197f, -0.02260299f, -0.22226539f,
              -0.41033781f, 0.19466785f,  0.10831743f,  -0.58585894f, 0.70422292f,  0.29054907f,
              -0.22781615f, 0.27065948f,  -0.14008595f, -0.01820686f, 0.23665330f,  -0.37700045f,
@@ -391,7 +388,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              0.18550500f,  -0.23850524f, 0.09000929f,  -0.48081046f, 0.08003965f,  -0.37848714f,
              -0.02138124f, 0.14221492f,  -0.12445613f, 0.02931495f});
         Tensor key = Tensor::FromFloat(
-            "", {1, 2, 16},
+            {1, 2, 16},
             {-0.49212536f, -0.25717765f, 0.20648454f,  -0.34635887f, 0.19513571f,  -0.41650799f,
              -0.27221474f, -0.32862759f, 0.00214371f,  0.16030797f,  -0.31974235f, -0.05444182f,
              0.48658553f,  -0.09521759f, -0.24474449f, 0.11597370f,  -0.06709168f, -0.21050724f,
@@ -399,7 +396,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              0.22436188f,  0.29426277f,  -0.03312561f, 0.14037555f,  0.26718214f,  0.30690280f,
              0.09371502f,  -0.01857141f});
         Tensor value = Tensor::FromFloat(
-            "", {1, 2, 16},
+            {1, 2, 16},
             {-0.10784389f, -0.22459319f, -0.28964368f, 0.10801040f,  -0.07336576f, -0.59875697f,
              -0.04657428f, 0.31914926f,  -0.08255147f, -0.55600077f, -0.03730258f, 0.23549236f,
              0.06059958f,  -0.12842233f, 0.55448669f,  0.56998587f,  -0.02952751f, 0.24403363f,
@@ -407,7 +404,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              -0.24356607f, -0.00766145f, 0.34745535f,  0.09015626f,  0.01591699f,  0.07718146f,
              0.01072286f,  0.16417101f});
         Tensor past_key = Tensor::FromFloat(
-            "", {1, 2, 3, 8},
+            {1, 2, 3, 8},
             {-0.33688846f, -0.59257430f, -0.12754501f, -0.34472215f, 0.48454142f,  -0.04754306f,
              -0.07586201f, -0.46144620f, 0.08462581f,  -0.18708365f, 0.33654669f,  0.25236630f,
              -0.23276883f, 0.12321493f,  -0.81672484f, -0.20199144f, 0.37386647f,  0.23706241f,
@@ -417,7 +414,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              -0.00737812f, 0.02317820f,  -0.20517397f, -0.21625130f, 0.33618686f,  -0.01644425f,
              -0.02472412f, 0.28079596f,  0.37156114f,  0.38183865f,  0.12176766f,  -0.01509757f});
         Tensor past_value = Tensor::FromFloat(
-            "", {1, 2, 3, 8},
+            {1, 2, 3, 8},
             {0.08679526f,  0.05379170f,  0.41924417f,  0.08761404f,  0.19152170f,  -0.00836631f,
              0.41131556f,  -0.61584228f, 0.11415272f,  0.22661720f,  -0.34773776f, 0.64509302f,
              -0.04508106f, -0.04834928f, -0.32383275f, 0.26338986f,  0.06734022f,  -0.17747803f,
@@ -427,7 +424,7 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              -0.37144172f, -0.35885203f, -0.12874486f, -0.21889797f, -0.16724066f, -0.17998593f,
              0.29604816f,  0.01625840f,  0.10557223f,  -0.47639084f, -0.25408539f, 0.32537109f});
         Tensor cos_cache = Tensor::FromFloat(
-            "", {8, 4},
+            {8, 4},
             {-0.36114800f, 0.35355926f,  -0.30919975f, 0.08976550f,  -0.25387198f, 0.05898609f,
              -0.26989135f, -0.07698163f, 0.50176436f,  -0.11258090f, 0.61103845f,  -0.13763802f,
              -0.35273090f, 0.02251575f,  -0.12269706f, 0.52695960f,  0.25827691f,  0.35438219f,
@@ -435,15 +432,15 @@ void RegisterCachedRotaryCorrectnessCase(std::vector<TestCase> &registry,
              0.05527078f,  0.29932144f,  0.33508772f,  -0.28320017f, 0.15942201f,  0.05800380f,
              -0.33547908f, 0.15355368f});
         Tensor sin_cache = Tensor::FromFloat(
-            "", {8, 4},
+            {8, 4},
             {-0.68116987f, 0.07894906f,  0.74139404f,  -0.30596557f, 0.00562578f,  -0.56827927f,
              -0.22650050f, 0.22685932f,  -0.31273860f, -0.01027744f, -0.10655049f, -0.11352851f,
              0.05719461f,  0.14531890f,  0.36908033f,  0.24989119f,  -0.16948253f, 0.42440879f,
              0.37448436f,  -0.46768442f, 0.19956978f,  0.24767855f,  0.28989565f,  0.16415259f,
              -0.38915497f, -0.08029030f, -0.62106198f, -0.04736777f, 0.60868281f,  0.20447126f,
              0.25086108f,  -0.15404642f});
-        Tensor seqlens_k = Tensor::FromInt32("", {1}, {4});
-        Tensor total_sequence_length = Tensor::FromInt32("", {}, {5});
+        Tensor seqlens_k = Tensor::FromInt32({1}, {4});
+        Tensor total_sequence_length = Tensor::FromInt32({}, {5});
 
         const NaiveGroupQueryAttentionKernel kernel{node, KernelContext{microsoft_opset}};
         Tensor present_key;
@@ -496,9 +493,9 @@ void RegisterRotaryCorrectnessCase(std::vector<TestCase> &registry, const OpsetI
         Tensor past_key = distinct_tensor({1, 2, past_length, 32}, 0.2f);
         Tensor past_value = distinct_tensor({1, 2, past_length, 32}, -0.4f);
         Tensor seqlens_k =
-            Tensor::FromInt32("", {1}, {static_cast<std::int32_t>(past_length + sequence - 1)});
+            Tensor::FromInt32({1}, {static_cast<std::int32_t>(past_length + sequence - 1)});
         Tensor total_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(past_length + sequence)});
+            Tensor::FromInt32({}, {static_cast<std::int32_t>(past_length + sequence)});
         std::vector<float> cos_values(static_cast<std::size_t>(8 * rotary_dim / 2));
         std::vector<float> sin_values(cos_values.size());
         for (std::size_t i = 0; i < cos_values.size(); ++i) {
@@ -542,8 +539,8 @@ void RegisterChatGlmGenerationCase(std::vector<TestCase> &registry,
         Tensor value = MakeBenchmarkTensor(DataType::FLOAT, {1, 1, 256}, 135792468ULL);
         Tensor past_key = MakeBenchmarkTensor(DataType::FLOAT, {1, 2, 3, 128}, 111111111ULL);
         Tensor past_value = MakeBenchmarkTensor(DataType::FLOAT, {1, 2, 3, 128}, 222222222ULL);
-        Tensor seqlens_k = Tensor::FromInt32("", {1}, {3});
-        Tensor total_sequence_length = Tensor::FromInt32("", {}, {4});
+        Tensor seqlens_k = Tensor::FromInt32({1}, {3});
+        Tensor total_sequence_length = Tensor::FromInt32({}, {4});
         Tensor cos_cache = MakeBenchmarkTensor(DataType::FLOAT, {8, 64}, 333333333ULL);
         Tensor sin_cache = MakeBenchmarkTensor(DataType::FLOAT, {8, 64}, 444444444ULL);
         const NaiveGroupQueryAttentionKernel oracle{node, KernelContext{microsoft_opset}};
@@ -601,10 +598,9 @@ void RegisterLocalWindowGroupQueryAttentionCase(std::vector<TestCase> &registry,
           }
         }
         Tensor past_value = MakeTensor(data_type, {1, 2, past_length, 128}, past_values);
-        Tensor seqlens_k =
-            Tensor::FromInt32("", {1}, {static_cast<std::int32_t>(total_length - 1)});
+        Tensor seqlens_k = Tensor::FromInt32({1}, {static_cast<std::int32_t>(total_length - 1)});
         Tensor total_sequence_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(total_length)});
+            Tensor::FromInt32({}, {static_cast<std::int32_t>(total_length)});
         const NaiveGroupQueryAttentionKernel kernel{node, KernelContext{microsoft_opset}};
         Tensor present_key;
         Tensor present_value;
@@ -654,10 +650,9 @@ void RegisterSinkGroupQueryAttentionCase(std::vector<TestCase> &registry,
         Tensor query = MakeBenchmarkTensor(data_type, {1, sequence, 32}, 987654321ULL);
         Tensor key = MakeBenchmarkTensor(data_type, {1, sequence, 16}, 246813579ULL);
         Tensor value = MakeBenchmarkTensor(data_type, {1, sequence, 16}, 135792468ULL);
-        Tensor seqlens_k =
-            Tensor::FromInt32("", {1}, {static_cast<std::int32_t>(total_length - 1)});
+        Tensor seqlens_k = Tensor::FromInt32({1}, {static_cast<std::int32_t>(total_length - 1)});
         Tensor total_sequence_length =
-            Tensor::FromInt32("", {}, {static_cast<std::int32_t>(total_length)});
+            Tensor::FromInt32({}, {static_cast<std::int32_t>(total_length)});
         Tensor sink = MakeTensor(data_type, {4}, {1.5f, -0.75f, 0.5f, 2.0f});
         Tensor past_key, past_value;
         const Tensor *past_key_ptr = nullptr;

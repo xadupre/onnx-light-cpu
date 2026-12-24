@@ -40,11 +40,11 @@ void RegisterTileCase(std::vector<TestCase> &registry, const TileShape &shape, D
                            DataTypeSuffix(data_type) + (benchmark ? "_benchmark" : "");
   const auto build = [shape, data_type, opset](bool expected) -> bt_ns::IoData {
     Tensor input = MakeBenchmarkTensor(data_type, shape.input, 829);
-    Tensor repeats = Tensor::FromInt64("repeats", {static_cast<std::int64_t>(shape.repeats.size())},
-                                       shape.repeats);
+    Tensor repeats =
+        Tensor::FromInt64({static_cast<std::int64_t>(shape.repeats.size())}, shape.repeats);
     std::vector<Tensor> inputs{input, repeats};
     if (!expected) {
-      return bt_ns::IoData{std::move(inputs), {}, {}, false};
+      return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Tile reference(rt_ns::KernelContext{opset});
     Tensor output = reference(input, repeats);

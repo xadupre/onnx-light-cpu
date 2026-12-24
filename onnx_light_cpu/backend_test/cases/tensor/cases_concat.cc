@@ -56,7 +56,7 @@ void RegisterConcatCase(std::vector<TestCase> &registry, const ConcatShape &shap
       inputs.push_back(MakeBenchmarkTensor(data_type, shape.inputs[i], 947 + i));
     }
     if (!expected) {
-      return bt_ns::IoData{std::move(inputs), {}, {}, false};
+      return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Concat reference(rt_ns::KernelContext{opset});
     Tensor output = reference(inputs, shape.axis);

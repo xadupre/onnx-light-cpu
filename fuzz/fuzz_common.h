@@ -247,7 +247,7 @@ inline void StoreInteger(DataType type, uint8_t *bytes, std::size_t index, Reade
   std::memcpy(bytes + index * width, &value, width);
 }
 
-inline Tensor MakeTensor(Reader &reader, const std::string &name, DataType type, const Dims &dims,
+inline Tensor MakeTensor(Reader &reader, DataType type, const Dims &dims,
                          const ValueSpec &spec = {}, int64_t integer_limit = 0) {
   const auto count = static_cast<std::size_t>(Product(dims));
   std::vector<uint8_t> bytes(count * ElementBytes(type));
@@ -258,12 +258,11 @@ inline Tensor MakeTensor(Reader &reader, const std::string &name, DataType type,
       StoreInteger(type, bytes.data(), i, reader, integer_limit);
     }
   }
-  return Tensor(name, static_cast<int32_t>(type), rt::Shape(dims), std::move(bytes));
+  return Tensor(static_cast<int32_t>(type), rt::Shape(dims), std::move(bytes));
 }
 
-inline Tensor MakeInt64(const std::string &name, const Dims &dims,
-                        const std::vector<int64_t> &values) {
-  return Tensor::FromInt64(name, rt::Shape(dims), values);
+inline Tensor MakeInt64(const Dims &dims, const std::vector<int64_t> &values) {
+  return Tensor::FromInt64(rt::Shape(dims), values);
 }
 
 /// Random shape with ``rank`` dimensions whose element count stays below

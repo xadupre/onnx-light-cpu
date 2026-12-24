@@ -40,8 +40,8 @@ float RoundFloat(rt_ns::DataType type, float value) {
 
 TEST(OnnxLightRmsNormalizationKernel, NormalizesLastAxisAndAppliesScale) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {2, 2}, {3.0f, 4.0f, 0.0f, 5.0f});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("scale", {2}, {2.0f, 0.5f});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 2}, {3.0f, 4.0f, 0.0f, 5.0f});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2}, {2.0f, 0.5f});
   const rt_ns::Tensor y = kernel(x, scale, -1, 0.0f, 1);
 
   ASSERT_EQ(y.shape, x.shape);
@@ -56,8 +56,8 @@ TEST(OnnxLightRmsNormalizationKernel, NormalizesLastAxisAndAppliesScale) {
 
 TEST(OnnxLightRmsNormalizationKernel, UsesFloatStashForDoubleInput) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("x", {1, 2}, {100000001.0, 100000002.0});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble("scale", {2}, {1.0, 1.0});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({1, 2}, {100000001.0, 100000002.0});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromDouble({2}, {1.0, 1.0});
   const rt_ns::Tensor y = kernel(x, scale, -1, 0.0F, 1);
 
   const auto *values = reinterpret_cast<const double *>(y.bytes());
@@ -71,8 +71,8 @@ TEST(OnnxLightRmsNormalizationKernel, SupportsIndependentInputAndScaleTypes) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
   const float inverse_rms = 1.0F / std::sqrt(12.5F);
 
-  const rt_ns::Tensor x_float16 = rt_ns::MakeFloat16Tensor("x", {1, 2}, {3.0F, 4.0F});
-  const rt_ns::Tensor scale_float32 = rt_ns::Tensor::FromFloat("scale", {2}, {2.0F, 0.5F});
+  const rt_ns::Tensor x_float16 = rt_ns::MakeFloat16Tensor({1, 2}, {3.0F, 4.0F});
+  const rt_ns::Tensor scale_float32 = rt_ns::Tensor::FromFloat({2}, {2.0F, 0.5F});
   const rt_ns::Tensor y_float32 = kernel(x_float16, scale_float32, -1, 0.0F, 1);
   ASSERT_EQ(y_float32.data_type, static_cast<std::int32_t>(rt_ns::DataType::FLOAT));
   EXPECT_FLOAT_EQ(y_float32.AsFloat()[0],
@@ -80,8 +80,8 @@ TEST(OnnxLightRmsNormalizationKernel, SupportsIndependentInputAndScaleTypes) {
   EXPECT_FLOAT_EQ(y_float32.AsFloat()[1],
                   RoundFloat(rt_ns::DataType::FLOAT16, 4.0F * inverse_rms) * 0.5F);
 
-  const rt_ns::Tensor x_float32 = rt_ns::Tensor::FromFloat("x", {1, 2}, {3.0F, 4.0F});
-  const rt_ns::Tensor scale_float16 = rt_ns::MakeFloat16Tensor("scale", {2}, {2.0F, 0.5F});
+  const rt_ns::Tensor x_float32 = rt_ns::Tensor::FromFloat({1, 2}, {3.0F, 4.0F});
+  const rt_ns::Tensor scale_float16 = rt_ns::MakeFloat16Tensor({2}, {2.0F, 0.5F});
   const rt_ns::Tensor y_float16 = kernel(x_float32, scale_float16, -1, 0.0F, 1);
   ASSERT_EQ(y_float16.data_type, static_cast<std::int32_t>(rt_ns::DataType::FLOAT16));
   const auto *values = reinterpret_cast<const std::uint16_t *>(y_float16.bytes());
@@ -96,12 +96,11 @@ TEST(OnnxLightRmsNormalizationKernel, RoundsNormalizedValueBeforeScaling) {
     const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
     const std::vector<float> inputs = {-3.0F, -2.0F, -1.0F, -0.5F};
     const rt_ns::Tensor x = type == rt_ns::DataType::FLOAT16
-                                ? rt_ns::MakeFloat16Tensor("x", {1, 4}, inputs)
-                                : rt_ns::MakeBfloat16Tensor("x", {1, 4}, inputs);
-    const rt_ns::Tensor scale =
-        type == rt_ns::DataType::FLOAT16
-            ? rt_ns::MakeFloat16Tensor("scale", {4}, {0.3F, 0.3F, 0.3F, 0.3F})
-            : rt_ns::MakeBfloat16Tensor("scale", {4}, {0.3F, 0.3F, 0.3F, 0.3F});
+                                ? rt_ns::MakeFloat16Tensor({1, 4}, inputs)
+                                : rt_ns::MakeBfloat16Tensor({1, 4}, inputs);
+    const rt_ns::Tensor scale = type == rt_ns::DataType::FLOAT16
+                                    ? rt_ns::MakeFloat16Tensor({4}, {0.3F, 0.3F, 0.3F, 0.3F})
+                                    : rt_ns::MakeBfloat16Tensor({4}, {0.3F, 0.3F, 0.3F, 0.3F});
     const rt_ns::Tensor y = kernel(x, scale);
 
     const float inverse_rms = 1.0F / std::sqrt(3.5625F + 1.0e-5F);
@@ -125,11 +124,11 @@ TEST(OnnxLightRmsNormalizationKernel, RoundsNormalizedValueBeforeScaling) {
 
 TEST(OnnxLightRmsNormalizationKernel, RejectsUnsupportedShapeAndStashType) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
-  const rt_ns::Tensor wrong_scale = rt_ns::Tensor::FromFloat("scale", {3}, {1.0f, 1.0f, 1.0f});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
+  const rt_ns::Tensor wrong_scale = rt_ns::Tensor::FromFloat({3}, {1.0f, 1.0f, 1.0f});
   EXPECT_THROW(kernel(x, wrong_scale), std::invalid_argument);
 
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("scale", {2}, {1.0f, 1.0f});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2}, {1.0f, 1.0f});
   EXPECT_THROW(kernel(x, scale, -1, 1.0e-5f, 0), std::invalid_argument);
 }
 
@@ -137,9 +136,9 @@ TEST(OnnxLightRmsNormalizationKernel, EmptyNormalizedDimensionsYieldEmptyOutput)
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
   for (const rt_ns::Shape &shape : {rt_ns::Shape{0}, rt_ns::Shape{3, 0}, rt_ns::Shape{0, 4}}) {
     const rt_ns::Tensor x = rt_ns::Tensor::FromFloat(
-        "x", shape, std::vector<float>(static_cast<std::size_t>(shape.product()), 1.0f));
+        shape, std::vector<float>(static_cast<std::size_t>(shape.product()), 1.0f));
     const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat(
-        "scale", {shape[shape.size() - 1]},
+        {shape[shape.size() - 1]},
         std::vector<float>(static_cast<std::size_t>(shape[shape.size() - 1]), 1.0f));
     const rt_ns::Tensor y = kernel(x, scale, -1, 1.0e-5f, 1);
     EXPECT_EQ(y.shape, shape);
@@ -225,8 +224,8 @@ TEST(OnnxLightRmsNormalizationKernel, BFloat16BulkPathMatchesFloatReference) {
     input_values[index] = static_cast<float>(index) * 0.25F - 1.25F;
     scale_values[index] = 0.5F + static_cast<float>(index) * 0.0625F;
   }
-  const rt_ns::Tensor x = rt_ns::MakeBfloat16Tensor("x", {1, 1, width}, input_values);
-  const rt_ns::Tensor scale = rt_ns::MakeBfloat16Tensor("scale", {width}, scale_values);
+  const rt_ns::Tensor x = rt_ns::MakeBfloat16Tensor({1, 1, width}, input_values);
+  const rt_ns::Tensor scale = rt_ns::MakeBfloat16Tensor({width}, scale_values);
   const rt_ns::Tensor y = kernel(x, scale, -1, 1.0e-5F, 1);
 
   float sum_squares = 0.0F;
@@ -250,8 +249,8 @@ TEST(OnnxLightRmsNormalizationKernel, BFloat16BulkPathMatchesFloatReference) {
 
 TEST(OnnxLightRmsNormalizationKernel, BroadcastsScaleAcrossNormalizedDimensions) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {2, 2}, {3.0F, 4.0F, 0.0F, 5.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("scale", {1}, {2.0F});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 2}, {3.0F, 4.0F, 0.0F, 5.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({1}, {2.0F});
   const rt_ns::Tensor y = kernel(x, scale, -1, 0.0F, 1);
 
   EXPECT_EQ(y.data_type, static_cast<std::int32_t>(rt_ns::DataType::FLOAT));
@@ -263,9 +262,8 @@ TEST(OnnxLightRmsNormalizationKernel, BroadcastsScaleAcrossNormalizedDimensions)
 
 TEST(OnnxLightRmsNormalizationKernel, BroadcastsRowDependentScaleAgainstFullInput) {
   const onnx_light_cpu::RmsNormalizationKernel kernel(MakeContext());
-  const rt_ns::Tensor x =
-      rt_ns::Tensor::FromFloat("x", {2, 3}, {3.0F, 4.0F, 0.0F, 0.0F, 0.0F, 5.0F});
-  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat("scale", {2, 1}, {2.0F, 0.5F});
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({2, 3}, {3.0F, 4.0F, 0.0F, 0.0F, 0.0F, 5.0F});
+  const rt_ns::Tensor scale = rt_ns::Tensor::FromFloat({2, 1}, {2.0F, 0.5F});
   const rt_ns::Tensor y = kernel(x, scale, -1, 0.0F, 1);
 
   const float first_inverse_rms = 1.0F / std::sqrt(25.0F / 3.0F);
@@ -278,7 +276,7 @@ TEST(OnnxLightRmsNormalizationKernel, BroadcastsRowDependentScaleAgainstFullInpu
   EXPECT_FLOAT_EQ(y.AsFloat()[5], 5.0F * second_inverse_rms * 0.5F);
 
   const rt_ns::Tensor full_scale =
-      rt_ns::Tensor::FromFloat("scale", {2, 3}, {1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F});
+      rt_ns::Tensor::FromFloat({2, 3}, {1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F});
   const rt_ns::Tensor full_y = kernel(x, full_scale, -1, 0.0F, 1);
   EXPECT_FLOAT_EQ(full_y.AsFloat()[0], 3.0F * first_inverse_rms);
   EXPECT_FLOAT_EQ(full_y.AsFloat()[1], 4.0F * first_inverse_rms * 2.0F);

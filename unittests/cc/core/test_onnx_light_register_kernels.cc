@@ -40,10 +40,10 @@ public:
 rt_ns::Tensor TreeTensor(rt_ns::DataType type, const rt_ns::Shape &shape,
                          const std::vector<float> &values) {
   if (type == rt_ns::DataType::FLOAT) {
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   }
   if (type == rt_ns::DataType::DOUBLE) {
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   }
   std::vector<std::uint16_t> halves;
   for (float value : values) {
@@ -51,7 +51,7 @@ rt_ns::Tensor TreeTensor(rt_ns::DataType type, const rt_ns::Shape &shape,
   }
   std::vector<std::uint8_t> bytes(halves.size() * sizeof(std::uint16_t));
   std::memcpy(bytes.data(), halves.data(), bytes.size());
-  return rt_ns::Tensor("", type, shape, std::move(bytes));
+  return rt_ns::Tensor(type, shape, std::move(bytes));
 }
 
 ONNX_LIGHT_NAMESPACE::ModelProto TreeModel(rt_ns::DataType type) {
@@ -97,7 +97,7 @@ ONNX_LIGHT_NAMESPACE::ModelProto TreeModel(rt_ns::DataType type) {
   };
   add_tensor("nodes_splits", TreeTensor(type, {trees}, std::vector<float>(trees, 0.0F)));
   const std::vector<std::uint8_t> modes(trees, 0);
-  add_tensor("nodes_modes", rt_ns::Tensor("", rt_ns::DataType::UINT8, {trees}, modes));
+  add_tensor("nodes_modes", rt_ns::Tensor(rt_ns::DataType::UINT8, {trees}, modes));
   add_tensor("leaf_weights", TreeTensor(type, {2 * trees}, weights));
   return model;
 }
@@ -262,22 +262,22 @@ TEST(OnnxLightRegisterKernels, SessionPlansReuseOnlyMatchingMetadata) {
   node.add_output("y");
 
   for (int i = 0; i < 5; ++i) {
-    runtime.Put("x", rt_ns::Tensor::FromFloat("x", {2}, {float(i), 2.0f}));
+    runtime.Put("x", rt_ns::Tensor::FromFloat({2}, {float(i), 2.0f}));
     callback(node, runtime, runtime.kernel_ctx());
     EXPECT_EQ(runtime.Get("y").AsFloat()[0], float(i));
   }
   EXPECT_EQ(counts->plans, 1);
 
-  runtime.Put("x", rt_ns::Tensor::FromFloat("x", {1, 2}, {3.0f, 4.0f}));
+  runtime.Put("x", rt_ns::Tensor::FromFloat({1, 2}, {3.0f, 4.0f}));
   callback(node, runtime, runtime.kernel_ctx());
   EXPECT_EQ(counts->plans, 2);
-  runtime.Put("x", rt_ns::Tensor::FromFloat("x", {2}, {5.0f, 6.0f}));
+  runtime.Put("x", rt_ns::Tensor::FromFloat({2}, {5.0f, 6.0f}));
   callback(node, runtime, runtime.kernel_ctx());
   EXPECT_EQ(counts->plans, 2);
-  runtime.Put("x", rt_ns::Tensor::FromDouble("x", {1, 2}, {3.0, 4.0}));
+  runtime.Put("x", rt_ns::Tensor::FromDouble({1, 2}, {3.0, 4.0}));
   callback(node, runtime, runtime.kernel_ctx());
   EXPECT_EQ(counts->plans, 3);
-  runtime.Set("optional", rt_ns::Tensor::FromFloat("optional", {}, {1.0f}));
+  runtime.Set("optional", rt_ns::Tensor::FromFloat({}, {1.0f}));
   callback(node, runtime, runtime.kernel_ctx());
   EXPECT_EQ(counts->plans, 4);
   runtime.kernel_ctx().opset.version = 19;
@@ -308,7 +308,7 @@ TEST(OnnxLightRegisterKernels, SessionPlanCopiesOwnNodesAndReleaseWithCallbacks)
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
     runtime.RegisterCustomKernel("", "Copy", PreparedCopyCallback(counts));
-    runtime.Set("x", rt_ns::Tensor::FromFloat("x", {1}, {4.0f}));
+    runtime.Set("x", rt_ns::Tensor::FromFloat({1}, {4.0f}));
     ONNX_LIGHT_NAMESPACE::NodeProto node;
     node.set_op_type("Copy");
     node.add_input("x");
@@ -326,7 +326,7 @@ TEST(OnnxLightRegisterKernels, SessionPlanCopiesOwnNodesAndReleaseWithCallbacks)
   }
   EXPECT_EQ(counts->live, 1);
   rt_ns::RuntimeContext next(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
-  next.Set("x", rt_ns::Tensor::FromFloat("x", {1}, {7.0f}));
+  next.Set("x", rt_ns::Tensor::FromFloat({1}, {7.0f}));
   resolved(saved_node, next, next.kernel_ctx())->Run(next);
   EXPECT_EQ(next.Get("y").AsFloat()[0], 7.0f);
   EXPECT_EQ(counts->plans, 2);
@@ -349,7 +349,7 @@ TEST(OnnxLightRegisterKernels, ConcurrentSessionCallbacksPrepareEachSignatureOnc
       start.arrive_and_wait();
       for (int run = 0; run < 32; ++run) {
         const int64_t size = 1 + run % 2;
-        runtime.Put("x", rt_ns::Tensor::FromFloat("x", {size}, std::vector<float>(size, float(i))));
+        runtime.Put("x", rt_ns::Tensor::FromFloat({size}, std::vector<float>(size, float(i))));
         callback(node, runtime, runtime.kernel_ctx());
         EXPECT_EQ(runtime.Get("y").AsFloat()[0], float(i));
       }
@@ -382,13 +382,13 @@ TEST(OnnxLightRegisterKernels, RuntimeSessionRetainsNativeKernelsAcrossRuns) {
       ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(runtime, "", "Gemm"));
     }
     rt_ns::RuntimeSession session(model);
-    runtime.Set("a", rt_ns::Tensor::FromFloat("a", {1, 2}, {2.0f, 3.0f}));
-    runtime.Set("b", rt_ns::Tensor::FromFloat("b", {2, 1}, {4.0f, 5.0f}));
+    runtime.Set("a", rt_ns::Tensor::FromFloat({1, 2}, {2.0f, 3.0f}));
+    runtime.Set("b", rt_ns::Tensor::FromFloat({2, 1}, {4.0f, 5.0f}));
     session.Run(runtime);
     EXPECT_FLOAT_EQ(runtime.Get("y").AsFloat()[0], 23.0f);
     const auto constructed = rt_ns::KernelBase::ConstructionCountForTesting();
     for (int run = 0; run < 3; ++run) {
-      runtime.Put("a", rt_ns::Tensor::FromFloat("a", {1, 2}, {3.0f, 2.0f}));
+      runtime.Put("a", rt_ns::Tensor::FromFloat({1, 2}, {3.0f, 2.0f}));
       session.Run(runtime);
       EXPECT_FLOAT_EQ(runtime.Get("y").AsFloat()[0], 22.0f);
     }
@@ -424,9 +424,8 @@ TEST(OnnxLightRegisterKernels, TensorPlanningHelpersWorkWithRuntimeSessionLifecy
   uint64_t constructed = 0;
   for (int run = 0; run < 3; ++run) {
     const float offset = static_cast<float>(run);
-    runtime.Put("x",
-                rt_ns::Tensor::FromFloat(
-                    "x", {4}, {1.25f + offset, 2.25f + offset, 3.25f + offset, 4.25f + offset}));
+    runtime.Put("x", rt_ns::Tensor::FromFloat(
+                         {4}, {1.25f + offset, 2.25f + offset, 3.25f + offset, 4.25f + offset}));
     session.Run(runtime);
     const auto &output = runtime.Get("y");
     ASSERT_EQ(output.data_type, rt_ns::DataType::INT64);
@@ -457,7 +456,7 @@ TEST(OnnxLightRegisterKernels, FailedSessionPreparationCanBeRetried) {
   node.add_input("x");
   node.add_output("y");
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {1}, {4.0f}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({1}, {4.0f}));
   EXPECT_THROW(callback(node, runtime, runtime.kernel_ctx()), std::runtime_error);
   callback(node, runtime, runtime.kernel_ctx());
   callback(node, runtime, runtime.kernel_ctx());
@@ -489,8 +488,8 @@ TEST(OnnxLightRegisterKernels, NaivePolicyInstallsNaiveMicrosoftFactories) {
   node.add_input("b");
   node.add_output("c");
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::OpsetId("com.microsoft", 1)));
-  runtime.Set("a", rt_ns::Tensor::FromFloat("a", {1, 2}, {-1.0f, 2.0f}));
-  runtime.Set("b", rt_ns::Tensor::FromFloat("b", {2}, {0.25f, -0.5f}));
+  runtime.Set("a", rt_ns::Tensor::FromFloat({1, 2}, {-1.0f, 2.0f}));
+  runtime.Set("b", rt_ns::Tensor::FromFloat({2}, {0.25f, -0.5f}));
 
   std::unique_ptr<rt_ns::KernelBase> kernel = factory->second(node, runtime, runtime.kernel_ctx());
   EXPECT_NE(dynamic_cast<onnx_light_cpu::NaiveBiasGeluKernel *>(kernel.get()), nullptr);
@@ -509,7 +508,7 @@ TEST(OnnxLightRegisterKernels, RegisteredFactoriesConstructWithoutSessionExecuto
   node.add_input("x");
   node.add_output("y");
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {4}, {-1.0f, 2.0f, -3.5f, 4.0f}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({4}, {-1.0f, 2.0f, -3.5f, 4.0f}));
 
   std::unique_ptr<rt_ns::KernelBase> kernel;
   ASSERT_NO_THROW(kernel = factory->second(node, runtime, runtime.kernel_ctx()));
@@ -534,9 +533,9 @@ TEST(OnnxLightRegisterKernels, VariadicFactoryUsesOneCommonBroadcastPlan) {
   node.add_input("c");
   node.add_output("y");
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
-  runtime.Set("a", rt_ns::Tensor::FromFloat("a", {2, 1}, {1.0f, 2.0f}));
-  runtime.Set("b", rt_ns::Tensor::FromFloat("b", {1, 3}, {10.0f, 20.0f, 30.0f}));
-  runtime.Set("c", rt_ns::Tensor::FromFloat("c", {}, {100.0f}));
+  runtime.Set("a", rt_ns::Tensor::FromFloat({2, 1}, {1.0f, 2.0f}));
+  runtime.Set("b", rt_ns::Tensor::FromFloat({1, 3}, {10.0f, 20.0f, 30.0f}));
+  runtime.Set("c", rt_ns::Tensor::FromFloat({}, {100.0f}));
 
   std::unique_ptr<rt_ns::KernelBase> kernel = factory->second(node, runtime, runtime.kernel_ctx());
   ASSERT_NE(kernel, nullptr);
@@ -563,7 +562,7 @@ TEST(OnnxLightRegisterKernels, RegisterSelectedKernelGlobalRunsNativeKernel) {
   node.add_input("x");
   node.add_output("y");
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {2}, {-2.0f, 3.0f}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({2}, {-2.0f, 3.0f}));
   auto sentinel =
       rt_ns::KernelDispatchTable().at("ai.onnx:Abs")(node, runtime, runtime.kernel_ctx());
   EXPECT_NE(dynamic_cast<SentinelKernel *>(sentinel.get()), nullptr);
@@ -610,7 +609,7 @@ TEST(OnnxLightRegisterKernels, SessionRegistrationIsIsolatedAndReplaceable) {
   auto sentinel = rt_ns::KernelDispatchTable().at("ai.onnx:Abs")(node, other, other.kernel_ctx());
   EXPECT_NE(dynamic_cast<SentinelKernel *>(sentinel.get()), nullptr);
 
-  selected.Set("x", rt_ns::Tensor::FromFloat("x", {2}, {-4.0f, 5.0f}));
+  selected.Set("x", rt_ns::Tensor::FromFloat({2}, {-4.0f, 5.0f}));
   selected.set_kernel_usage_enabled(true);
   EXPECT_NO_THROW(rt_ns::RunNode(node, selected));
   EXPECT_EQ(selected.GetKernelUsage(), (std::vector<std::string>{"onnx_light_cpu::Abs"}));

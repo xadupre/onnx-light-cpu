@@ -36,9 +36,9 @@ void RegisterCpuReduceSumCases(std::vector<TestCase> &registry, TestMode mode) {
   const OpsetId opset = DefaultOpset(13);
   Expect(registry, ONNX_LIGHT_NAMESPACE::MakeNode("ReduceSum", {"data", "axes"}, {"reduced"}),
          "test_cpu_reducesum_int64", {opset}, []() -> IoData {
-           Tensor data = Tensor::FromInt64("", {2, 3}, {1, 2, 3, 4, 5, 6});
-           Tensor axes = Tensor::FromInt64("", {1}, {1});
-           Tensor reduced = Tensor::FromInt64("", {2, 1}, {6, 15});
+           Tensor data = Tensor::FromInt64({2, 3}, {1, 2, 3, 4, 5, 6});
+           Tensor axes = Tensor::FromInt64({1}, {1});
+           Tensor reduced = Tensor::FromInt64({2, 1}, {6, 15});
            return IoData{{data, axes}, {reduced}};
          });
 }

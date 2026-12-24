@@ -28,7 +28,7 @@ rt_ns::KernelContext MakeCtx() { return rt_ns::KernelContext(rt_ns::OpsetId(std:
 TEST(OnnxLightExpKernel, Float32) {
   onnx_light_cpu::ExpKernel kernel(MakeCtx());
   const std::vector<float> values = {-1.0f, 0.0f, 1.0f, 2.0f};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({4}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const float *py = y.AsFloat();
@@ -40,7 +40,7 @@ TEST(OnnxLightExpKernel, Float32) {
 TEST(OnnxLightExpKernel, Double) {
   onnx_light_cpu::ExpKernel kernel(MakeCtx());
   const std::vector<double> values = {-2.0, 0.0, 0.5, 3.0};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({4}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const double *py = y.AsDouble();
@@ -52,7 +52,7 @@ TEST(OnnxLightExpKernel, Double) {
 TEST(OnnxLightLogKernel, Float32) {
   onnx_light_cpu::LogKernel kernel(MakeCtx());
   const std::vector<float> values = {0.5f, 1.0f, 2.0f, 10.0f};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({4}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const float *py = y.AsFloat();
@@ -64,7 +64,7 @@ TEST(OnnxLightLogKernel, Float32) {
 TEST(OnnxLightLogKernel, Double) {
   onnx_light_cpu::LogKernel kernel(MakeCtx());
   const std::vector<double> values = {0.25, 1.0, 2.0, 100.0};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromDouble({4}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const double *py = y.AsDouble();
@@ -77,7 +77,7 @@ TEST(OnnxLightExpLogKernel, Roundtrip) {
   onnx_light_cpu::ExpKernel exp_kernel(MakeCtx());
   onnx_light_cpu::LogKernel log_kernel(MakeCtx());
   const std::vector<float> values = {0.0f, 1.0f, 2.0f, 3.0f};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {4}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({4}, values);
   const rt_ns::Tensor y = log_kernel(exp_kernel(x));
   const float *py = y.AsFloat();
   for (std::size_t i = 0; i < values.size(); ++i) {
@@ -153,7 +153,7 @@ template <typename Kernel> void CheckTuningSchema(const char *op_type) {
   EXPECT_NO_THROW(kernel.Configure(parameters));
 
   constexpr std::size_t count = 256;
-  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat("x", {count}, std::vector<float>(count, 1.0f));
+  const rt_ns::Tensor x = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 1.0f));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);

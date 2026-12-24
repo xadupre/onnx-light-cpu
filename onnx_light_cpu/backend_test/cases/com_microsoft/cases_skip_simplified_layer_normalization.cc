@@ -85,7 +85,7 @@ void RegisterCase(std::vector<TestCase> &registry, const std::string &tag, const
           inputs.push_back(MakeBenchmarkTensor(type, {width}, 314159265ULL));
         }
         if (!generate_expected_outputs) {
-          return bt::IoData{std::move(inputs), {}, {}, false};
+          return bt::IoData{std::move(inputs), {}, {}, {}, false};
         }
         const auto *bias_tensor = bias ? &inputs[3] : nullptr;
         SkipSimplifiedLayerNormalizationResult result;

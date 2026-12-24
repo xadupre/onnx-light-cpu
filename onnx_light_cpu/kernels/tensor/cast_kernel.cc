@@ -306,11 +306,11 @@ void Convert(const rt_ns::KernelContext &ctx, const Tensor &data, int32_t to, bo
   Tensor normalized;
   const Tensor *source = &data;
   if (data.data_type == DataType::STRING) {
-    normalized = Tensor::FromStrings(data.name, data.shape, data.AsStrings());
+    normalized = Tensor::FromStrings(data.shape, data.AsStrings());
     source = &normalized;
   } else if (data.size_bytes() != 0 &&
              reinterpret_cast<std::uintptr_t>(data.bytes()) % alignof(double) != 0) {
-    normalized = Tensor(data.name, data.data_type, data.shape,
+    normalized = Tensor(data.data_type, data.shape,
                         std::vector<std::uint8_t>(data.bytes(), data.bytes() + data.size_bytes()));
     source = &normalized;
   }

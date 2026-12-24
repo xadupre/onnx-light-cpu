@@ -44,7 +44,6 @@ NodeProto MakeNode(const std::string &op_type, std::size_t inputs, std::size_t o
 
 void AddInput(Case &c, Tensor tensor) {
   const std::string name = c.node.input(static_cast<int>(c.inputs.size()));
-  tensor.name = name;
   c.inputs.emplace_back(name, std::move(tensor));
 }
 
@@ -96,7 +95,7 @@ Case Unary(Reader &reader, const std::string &op) {
   } else if (op == "Not") {
     type = DataType::BOOL;
   }
-  AddInput(c, MakeTensor(reader, "", type, AnyDims(reader), spec));
+  AddInput(c, MakeTensor(reader, type, AnyDims(reader), spec));
   return c;
 }
 
@@ -170,12 +169,12 @@ Case Binary(Reader &reader, const std::string &op) {
   } else if (op == "BitShift") {
     AddString(c.node, "direction", reader.Bool() ? "LEFT" : "RIGHT");
   }
-  Tensor ta = MakeTensor(reader, "", type, a, spec, integer_limit);
+  Tensor ta = MakeTensor(reader, type, a, spec, integer_limit);
   ValueSpec spec_b = spec;
   if (op == "Pow") {
     spec_b = {-3.0, 3.0, true, false};
   }
-  Tensor tb = MakeTensor(reader, "", type, b, spec_b, integer_limit);
+  Tensor tb = MakeTensor(reader, type, b, spec_b, integer_limit);
   if (op == "BitShift") {
     const std::size_t bits = 8 * ElementBytes(type);
     for (int64_t i = 0; i < tb.element_count(); ++i) {
@@ -228,7 +227,7 @@ Case Variadic(Reader &reader, const std::string &op) {
     } else {
       out = merged;
     }
-    AddInput(c, MakeTensor(reader, "", type, dims, spec, 1000));
+    AddInput(c, MakeTensor(reader, type, dims, spec, 1000));
   }
   return c;
 }
@@ -242,7 +241,7 @@ Case Softmax(Reader &reader) {
       RandomDims(reader, static_cast<std::size_t>(reader.Range(1, 4)), kMaxElements, true);
   AddInt(c.node, "axis", RandomAxis(reader, static_cast<int64_t>(dims.size()), c));
   c.tolerance = {1.0e-5, 1.0e-6};
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-30.0, 30.0, false, false}));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-30.0, 30.0, false, false}));
   return c;
 }
 
@@ -321,8 +320,8 @@ Case MatMul(Reader &reader) {
     c.tolerance.atol = (type == DataType::FLOAT16 ? 2.0e-2 : 2.0e-1) * static_cast<double>(k + 1);
   }
   ValueSpec spec{-4.0, 4.0, true, false};
-  AddInput(c, MakeTensor(reader, "", type, a, spec));
-  AddInput(c, MakeTensor(reader, "", type, b, spec));
+  AddInput(c, MakeTensor(reader, type, a, spec));
+  AddInput(c, MakeTensor(reader, type, b, spec));
   return c;
 }
 
@@ -358,8 +357,8 @@ Case Gemm(Reader &reader) {
     a[trans_a ? 0 : 1] += 1;
     c.invalid = true;
   }
-  AddInput(c, MakeTensor(reader, "", type, a, spec));
-  AddInput(c, MakeTensor(reader, "", type, b, spec));
+  AddInput(c, MakeTensor(reader, type, a, spec));
+  AddInput(c, MakeTensor(reader, type, b, spec));
   if (with_c) {
     Dims cd;
     switch (reader.Byte() % 6) {
@@ -382,7 +381,7 @@ Case Gemm(Reader &reader) {
       cd = {1};
       break;
     }
-    AddInput(c, MakeTensor(reader, "", type, cd, spec));
+    AddInput(c, MakeTensor(reader, type, cd, spec));
   }
   c.tolerance = {1.0e-6, 1.0e-4 * static_cast<double>(k + 1)};
   if (type == DataType::FLOAT16 || type == DataType::BFLOAT16) {
@@ -433,9 +432,9 @@ Case ReduceSum(Reader &reader) {
     axes = RandomAxes(reader, static_cast<int64_t>(dims.size()), c, true);
   }
   c.tolerance = {1.0e-6, 1.0e-5 * static_cast<double>(Product(dims) + 1)};
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-8.0, 8.0, true, false}, 1000));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-8.0, 8.0, true, false}, 1000));
   if (with_axes) {
-    AddInput(c, MakeInt64("", {static_cast<int64_t>(axes.size())}, axes));
+    AddInput(c, MakeInt64({static_cast<int64_t>(axes.size())}, axes));
   }
   return c;
 }
@@ -469,10 +468,10 @@ Case Normalization(Reader &reader, const std::string &op) {
     AddFloat(c.node, "epsilon", reader.Bool() ? 1.0e-5f : 1.0e-2f);
     const int64_t start = axis < 0 ? std::max<int64_t>(0, axis + rank) : std::min(axis, rank);
     const Dims scale(dims.begin() + start, dims.end());
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
-    AddInput(c, MakeTensor(reader, "", type, scale, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, scale, spec));
     if (with_bias) {
-      AddInput(c, MakeTensor(reader, "", type, scale, spec));
+      AddInput(c, MakeTensor(reader, type, scale, spec));
     }
     return c;
   }
@@ -485,17 +484,17 @@ Case Normalization(Reader &reader, const std::string &op) {
     c.node = MakeNode(op, 5);
     c.opset = 15;
     AddFloat(c.node, "epsilon", 1.0e-5f);
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
     for (int i = 0; i < 3; ++i) {
-      AddInput(c, MakeTensor(reader, "", type, {channels}, spec));
+      AddInput(c, MakeTensor(reader, type, {channels}, spec));
     }
-    AddInput(c, MakeTensor(reader, "", type, {channels}, ValueSpec{0.25, 4.0, false, false}));
+    AddInput(c, MakeTensor(reader, type, {channels}, ValueSpec{0.25, 4.0, false, false}));
   } else if (op == "InstanceNormalization") {
     c.node = MakeNode(op, 3);
     c.opset = 6;
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
-    AddInput(c, MakeTensor(reader, "", type, {channels}, spec));
-    AddInput(c, MakeTensor(reader, "", type, {channels}, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, {channels}, spec));
+    AddInput(c, MakeTensor(reader, type, {channels}, spec));
   } else if (op == "GroupNormalization") {
     c.node = MakeNode(op, 3);
     c.opset = 21;
@@ -506,20 +505,20 @@ Case Normalization(Reader &reader, const std::string &op) {
       }
     }
     AddInt(c.node, "num_groups", divisors[reader.Byte() % divisors.size()]);
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
-    AddInput(c, MakeTensor(reader, "", type, {channels}, spec));
-    AddInput(c, MakeTensor(reader, "", type, {channels}, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, {channels}, spec));
+    AddInput(c, MakeTensor(reader, type, {channels}, spec));
   } else if (op == "LpNormalization") {
     c.node = MakeNode(op, 1);
     c.opset = 1;
     AddInt(c.node, "axis", RandomAxis(reader, static_cast<int64_t>(dims.size()), c));
     AddInt(c.node, "p", reader.Bool() ? 1 : 2);
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
   } else {
     c.node = MakeNode(op, 1);
     c.opset = 13;
     AddInts(c.node, "axes", RandomAxes(reader, static_cast<int64_t>(dims.size()), c, false));
-    AddInput(c, MakeTensor(reader, "", type, dims, spec));
+    AddInput(c, MakeTensor(reader, type, dims, spec));
   }
   return c;
 }
@@ -550,12 +549,12 @@ Case Gather(Reader &reader) {
       c.invalid = true;
     }
   }
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-100.0, 100.0, false, true}));
   if (reader.Bool()) {
     std::vector<int32_t> narrow(indices.begin(), indices.end());
-    AddInput(c, Tensor::From<int32_t>("", rt::Shape(index_dims), narrow));
+    AddInput(c, Tensor::From<int32_t>(rt::Shape(index_dims), narrow));
   } else {
-    AddInput(c, MakeInt64("", index_dims, indices));
+    AddInput(c, MakeInt64(index_dims, indices));
   }
   return c;
 }
@@ -591,7 +590,7 @@ Case Concat(Reader &reader) {
         }
       }
     }
-    AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
+    AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-100.0, 100.0, false, true}));
   }
   return c;
 }
@@ -633,9 +632,9 @@ Case Split(Reader &reader) {
     AddInt(c.node, "num_outputs", static_cast<int64_t>(outputs));
   }
   c.tolerance.bitwise = true;
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-100.0, 100.0, false, true}));
   if (with_split) {
-    AddInput(c, MakeInt64("", {static_cast<int64_t>(split.size())}, split));
+    AddInput(c, MakeInt64({static_cast<int64_t>(split.size())}, split));
   }
   return c;
 }
@@ -684,14 +683,14 @@ Case Slice(Reader &reader) {
   c.opset = 13;
   c.tolerance.bitwise = true;
   const Dims n{static_cast<int64_t>(starts.size())};
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
-  AddInput(c, MakeInt64("", n, starts));
-  AddInput(c, MakeInt64("", n, ends));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-100.0, 100.0, false, true}));
+  AddInput(c, MakeInt64(n, starts));
+  AddInput(c, MakeInt64(n, ends));
   if (with_axes) {
-    AddInput(c, MakeInt64("", n, axes));
+    AddInput(c, MakeInt64(n, axes));
   }
   if (with_steps) {
-    AddInput(c, MakeInt64("", n, steps));
+    AddInput(c, MakeInt64(n, steps));
   }
   return c;
 }
@@ -716,8 +715,8 @@ Case Tile(Reader &reader) {
     repeats.push_back(1); // Rank mismatch.
     c.invalid = true;
   }
-  AddInput(c, MakeTensor(reader, "", type, dims, ValueSpec{-100.0, 100.0, false, true}));
-  AddInput(c, MakeInt64("", {static_cast<int64_t>(repeats.size())}, repeats));
+  AddInput(c, MakeTensor(reader, type, dims, ValueSpec{-100.0, 100.0, false, true}));
+  AddInput(c, MakeInt64({static_cast<int64_t>(repeats.size())}, repeats));
   return c;
 }
 
@@ -745,7 +744,7 @@ Case Cast(Reader &reader) {
     spec.lo = std::max(spec.lo, -bound);
     spec.hi = std::min(spec.hi, bound);
   }
-  Tensor input = MakeTensor(reader, "", from, dims, spec);
+  Tensor input = MakeTensor(reader, from, dims, spec);
   c.tolerance = CastTolerance(from, to);
   AddInput(c, std::move(input));
   return c;
@@ -757,7 +756,7 @@ Case NonZero(Reader &reader) {
   c.opset = 13;
   const DataType type = PickType(reader, "NonZero", kNumericTypes);
   const Dims dims = AnyDims(reader);
-  Tensor input = MakeTensor(reader, "", type, dims, ValueSpec{-1.0, 1.0, true, true}, 1);
+  Tensor input = MakeTensor(reader, type, dims, ValueSpec{-1.0, 1.0, true, true}, 1);
   AddInput(c, std::move(input));
   return c;
 }
@@ -813,9 +812,9 @@ Case ScatterND(Reader &reader) {
   (void)slice;
   c.tolerance = {1.0e-6, 0.0};
   const ValueSpec spec{-4.0, 4.0, true, false};
-  AddInput(c, MakeTensor(reader, "", type, data, spec, 100));
-  AddInput(c, MakeInt64("", {updates, k}, indices));
-  AddInput(c, MakeTensor(reader, "", type, update_dims, spec, 100));
+  AddInput(c, MakeTensor(reader, type, data, spec, 100));
+  AddInput(c, MakeInt64({updates, k}, indices));
+  AddInput(c, MakeTensor(reader, type, update_dims, spec, 100));
   return c;
 }
 

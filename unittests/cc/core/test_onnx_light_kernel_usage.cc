@@ -57,7 +57,7 @@ void RunAbs(rt_ns::RuntimeContext &runtime) {
   const auto node = MakeNode("Abs");
   onnx_light_cpu::AbsKernel kernel(node, MakeContext());
   runtime.Clear();
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {2}, {-2.0f, 3.0f}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({2}, {-2.0f, 3.0f}));
   kernel.Run(runtime);
   EXPECT_FLOAT_EQ(runtime.Get("y").AsFloat()[0], 2.0f);
   EXPECT_FLOAT_EQ(runtime.Get("y").AsFloat()[1], 3.0f);
@@ -333,7 +333,7 @@ TEST(OnnxLightKernelUsage, ConcurrentSessionsAreIsolated) {
     start.arrive_and_wait();
     for (int i = 0; i < invocations; ++i) {
       std::vector<std::pair<std::string, rt_ns::Tensor>> inputs;
-      inputs.emplace_back("x", rt_ns::Tensor::FromFloat("x", {1}, {0.0f}));
+      inputs.emplace_back("x", rt_ns::Tensor::FromFloat({1}, {0.0f}));
       const auto outputs = session.Run(std::move(inputs), runtime);
       ASSERT_EQ(outputs.size(), 1u);
       EXPECT_FLOAT_EQ(outputs[0].AsFloat()[0], expected);
@@ -424,7 +424,7 @@ TEST(OnnxLightKernelUsage, FunctionInsideSubgraphRecordsOnOwningRuntime) {
   rt_ns::SubgraphSession session(*graph);
   auto run = [&] {
     const auto outputs =
-        session.Run({{"x", rt_ns::Tensor::FromFloat("x", {2}, {-2.0f, 3.0f})}}, runtime, "body");
+        session.Run({{"x", rt_ns::Tensor::FromFloat({2}, {-2.0f, 3.0f})}}, runtime, "body");
     ASSERT_EQ(outputs.size(), 1u);
     EXPECT_FLOAT_EQ(outputs[0].AsFloat()[0], 2.0f);
     EXPECT_FLOAT_EQ(outputs[0].AsFloat()[1], 3.0f);

@@ -128,7 +128,7 @@ void RegisterGemmBenchmark(std::vector<TestCase> &registry, const OpsetId &opset
              Tensor b = MakeTensor(dtype, b_shape, Randn<float>(b_shape, 434 + b_count));
              Tensor c = MakeTensor(dtype, c_shape, Randn<float>(c_shape, 435 + c_count));
              if (!generate_expected_outputs) {
-               return IoData{{std::move(a), std::move(b), std::move(c)}, {}, {}, false};
+               return IoData{{std::move(a), std::move(b), std::move(c)}, {}, {}, {}, false};
              }
              const onnx_light_cpu::GemmKernel kernel{KernelContext{opset}};
              Tensor y = kernel(a, b, c, 1.0f, 1.0f, trans_a, trans_b);
@@ -145,7 +145,7 @@ void RegisterGemmBenchmark(std::vector<TestCase> &registry, const OpsetId &opset
            Tensor a = MakeTensor(dtype, a_shape, Randn<float>(a_shape, 433 + a_count));
            Tensor b = MakeTensor(dtype, b_shape, Randn<float>(b_shape, 434 + b_count));
            if (!generate_expected_outputs) {
-             return IoData{{std::move(a), std::move(b)}, {}, {}, false};
+             return IoData{{std::move(a), std::move(b)}, {}, {}, {}, false};
            }
            const onnx_light_cpu::GemmKernel kernel{KernelContext{opset}};
            Tensor y = kernel(a, b, 1.0f, trans_a, trans_b);
@@ -178,13 +178,13 @@ void RegisterChainedGemmCase(std::vector<TestCase> &registry, const OpsetId &ops
     AppendValueInfo(*graph->add_value_info(), "Y2", DataType::FLOAT, {DimSpec(m), DimSpec(n2)});
     AppendValueInfo(*graph->add_output(), "Y", DataType::FLOAT, {DimSpec(m), DimSpec(n3)});
 
-    Tensor a = Tensor::FromFloat("A", {m, k}, Randn<float>({m, k}, 701));
-    Tensor b1 = Tensor::FromFloat("B1", {k, n1}, Randn<float>({k, n1}, 702));
-    Tensor b2 = Tensor::FromFloat("B2", {n1, n2}, Randn<float>({n1, n2}, 703));
-    Tensor b3 = Tensor::FromFloat("B3", {n2, n3}, Randn<float>({n2, n3}, 704));
+    Tensor a = Tensor::FromFloat({m, k}, Randn<float>({m, k}, 701));
+    Tensor b1 = Tensor::FromFloat({k, n1}, Randn<float>({k, n1}, 702));
+    Tensor b2 = Tensor::FromFloat({n1, n2}, Randn<float>({n1, n2}, 703));
+    Tensor b3 = Tensor::FromFloat({n2, n3}, Randn<float>({n2, n3}, 704));
     if (!generate_expected_outputs) {
       built.data_sets.push_back(
-          DataSet{{std::move(a), std::move(b1), std::move(b2), std::move(b3)}, {}, false});
+          DataSet{{std::move(a), std::move(b1), std::move(b2), std::move(b3)}, {}, {}, {}, false});
       return built;
     }
     GemmKernel first(KernelContext{opset});
@@ -193,7 +193,6 @@ void RegisterChainedGemmCase(std::vector<TestCase> &registry, const OpsetId &ops
     Tensor y1 = first(a, b1, 1.0f, false, false);
     Tensor y2 = second(y1, b2, 1.0f, false, false);
     Tensor y = third(y2, b3, 1.0f, false, false);
-    y.name = "Y";
     built.data_sets.push_back(
         DataSet{{std::move(a), std::move(b1), std::move(b2), std::move(b3)}, {std::move(y)}});
     return built;
@@ -291,16 +290,16 @@ void RegisterCpuGemmCases(std::vector<TestCase> &registry, TestMode mode) {
 
   Expect(registry, MakeNode("Gemm", {"A", "B"}, {"Y"}), "test_cpu_gemm_float32", {opset},
          [=]() -> IoData {
-           Tensor ta = Tensor::FromFloat("", a_shape, a);
-           Tensor tb = Tensor::FromFloat("", b_shape, b);
+           Tensor ta = Tensor::FromFloat(a_shape, a);
+           Tensor tb = Tensor::FromFloat(b_shape, b);
            const onnx_light_cpu::GemmKernel kernel{KernelContext{opset}};
            return IoData{{ta, tb}, {kernel(ta, tb, 1.0f, false, false)}};
          });
   Expect(registry, MakeNode("Gemm", {"A", "B"}, {"Y"}), "test_cpu_gemm_float64", {opset},
          [=]() -> IoData {
-           Tensor ta = Tensor::FromDouble("", a_shape, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
+           Tensor ta = Tensor::FromDouble(a_shape, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
            Tensor tb = Tensor::FromDouble(
-               "", b_shape, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0});
+               b_shape, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0});
            const onnx_light_cpu::GemmKernel kernel{KernelContext{opset}};
            return IoData{{ta, tb}, {kernel(ta, tb, 1.0f, false, false)}};
          });

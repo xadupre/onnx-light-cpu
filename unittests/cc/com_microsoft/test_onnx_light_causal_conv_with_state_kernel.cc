@@ -35,12 +35,12 @@ rt_ns::KernelContext Context() { return rt_ns::KernelContext(rt_ns::OpsetId("com
 rt_ns::Tensor MakeTensor(rt_ns::DataType dtype, const rt_ns::Shape &shape, std::uint64_t seed) {
   const auto values = rt_ns::Randn<float>(shape, seed);
   if (dtype == rt_ns::DataType::FLOAT16) {
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   }
   if (dtype == rt_ns::DataType::BFLOAT16) {
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   }
-  return rt_ns::Tensor::FromFloat("", shape, values);
+  return rt_ns::Tensor::FromFloat(shape, values);
 }
 
 void ExpectParity(const rt_ns::Tensor &actual, const rt_ns::Tensor &expected) {
@@ -139,9 +139,9 @@ TEST(CausalConvWithState, Float32ThreeTapKeepsPaddingArithmeticAndStateBits) {
   for (std::size_t t = 0; t < length; ++t) {
     values[3 * length + t] = t % 3 == 0 ? 1.e20f : t % 3 == 1 ? -1.e20f : 1.0f;
   }
-  auto input = rt_ns::Tensor::FromFloat("", {1, 4, length}, values);
+  auto input = rt_ns::Tensor::FromFloat({1, 4, length}, values);
   const auto weight = rt_ns::Tensor::FromFloat(
-      "", {4, 1, 3}, {inf, 1.0f, 1.0f, 1.0f, -inf, 1.0f, nan, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f});
+      {4, 1, 3}, {inf, 1.0f, 1.0f, 1.0f, -inf, 1.0f, nan, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f});
   constexpr std::uint32_t state_bits[]{0x80000000, 0x7fc00123, 0xffc00456, 0x80000000,
                                        0x00000000, 0x7f800123, 0x7fc00789, 0x80000000};
   for (std::size_t row = 0; row < 4; ++row) {
@@ -386,16 +386,16 @@ TEST(CausalConvWithState, NaiveAndProductionDispatchAreIndependent) {
 
 TEST(CausalConvWithState, PrefillAndDecodeKeepIndependentState) {
   onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
-  const auto weight = rt_ns::Tensor::FromFloat("", {2, 1, 3}, {1, 2, 3, 1, 1, 1});
-  const auto bias = rt_ns::Tensor::FromFloat("", {2}, {1, -1});
-  const auto input = rt_ns::Tensor::FromFloat("", {1, 2, 4}, {1, 2, 3, 4, 5, 6, 7, 8});
+  const auto weight = rt_ns::Tensor::FromFloat({2, 1, 3}, {1, 2, 3, 1, 1, 1});
+  const auto bias = rt_ns::Tensor::FromFloat({2}, {1, -1});
+  const auto input = rt_ns::Tensor::FromFloat({1, 2, 4}, {1, 2, 3, 4, 5, 6, 7, 8});
   auto [output, state] = kernel(input, weight, &bias);
   EXPECT_EQ(std::vector<float>(output.AsFloat(), output.AsFloat() + 8),
             (std::vector<float>{4, 9, 15, 21, 4, 10, 17, 20}));
   EXPECT_EQ(std::vector<float>(state.AsFloat(), state.AsFloat() + 4),
             (std::vector<float>{3, 4, 7, 8}));
 
-  const auto token = rt_ns::Tensor::FromFloat("", {1, 2, 1}, {5, 9});
+  const auto token = rt_ns::Tensor::FromFloat({1, 2, 1}, {5, 9});
   auto [next_output, next_state] = kernel(token, weight, &bias, &state);
   EXPECT_FLOAT_EQ(next_output.AsFloat()[0], 27);
   EXPECT_FLOAT_EQ(next_output.AsFloat()[1], 23);
@@ -412,9 +412,9 @@ TEST(CausalConvWithState, PrefillAndDecodeKeepIndependentState) {
 
 TEST(CausalConvWithState, ShortSequenceDilationAndChannelsLast) {
   onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
-  const auto weight = rt_ns::Tensor::FromFloat("", {2, 1, 3}, {1, 1, 1, 1, 1, 1});
-  const auto input = rt_ns::Tensor::FromFloat("", {1, 2, 2}, {1, 10, 2, 20});
-  const auto past = rt_ns::Tensor::FromFloat("", {1, 4, 2}, {3, 30, 4, 40, 5, 50, 6, 60});
+  const auto weight = rt_ns::Tensor::FromFloat({2, 1, 3}, {1, 1, 1, 1, 1, 1});
+  const auto input = rt_ns::Tensor::FromFloat({1, 2, 2}, {1, 10, 2, 20});
+  const auto past = rt_ns::Tensor::FromFloat({1, 4, 2}, {3, 30, 4, 40, 5, 50, 6, 60});
   auto [output, state] = kernel(input, weight, nullptr, &past, "none", true, 2);
   EXPECT_EQ(std::vector<float>(output.AsFloat(), output.AsFloat() + 4),
             (std::vector<float>{9, 90, 12, 120}));
@@ -427,16 +427,16 @@ TEST(CausalConvWithState, ShortSequenceDilationAndChannelsLast) {
 
 TEST(CausalConvWithState, EmptySequencePreservesPastAndUnitKernelHasEmptyState) {
   onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
-  const auto empty = rt_ns::Tensor::FromFloat("", {1, 1, 0}, {});
-  const auto weight = rt_ns::Tensor::FromFloat("", {1, 1, 3}, {1, 1, 1});
-  const auto past = rt_ns::Tensor::FromFloat("", {1, 1, 2}, {2, 3});
+  const auto empty = rt_ns::Tensor::FromFloat({1, 1, 0}, {});
+  const auto weight = rt_ns::Tensor::FromFloat({1, 1, 3}, {1, 1, 1});
+  const auto past = rt_ns::Tensor::FromFloat({1, 1, 2}, {2, 3});
   auto [output, state] = kernel(empty, weight, nullptr, &past);
   EXPECT_EQ(output.element_count(), 0);
   ASSERT_EQ(state.element_count(), 2);
   EXPECT_FLOAT_EQ(state.AsFloat()[0], 2);
   EXPECT_FLOAT_EQ(state.AsFloat()[1], 3);
-  const auto one = rt_ns::Tensor::FromFloat("", {1, 1, 1}, {4});
-  const auto pointwise = rt_ns::Tensor::FromFloat("", {1, 1, 1}, {2});
+  const auto one = rt_ns::Tensor::FromFloat({1, 1, 1}, {4});
+  const auto pointwise = rt_ns::Tensor::FromFloat({1, 1, 1}, {2});
   auto [value, zero_state] = kernel(one, pointwise);
   EXPECT_FLOAT_EQ(value.AsFloat()[0], 8);
   EXPECT_EQ(zero_state.element_count(), 0);
@@ -445,10 +445,10 @@ TEST(CausalConvWithState, EmptySequencePreservesPastAndUnitKernelHasEmptyState) 
 TEST(CausalConvWithState, HalfTypesAndSilu) {
   onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
   for (bool bf16 : {false, true}) {
-    auto input = bf16 ? rt_ns::MakeBfloat16Tensor("", {1, 1, 2}, {1, 2})
-                      : rt_ns::MakeFloat16Tensor("", {1, 1, 2}, {1, 2});
-    auto weight = bf16 ? rt_ns::MakeBfloat16Tensor("", {1, 1, 2}, {1, 1})
-                       : rt_ns::MakeFloat16Tensor("", {1, 1, 2}, {1, 1});
+    auto input = bf16 ? rt_ns::MakeBfloat16Tensor({1, 1, 2}, {1, 2})
+                      : rt_ns::MakeFloat16Tensor({1, 1, 2}, {1, 2});
+    auto weight = bf16 ? rt_ns::MakeBfloat16Tensor({1, 1, 2}, {1, 1})
+                       : rt_ns::MakeFloat16Tensor({1, 1, 2}, {1, 1});
     auto [output, state] = kernel(input, weight, nullptr, nullptr, "silu");
     const auto *values = reinterpret_cast<const std::uint16_t *>(output.bytes());
     auto read = [bf16](std::uint16_t value) {
@@ -463,10 +463,10 @@ TEST(CausalConvWithState, HalfTypesAndSilu) {
 
 TEST(CausalConvWithState, RejectsInvalidGeometryAndAttributes) {
   onnx_light_cpu::CausalConvWithStateKernel kernel(Context());
-  const auto input = rt_ns::Tensor::FromFloat("", {1, 2, 1}, {1, 2});
-  const auto weight = rt_ns::Tensor::FromFloat("", {2, 1, 2}, {1, 1, 1, 1});
-  const auto wrong_weight = rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1, 1});
-  const auto wrong_state = rt_ns::Tensor::FromFloat("", {1, 2, 2}, {1, 2, 3, 4});
+  const auto input = rt_ns::Tensor::FromFloat({1, 2, 1}, {1, 2});
+  const auto weight = rt_ns::Tensor::FromFloat({2, 1, 2}, {1, 1, 1, 1});
+  const auto wrong_weight = rt_ns::Tensor::FromFloat({1, 1, 2}, {1, 1});
+  const auto wrong_state = rt_ns::Tensor::FromFloat({1, 2, 2}, {1, 2, 3, 4});
   EXPECT_THROW((void)kernel(input, wrong_weight), std::invalid_argument);
   EXPECT_THROW((void)kernel(input, weight, nullptr, &wrong_state), std::invalid_argument);
   EXPECT_THROW((void)kernel(input, weight, nullptr, nullptr, "relu"), std::invalid_argument);
@@ -479,16 +479,14 @@ TEST(CausalConvWithState, RejectsUndersizedBorrowedBuffers) {
   const onnx_light_cpu::NaiveCausalConvWithStateKernel naive(Context());
   const std::vector<float> storage{1, 2};
   const auto *bytes = reinterpret_cast<const std::uint8_t *>(storage.data());
-  const auto input =
-      rt_ns::Tensor::Borrow("", rt_ns::DataType::FLOAT, {1, 1, 2}, bytes, sizeof(float));
-  const auto valid_input = rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1, 2});
-  const auto valid_weight = rt_ns::Tensor::FromFloat("", {1, 1, 1}, {1});
+  const auto input = rt_ns::Tensor::Borrow(rt_ns::DataType::FLOAT, {1, 1, 2}, bytes, sizeof(float));
+  const auto valid_input = rt_ns::Tensor::FromFloat({1, 1, 2}, {1, 2});
+  const auto valid_weight = rt_ns::Tensor::FromFloat({1, 1, 1}, {1});
   const auto undersized_weight =
-      rt_ns::Tensor::Borrow("", rt_ns::DataType::FLOAT, {1, 1, 2}, bytes, sizeof(float));
-  const auto wider_weight = rt_ns::Tensor::FromFloat("", {1, 1, 2}, {1, 2});
-  const auto undersized_bias = rt_ns::Tensor::Borrow("", rt_ns::DataType::FLOAT, {1}, bytes, 0);
-  const auto undersized_past =
-      rt_ns::Tensor::Borrow("", rt_ns::DataType::FLOAT, {1, 1, 1}, bytes, 0);
+      rt_ns::Tensor::Borrow(rt_ns::DataType::FLOAT, {1, 1, 2}, bytes, sizeof(float));
+  const auto wider_weight = rt_ns::Tensor::FromFloat({1, 1, 2}, {1, 2});
+  const auto undersized_bias = rt_ns::Tensor::Borrow(rt_ns::DataType::FLOAT, {1}, bytes, 0);
+  const auto undersized_past = rt_ns::Tensor::Borrow(rt_ns::DataType::FLOAT, {1, 1, 1}, bytes, 0);
   const auto check = [&](const auto &implementation) {
     EXPECT_THROW((void)implementation(input, valid_weight), std::invalid_argument);
     EXPECT_THROW((void)implementation(valid_input, undersized_weight), std::invalid_argument);

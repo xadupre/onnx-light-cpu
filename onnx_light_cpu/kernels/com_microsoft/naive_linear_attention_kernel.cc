@@ -49,7 +49,7 @@ Tensor ExpandHeads(const Tensor &input, std::size_t heads, std::size_t expanded_
                   data.data() + (token * expanded_heads + head) * head_size);
     }
   }
-  return Tensor::FromFloat("", shape, data);
+  return Tensor::FromFloat(shape, data);
 }
 
 } // namespace
