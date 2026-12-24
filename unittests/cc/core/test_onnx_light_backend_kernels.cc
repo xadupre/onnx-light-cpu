@@ -2167,7 +2167,7 @@ TEST(OnnxLightBackendKernels, BenchmarkOutputCallbackRunsOnlyWhenRequested) {
       ++input_only_output_calls;
     }
     built.data_sets.push_back(
-        DataSet{{Tensor::FromBool({1}, {1})}, {}, {}, {}, generate_expected_outputs});
+        DataSet{{Tensor::FromBool({1}, {1})}, {}, {"input"}, {}, generate_expected_outputs});
     return built;
   };
   input_only.set_expected_outputs_generated(false);
@@ -2186,8 +2186,11 @@ TEST(OnnxLightBackendKernels, BenchmarkOutputCallbackRunsOnlyWhenRequested) {
       ++requested_output_calls;
       outputs.emplace_back(Tensor::FromBool({1}, {1}));
     }
-    built.data_sets.push_back(DataSet{
-        {Tensor::FromBool({1}, {1})}, std::move(outputs), {}, {}, generate_expected_outputs});
+    built.data_sets.push_back(DataSet{{Tensor::FromBool({1}, {1})},
+                                      std::move(outputs),
+                                      {"input"},
+                                      {"output"},
+                                      generate_expected_outputs});
     return built;
   };
   EXPECT_TRUE(requested.data_sets()[0].expected_outputs_generated);
