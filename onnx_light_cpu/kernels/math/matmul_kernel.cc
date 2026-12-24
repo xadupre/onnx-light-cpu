@@ -42,6 +42,15 @@ using Tensor = rt_ns::Tensor;
 
 namespace {
 
+template <typename T>
+std::unique_ptr<ml_cpu_compute::MatMulPlan<T>> MakePlan(std::span<const std::size_t> a_shape,
+                                                        std::span<const std::size_t> b_shape,
+                                                        const MatMulAttributes &attributes) {
+  return std::make_unique<ml_cpu_compute::MatMulPlan<T>>(a_shape, b_shape, attributes.trans_a,
+                                                         attributes.trans_b, std::span<const T>{},
+                                                         static_cast<T>(attributes.alpha));
+}
+
 // Unsigned copy of a tensor shape kept on the stack; ``Shape`` never exceeds ``kMaxRank``.
 struct SizeShape {
   std::array<std::size_t, Shape::kMaxRank> dims{};
@@ -144,18 +153,24 @@ Tensor ComputeHalf(const Tensor &a, const Tensor &b, RuntimeContext *rt, bool bf
   return y;
 }
 
+// The wide product has no scale, so it only serves unscaled products.
+template <typename T> bool IsUnscaled(const ml_cpu_compute::MatMulPlan<T> &plan) {
+  return plan.gemm_plan().alpha() == T(1);
+}
+
 template <typename T>
 bool UsesPrepared(const PreparedGemmWeights *prepared, const Tensor &b, RuntimeContext *rt,
                   const ml_cpu_compute::MatMulPlan<T> &plan) {
-  if (prepared == nullptr || rt == nullptr || b.shape.size() != 2 ||
-      ElementCount(plan.output_shape()) == 0 || !prepared->Matches(b, *rt, false)) {
+  const auto &gemm = plan.gemm_plan();
+  // Prepared panels fold contiguous A batches into rows, which a transposed A breaks.
+  if (prepared == nullptr || rt == nullptr || b.shape.size() != 2 || gemm.trans_a() ||
+      ElementCount(plan.output_shape()) == 0 || !prepared->Matches(b, *rt, gemm.trans_b())) {
     return false;
   }
-  const auto &gemm = plan.gemm_plan();
   const auto rows = plan.batch_count() * gemm.m();
-  if (!PrefersPreparedGemm(b.data_type, rows, gemm.n(), gemm.k(), false,
+  if (!PrefersPreparedGemm(b.data_type, rows, gemm.n(), gemm.k(), gemm.trans_b(),
                            prepared->compact_float32) &&
-      !(b.data_type == DataType::FLOAT &&
+      !(b.data_type == DataType::FLOAT && IsUnscaled(plan) &&
         ml_cpu_compute::detail::CanUseGemmPreparedBWideProduct(rows, gemm.n(), gemm.k(),
                                                                GemmOutputConversion::kNone))) {
     return false;
@@ -189,15 +204,15 @@ Tensor ComputePreparedFloating(const Tensor &a, RuntimeContext &rt,
   Tensor y = rt.MakeOutputTensor(0, a.data_type, OutputShape(plan.output_shape()),
                                  rows * gemm.n() * sizeof(T));
   if constexpr (std::is_same_v<T, float>) {
-    if (TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(),
-                               GemmOutputConversion::kNone)) {
+    if (IsUnscaled(plan) && TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(),
+                                                   GemmOutputConversion::kNone)) {
       return y;
     }
   }
   rt_ns::detail::TemporaryTypedBuffer<T> workspace(
       ml_cpu_compute::detail::GemmPreparedBWorkspaceElements(rows, gemm.k(), false),
       rt.execution_allocator(), "MatMul prepared A workspace");
-  ExecutePreparedGemmProduct(rows, gemm.n(), gemm.k(), T(1), a.As<T>(), packed,
+  ExecutePreparedGemmProduct(rows, gemm.n(), gemm.k(), gemm.alpha(), a.As<T>(), packed,
                              ml_cpu_compute::detail::GemmPreparedBBias<T>{},
                              reinterpret_cast<T *>(y.mutable_bytes()), workspace.data());
   return y;
@@ -212,7 +227,8 @@ Tensor ComputePreparedHalf(const Tensor &a, RuntimeContext &rt, bool bfloat16,
                                  output_elements * sizeof(std::uint16_t));
   const auto conversion =
       bfloat16 ? GemmOutputConversion::kBFloat16 : GemmOutputConversion::kFloat16;
-  if (TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(), conversion)) {
+  if (IsUnscaled(plan) &&
+      TryExecutePreparedWide(a, packed, y, rt, rows, gemm.n(), gemm.k(), conversion)) {
     return y;
   }
   rt_ns::detail::TemporaryTypedBuffer<float> a_workspace(
@@ -220,7 +236,7 @@ Tensor ComputePreparedHalf(const Tensor &a, RuntimeContext &rt, bool bfloat16,
       rt.execution_allocator(), "MatMul prepared A workspace");
   rt_ns::detail::TemporaryTypedBuffer<float> output(output_elements, rt.execution_allocator(),
                                                     "MatMul FP32 workspace");
-  ExecutePreparedHalfGemmProduct(bfloat16, rows, gemm.n(), gemm.k(), 1.0f,
+  ExecutePreparedHalfGemmProduct(bfloat16, rows, gemm.n(), gemm.k(), gemm.alpha(),
                                  reinterpret_cast<const std::uint16_t *>(a.bytes()), packed,
                                  output.data(), a_workspace.data());
   ml_cpu_compute::GemmEpilogue<float> epilogue;
@@ -239,17 +255,18 @@ struct MatMulKernel::MatMulPlanCache {
   std::unique_ptr<ml_cpu_compute::MatMulPlan<float>> plan_f32;
   std::unique_ptr<ml_cpu_compute::MatMulPlan<double>> plan_f64;
 
+  // The owning kernel's attributes never change, so shapes and type identify a plan.
   template <typename T>
-  const ml_cpu_compute::MatMulPlan<T> &GetOrBuild(int type,
-                                                  std::span<const std::size_t> current_a_shape,
-                                                  std::span<const std::size_t> current_b_shape) {
+  const ml_cpu_compute::MatMulPlan<T> &
+  GetOrBuild(int type, std::span<const std::size_t> current_a_shape,
+             std::span<const std::size_t> current_b_shape, const MatMulAttributes &attributes) {
     std::unique_ptr<ml_cpu_compute::MatMulPlan<T>> &slot = Slot<T>();
     const bool shapes_match = a_shape.size() == current_a_shape.size() &&
                               b_shape.size() == current_b_shape.size() &&
                               std::equal(a_shape.begin(), a_shape.end(), current_a_shape.begin()) &&
                               std::equal(b_shape.begin(), b_shape.end(), current_b_shape.begin());
     if (slot == nullptr || data_type != type || !shapes_match) {
-      slot = std::make_unique<ml_cpu_compute::MatMulPlan<T>>(current_a_shape, current_b_shape);
+      slot = MakePlan<T>(current_a_shape, current_b_shape, attributes);
       data_type = type;
       a_shape.assign(current_a_shape.begin(), current_a_shape.end());
       b_shape.assign(current_b_shape.begin(), current_b_shape.end());
@@ -269,43 +286,58 @@ private:
 };
 
 MatMulKernel::MatMulKernel(const rt_ns::KernelContext &ctx)
-    : KernelBase(ctx), plan_cache_(std::make_unique<MatMulPlanCache>()) {}
+    : MatMulKernel(ctx, MatMulAttributes{}, kName) {}
+
+MatMulKernel::MatMulKernel(const rt_ns::KernelContext &ctx, MatMulAttributes attributes,
+                           const char *kernel_name)
+    : KernelBase(ctx), plan_cache_(std::make_unique<MatMulPlanCache>()), attributes_(attributes),
+      kernel_name_(kernel_name) {}
 
 MatMulKernel::~MatMulKernel() = default;
 
 bool MatMulKernel::HasPreparations(const std::unordered_set<std::string> &immutable_inputs) const {
-  return node_ != nullptr && node_->input_size() == 2 && immutable_inputs.contains(node_->input(1));
+  return node_ != nullptr && node_->input_size() == 2 && !attributes_.trans_a &&
+         immutable_inputs.contains(node_->input(1));
 }
 
 void MatMulKernel::DeclarePreparations(const std::unordered_set<std::string> &immutable_inputs,
                                        std::vector<rt_ns::KernelPreparation> &preparations) {
   if (HasPreparations(immutable_inputs)) {
-    preparations.push_back(MakeGemmWeightPreparation(node_->input(1), false, prepared_weights_));
+    preparations.push_back(
+        MakeGemmWeightPreparation(node_->input(1), attributes_.trans_b, prepared_weights_));
   }
 }
 
 Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *rt,
-                             MatMulPlanCache *cache, const PreparedGemmWeights *prepared) {
+                             MatMulPlanCache *cache, const PreparedGemmWeights *prepared,
+                             const MatMulAttributes &attributes) {
   if (a.data_type != b.data_type) {
     throw std::invalid_argument("onnx_light_cpu::MatMulKernel: inputs must share the same dtype.");
   }
   const auto a_shape = ShapeAsSize(a.shape);
   const auto b_shape = ShapeAsSize(b.shape);
+  const bool plain = !attributes.trans_a && !attributes.trans_b && attributes.alpha == 1.0f;
   switch (static_cast<DataType>(a.data_type)) {
   case DataType::INT32:
   case DataType::UINT32:
-    return ComputeInteger<std::uint32_t>(a, b, rt, a_shape, b_shape);
   case DataType::INT64:
   case DataType::UINT64:
+    if (!plain) {
+      throw std::invalid_argument("onnx_light_cpu::MatMulKernel: transposed or scaled integer "
+                                  "products are unsupported.");
+    }
+    if (a.data_type == DataType::INT32 || a.data_type == DataType::UINT32) {
+      return ComputeInteger<std::uint32_t>(a, b, rt, a_shape, b_shape);
+    }
     return ComputeInteger<std::uint64_t>(a, b, rt, a_shape, b_shape);
   case DataType::FLOAT: {
-    std::optional<ml_cpu_compute::MatMulPlan<float>> transient;
+    std::unique_ptr<ml_cpu_compute::MatMulPlan<float>> transient;
     const ml_cpu_compute::MatMulPlan<float> *plan;
     if (cache == nullptr) {
-      transient.emplace(a_shape, b_shape);
-      plan = &*transient;
+      transient = MakePlan<float>(a_shape, b_shape, attributes);
+      plan = transient.get();
     } else {
-      plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape);
+      plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape, attributes);
     }
     if (UsesPrepared(prepared, b, rt, *plan)) {
       return ComputePreparedFloating<float>(a, *rt, *plan, prepared->Packed(*rt));
@@ -313,13 +345,13 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
     return ComputeFloating<float>(a, b, rt, *plan);
   }
   case DataType::DOUBLE: {
-    std::optional<ml_cpu_compute::MatMulPlan<double>> transient;
+    std::unique_ptr<ml_cpu_compute::MatMulPlan<double>> transient;
     const ml_cpu_compute::MatMulPlan<double> *plan;
     if (cache == nullptr) {
-      transient.emplace(a_shape, b_shape);
-      plan = &*transient;
+      transient = MakePlan<double>(a_shape, b_shape, attributes);
+      plan = transient.get();
     } else {
-      plan = &cache->GetOrBuild<double>(a.data_type, a_shape, b_shape);
+      plan = &cache->GetOrBuild<double>(a.data_type, a_shape, b_shape, attributes);
     }
     if (UsesPrepared(prepared, b, rt, *plan)) {
       return ComputePreparedFloating<double>(a, *rt, *plan, prepared->Packed(*rt));
@@ -328,13 +360,13 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
   }
   case DataType::FLOAT16:
   case DataType::BFLOAT16: {
-    std::optional<ml_cpu_compute::MatMulPlan<float>> transient;
+    std::unique_ptr<ml_cpu_compute::MatMulPlan<float>> transient;
     const ml_cpu_compute::MatMulPlan<float> *plan;
     if (cache == nullptr) {
-      transient.emplace(a_shape, b_shape);
-      plan = &*transient;
+      transient = MakePlan<float>(a_shape, b_shape, attributes);
+      plan = transient.get();
     } else {
-      plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape);
+      plan = &cache->GetOrBuild<float>(a.data_type, a_shape, b_shape, attributes);
     }
     const bool bfloat16 = static_cast<DataType>(a.data_type) == DataType::BFLOAT16;
     if (UsesPrepared(prepared, b, rt, *plan)) {
@@ -351,17 +383,18 @@ Tensor MatMulKernel::Compute(const Tensor &a, const Tensor &b, RuntimeContext *r
 
 Tensor MatMulKernel::operator()(const Tensor &a, const Tensor &b, RuntimeContext *rt) const {
   const RuntimeExecutionScope execution_scope(rt);
-  return Compute(a, b, rt, nullptr, nullptr);
+  return Compute(a, b, rt, nullptr, nullptr, attributes_);
 }
 
 void MatMulKernel::Run(RuntimeContext &rt) {
   const RuntimeExecutionScope execution_scope(&rt);
-  rt.RecordKernelUsage(kName);
+  rt.RecordKernelUsage(kernel_name_);
   const NodeProto &node = *node_;
   rt_ns::RequireOutputCount(node, 1);
   const Tensor &a = rt_ns::GetInput(node, 0, rt);
   const Tensor &b = rt_ns::GetInput(node, 1, rt);
-  rt_ns::SetOutput(node, 0, Compute(a, b, &rt, plan_cache_.get(), prepared_weights_.get()), rt);
+  rt_ns::SetOutput(node, 0,
+                   Compute(a, b, &rt, plan_cache_.get(), prepared_weights_.get(), attributes_), rt);
 }
 
 void RegisterMatMulKernel() {

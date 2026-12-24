@@ -15,6 +15,7 @@
 #include "onnx_core/runtime/kernels/node_helpers.h"
 #include "onnx_core/runtime/quantization.h"
 #include "onnx_core/shapes/dispatch_table.h"
+#include "onnx_core/shapes/shape_broadcast.h"
 #include "onnx_core/symbolic/sym_tensor.h"
 
 #if defined(ONNX_LIGHT_CPU_HAS_ONNX_SHAPE)
@@ -347,6 +348,12 @@ std::vector<OperatorSupportRegistration> CollectOperatorSupport() {
        {"onnx_light_cpu::CDistFusionPattern"},
        true},
       {kMicrosoftDomain,
+       "FusedMatMul",
+       "onnx_light_cpu::ComputeShapeFusedMatMul",
+       "onnx_light_cpu::ComputePeakMemoryFusedMatMul",
+       {"onnx_light_cpu::FusedMatMulFusionPattern"},
+       false},
+      {kMicrosoftDomain,
        "CausalConvWithState",
        "onnx_light_cpu::ComputeShapeCausalConvWithState",
        "onnx_light_cpu::ComputePeakMemoryCausalConvWithState",
@@ -449,6 +456,86 @@ void ComputeShapeCDist(ShapesContext &ctx, const ONNX_LIGHT_NAMESPACE::NodeProto
   output_shape.PushBack(a.Shape()[0]);
   output_shape.PushBack(b.Shape()[0]);
   ctx.Set(node.output(0), SymTensor(nullptr, a.Dtype(), std::move(output_shape)));
+}
+
+namespace {
+
+struct FusedMatMulFlags {
+  bool trans_a;
+  bool trans_b;
+};
+
+FusedMatMulFlags ReadFusedMatMulFlags(const ONNX_LIGHT_NAMESPACE::NodeProto &node) {
+  const auto flag = [&node](const char *name) {
+    const auto value = rt_ns::GetAttributeIntOrDefault(node, name, 0);
+    if (value != 0 && value != 1) {
+      throw std::invalid_argument(std::string("ComputeShapeFusedMatMul: ") + name +
+                                  " must be 0 or 1.");
+    }
+    return value != 0;
+  };
+  if (flag("transBatchA") || flag("transBatchB")) {
+    throw std::invalid_argument(
+        "ComputeShapeFusedMatMul: transBatchA and transBatchB are not supported.");
+  }
+  return {flag("transA"), flag("transB")};
+}
+
+} // namespace
+
+void ComputeShapeFusedMatMul(ShapesContext &ctx, const ONNX_LIGHT_NAMESPACE::NodeProto &node) {
+  RequireInputs(ctx, node, "FusedMatMul");
+  const FusedMatMulFlags flags = ReadFusedMatMulFlags(node);
+  const SymTensor &a = ctx.Get(node.input(0));
+  const SymTensor &b = ctx.Get(node.input(1));
+  if (a.Dtype() != b.Dtype()) {
+    throw std::invalid_argument("ComputeShapeFusedMatMul: input element types must match.");
+  }
+  const auto type = a.Dtype();
+  if (type != sym_ns::TensorType::kFloat && type != sym_ns::TensorType::kDouble &&
+      type != sym_ns::TensorType::kFloat16 && type != sym_ns::TensorType::kBfloat16) {
+    throw std::invalid_argument("ComputeShapeFusedMatMul: inputs must be floating-point.");
+  }
+  const SymShape &a_shape = a.Shape();
+  const SymShape &b_shape = b.Shape();
+  const std::size_t a_rank = a_shape.Rank();
+  const std::size_t b_rank = b_shape.Rank();
+  if (a_rank == 0 || b_rank == 0) {
+    throw std::invalid_argument("ComputeShapeFusedMatMul: inputs must have positive rank.");
+  }
+  if ((a_rank == 1 && flags.trans_a) || (b_rank == 1 && flags.trans_b)) {
+    throw std::invalid_argument("ComputeShapeFusedMatMul: a transposed input needs rank >= 2.");
+  }
+  // Rank-1 operands follow MatMul: A becomes a row, B a column, and that axis is dropped.
+  const sym_ns::SymDim &a_k =
+      a_rank == 1 ? a_shape[0] : a_shape[flags.trans_a ? a_rank - 2 : a_rank - 1];
+  const sym_ns::SymDim &b_k =
+      b_rank == 1 ? b_shape[0] : b_shape[flags.trans_b ? b_rank - 1 : b_rank - 2];
+  ConstrainEqual(ctx, a_k, b_k, "ComputeShapeFusedMatMul: inner dimensions must match.");
+  SymShape a_batch;
+  for (std::size_t index = 0; index + 2 < a_rank; ++index) {
+    a_batch.PushBack(a_shape[index]);
+  }
+  SymShape b_batch;
+  for (std::size_t index = 0; index + 2 < b_rank; ++index) {
+    b_batch.PushBack(b_shape[index]);
+  }
+  SymShape output_shape = shapes_ns::BroadcastShapes(a_batch, b_batch);
+  if (a_rank > 1) {
+    output_shape.PushBack(a_shape[flags.trans_a ? a_rank - 1 : a_rank - 2]);
+  }
+  if (b_rank > 1) {
+    output_shape.PushBack(b_shape[flags.trans_b ? b_rank - 2 : b_rank - 1]);
+  }
+  ctx.Set(node.output(0), SymTensor(nullptr, type, std::move(output_shape)));
+}
+
+shapes_ns::PeakMemoryEstimate
+ComputePeakMemoryFusedMatMul(sym_ns::Device device, const ONNX_LIGHT_NAMESPACE::NodeProto &node,
+                             const std::vector<SymShape> &input_shapes) {
+  const FusedMatMulFlags flags = ReadFusedMatMulFlags(node);
+  return ComputePeakMemoryMatMulProduct(device, node, input_shapes, kMicrosoftDomain, "FusedMatMul",
+                                        flags.trans_a, flags.trans_b);
 }
 
 void ComputeShapeGelu(ShapesContext &ctx, const ONNX_LIGHT_NAMESPACE::NodeProto &node) {
@@ -2075,6 +2162,7 @@ void RegisterMicrosoftShapeAndMemoryFunctions() {
     shapes_ns::RegisterComputeShapeFn(kMicrosoftDomain, "CausalConvWithState",
                                       ComputeShapeCausalConvWithState);
     shapes_ns::RegisterComputeShapeFn(kMicrosoftDomain, "BiasGelu", ComputeShapeBiasGelu);
+    shapes_ns::RegisterComputeShapeFn(kMicrosoftDomain, "FusedMatMul", ComputeShapeFusedMatMul);
     shapes_ns::RegisterComputeShapeFn(kMicrosoftDomain, "Gelu", ComputeShapeGelu);
     shapes_ns::RegisterComputeShapeFn(kMicrosoftDomain, "SkipLayerNormalization",
                                       ComputeShapeSkipLayerNormalization);
@@ -2101,6 +2189,8 @@ void RegisterMicrosoftShapeAndMemoryFunctions() {
                                            ComputePeakMemoryCausalConvWithState);
     shapes_ns::RegisterComputePeakMemoryFn(kMicrosoftDomain, "BiasGelu", sym_ns::Device::kCPU,
                                            ComputePeakMemoryBiasGelu);
+    shapes_ns::RegisterComputePeakMemoryFn(kMicrosoftDomain, "FusedMatMul", sym_ns::Device::kCPU,
+                                           ComputePeakMemoryFusedMatMul);
     shapes_ns::RegisterComputePeakMemoryFn(kMicrosoftDomain, "Gelu", sym_ns::Device::kCPU,
                                            ComputePeakMemoryGelu);
     shapes_ns::RegisterComputePeakMemoryFn(kMicrosoftDomain, "SkipLayerNormalization",

@@ -42,6 +42,9 @@ void ComputeShapeCausalConvWithState(ONNX_LIGHT_NAMESPACE::core::shapes::ShapesC
 /// Infers the output shape for ``com.microsoft::Gelu``.
 void ComputeShapeGelu(ONNX_LIGHT_NAMESPACE::core::shapes::ShapesContext &ctx,
                       const ONNX_LIGHT_NAMESPACE::NodeProto &node);
+/// Infers the output shape for ``com.microsoft::FusedMatMul``.
+void ComputeShapeFusedMatMul(ONNX_LIGHT_NAMESPACE::core::shapes::ShapesContext &ctx,
+                             const ONNX_LIGHT_NAMESPACE::NodeProto &node);
 /// Infers the output shape for ``com.microsoft::BiasGelu``.
 void ComputeShapeBiasGelu(ONNX_LIGHT_NAMESPACE::core::shapes::ShapesContext &ctx,
                           const ONNX_LIGHT_NAMESPACE::NodeProto &node);
@@ -87,6 +90,11 @@ ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryCausalCo
     const std::vector<ONNX_LIGHT_NAMESPACE::core::symbolic::SymShape> &input_shapes);
 /// Returns zero scratch memory for ``com.microsoft::Gelu``.
 ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryGelu(
+    ONNX_LIGHT_NAMESPACE::core::symbolic::Device device,
+    const ONNX_LIGHT_NAMESPACE::NodeProto &node,
+    const std::vector<ONNX_LIGHT_NAMESPACE::core::symbolic::SymShape> &input_shapes);
+/// Returns the CPU product scratch for ``com.microsoft::FusedMatMul``.
+ONNX_LIGHT_NAMESPACE::core::shapes::PeakMemoryEstimate ComputePeakMemoryFusedMatMul(
     ONNX_LIGHT_NAMESPACE::core::symbolic::Device device,
     const ONNX_LIGHT_NAMESPACE::NodeProto &node,
     const std::vector<ONNX_LIGHT_NAMESPACE::core::symbolic::SymShape> &input_shapes);

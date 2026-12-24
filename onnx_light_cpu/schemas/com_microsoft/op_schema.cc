@@ -73,6 +73,29 @@ LightOpSchema MakeCDistSchema() {
       false, true);
 }
 
+LightOpSchema MakeFusedMatMulSchema() {
+  return LightOpSchema(
+      "FusedMatMul", kMicrosoftDomain, 1,
+      "Computes alpha * op(A) @ op(B) with MatMul broadcasting, where op swaps the last two axes "
+      "when transA or transB is set.",
+      {{"A", "N-dimensional matrix A.", "T"}, {"B", "N-dimensional matrix B.", "T"}},
+      {{"Y", "Matrix multiply results.", "T"}},
+      {{"T",
+        {TensorType::kFloat, TensorType::kDouble, TensorType::kFloat16, TensorType::kBfloat16},
+        "Constrain inputs and output to floating-point tensors."}},
+      {AttributeParam{"alpha", "Scalar multiplier for the product.", AttributeType::FLOAT, false,
+                      1.0f},
+       AttributeParam{"transA", "Whether A is transposed on its last two axes.", AttributeType::INT,
+                      false, int64_t{0}},
+       AttributeParam{"transB", "Whether B is transposed on its last two axes.", AttributeType::INT,
+                      false, int64_t{0}},
+       AttributeParam{"transBatchA", "Whether A batch axes are transposed (unsupported on CPU).",
+                      AttributeType::INT, false, int64_t{0}},
+       AttributeParam{"transBatchB", "Whether B batch axes are transposed (unsupported on CPU).",
+                      AttributeType::INT, false, int64_t{0}}},
+      false, true);
+}
+
 LightOpSchema MakeCausalConvWithStateSchema() {
   LightOpSchema schema(
       "CausalConvWithState", kMicrosoftDomain, 1,
@@ -611,6 +634,7 @@ std::vector<LightOpSchema> GetMicrosoftOpSchemasWithHistory(const std::string &o
       {"CausalConvWithState",
        [] { return std::vector<LightOpSchema>{MakeCausalConvWithStateSchema()}; }},
       {"CDist", [] { return std::vector<LightOpSchema>{MakeCDistSchema()}; }},
+      {"FusedMatMul", [] { return std::vector<LightOpSchema>{MakeFusedMatMulSchema()}; }},
       {"GatherBlockQuantized",
        [] { return std::vector<LightOpSchema>{MakeGatherBlockQuantizedSchema()}; }},
       {"GroupQueryAttention",
