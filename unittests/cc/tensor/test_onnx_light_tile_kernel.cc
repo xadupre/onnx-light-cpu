@@ -44,11 +44,11 @@ Tensor Payload(DataType type, const Shape &shape) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>(i * 37 + 131);
   }
-  return Tensor("input", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 Tensor Repeats(const Values &values) {
-  return Tensor::From<int64_t>("repeats", {static_cast<int64_t>(values.size())}, values);
+  return Tensor::From<int64_t>({static_cast<int64_t>(values.size())}, values);
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -124,9 +124,8 @@ TEST(OnnxLightTileKernel, InvalidRepeatsAndBuffers) {
   EXPECT_THROW(kernel(input, Repeats({2})), std::invalid_argument);
   EXPECT_THROW(kernel(input, Repeats({2, 1, 1})), std::invalid_argument);
   EXPECT_THROW(kernel(input, Repeats({-1, 1})), std::invalid_argument);
-  EXPECT_THROW(kernel(input, Tensor::From<int32_t>("repeats", {2}, {1, 1})), std::invalid_argument);
-  EXPECT_THROW(kernel(input, Tensor::From<int64_t>("repeats", {1, 2}, {1, 1})),
-               std::invalid_argument);
+  EXPECT_THROW(kernel(input, Tensor::From<int32_t>({2}, {1, 1})), std::invalid_argument);
+  EXPECT_THROW(kernel(input, Tensor::From<int64_t>({1, 2}, {1, 1})), std::invalid_argument);
   EXPECT_THROW(kernel(input, Repeats({std::numeric_limits<int64_t>::max(), 1})),
                std::invalid_argument);
   for (DataType type : {DataType::STRING, DataType::INT4, DataType::UNDEFINED}) {
@@ -156,10 +155,9 @@ TEST(OnnxLightTileKernel, PreallocatedValidationAndNoPartialWrites) {
   output.shape = {4, 3};
   EXPECT_THROW(kernel(input, repeats, output), std::invalid_argument);
   const Tensor large = Payload(DataType::FLOAT, {8, 3});
-  output = Tensor::Borrow("output", DataType::FLOAT, {4, 3}, large.bytes() + 4, 48);
-  EXPECT_THROW(
-      kernel(Tensor::Borrow("input", DataType::FLOAT, {2, 3}, large.bytes(), 24), repeats, output),
-      std::invalid_argument);
+  output = Tensor::Borrow(DataType::FLOAT, {4, 3}, large.bytes() + 4, 48);
+  EXPECT_THROW(kernel(Tensor::Borrow(DataType::FLOAT, {2, 3}, large.bytes(), 24), repeats, output),
+               std::invalid_argument);
 }
 
 TEST(OnnxLightTileKernel, RunThroughRuntime) {

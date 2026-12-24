@@ -30,7 +30,7 @@ Tensor Payload(int32_t type, const Shape &shape, int seed = 0) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>(i * 37 + seed);
   }
-  return Tensor("data", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -47,13 +47,13 @@ void Compare(const Tensor &data, const Shape &index_shape, const std::vector<int
   const auto ctx = MakeCtx();
   const ScatterNDKernel kernel(ctx, reduction);
   const BuiltinScatterND reference(ctx);
-  const Tensor indices = Tensor::FromInt64("indices", index_shape, values);
+  const Tensor indices = Tensor::FromInt64(index_shape, values);
   BuiltinScatterND::Attributes attrs;
   attrs.reduction = reduction;
   const Tensor expected = reference(data, indices, updates, attrs);
   EqualBytes(kernel(data, indices, updates), expected);
   std::vector<int32_t> values32(values.begin(), values.end());
-  const Tensor indices32 = Tensor::FromInt32("indices", index_shape, values32);
+  const Tensor indices32 = Tensor::FromInt32(index_shape, values32);
   EqualBytes(kernel(data, indices32, updates), expected);
   Tensor output = Payload(data.data_type, data.shape, 255);
   kernel(data, indices32, updates, output);
@@ -82,11 +82,10 @@ TEST(OnnxLightScatterNDKernel, BitwisePayloadsScalarSlicesAndTupleGrids) {
 TEST(OnnxLightScatterNDKernel, DuplicatesUseLastTupleIncludingNegativeAliases) {
   const auto ctx = MakeCtx();
   const ScatterNDKernel kernel(ctx);
-  const Tensor data = Tensor::FromFloat("data", {3, 2}, {0, 1, 2, 3, 4, 5});
-  const Tensor updates = Tensor::FromFloat("updates", {3, 2}, {10, 11, 20, 21, 30, 31});
-  const Tensor indices = Tensor::FromInt64("indices", {3, 1}, {1, -2, 1});
-  EqualBytes(kernel(data, indices, updates),
-             Tensor::FromFloat("expected", {3, 2}, {0, 1, 30, 31, 4, 5}));
+  const Tensor data = Tensor::FromFloat({3, 2}, {0, 1, 2, 3, 4, 5});
+  const Tensor updates = Tensor::FromFloat({3, 2}, {10, 11, 20, 21, 30, 31});
+  const Tensor indices = Tensor::FromInt64({3, 1}, {1, -2, 1});
+  EqualBytes(kernel(data, indices, updates), Tensor::FromFloat({3, 2}, {0, 1, 30, 31, 4, 5}));
   Compare(data, {3, 1}, {1, -2, 1}, updates);
 }
 
@@ -105,11 +104,11 @@ TEST(OnnxLightScatterNDKernel, UniqueClusteredAndRepeatedScalarDestinations) {
         updates.push_back(static_cast<int32_t>(t + 1));
         expected[index] = updates.back();
       }
-      const Tensor data = Tensor::FromInt32("data", {rows}, std::vector<int32_t>(rows, 0));
-      const Tensor changes = Tensor::FromInt32("updates", {count}, updates);
-      const Tensor positions = Tensor::FromInt64("indices", {count, 1}, indices);
+      const Tensor data = Tensor::FromInt32({rows}, std::vector<int32_t>(rows, 0));
+      const Tensor changes = Tensor::FromInt32({count}, updates);
+      const Tensor positions = Tensor::FromInt64({count, 1}, indices);
       EqualBytes(ScatterNDKernel(MakeCtx())(data, positions, changes),
-                 Tensor::FromInt32("expected", {rows}, expected));
+                 Tensor::FromInt32({rows}, expected));
       Compare(data, {count, 1}, indices, changes);
     }
   }
@@ -119,7 +118,7 @@ TEST(OnnxLightScatterNDKernel, RejectsRanksShapesTypesReductionsAndMalformedBuff
   const auto ctx = MakeCtx();
   const ScatterNDKernel kernel(ctx);
   const Tensor data = Payload(DataType::FLOAT, {3, 2});
-  const Tensor indices = Tensor::FromInt64("indices", {1, 1}, {0});
+  const Tensor indices = Tensor::FromInt64({1, 1}, {0});
   const Tensor updates = Payload(DataType::FLOAT, {1, 2});
   for (const char *reduction : {"", "invalid"}) {
     EXPECT_THROW(ScatterNDKernel(ctx, reduction), std::invalid_argument);
@@ -131,11 +130,9 @@ TEST(OnnxLightScatterNDKernel, RejectsRanksShapesTypesReductionsAndMalformedBuff
     EXPECT_THROW(ScatterNDKernel(node, ctx), std::invalid_argument);
   }
   EXPECT_THROW(kernel(Payload(DataType::FLOAT, {}), indices, updates), std::invalid_argument);
-  EXPECT_THROW(kernel(data, Tensor::FromInt64("indices", {}, {0}), updates), std::invalid_argument);
-  EXPECT_THROW(kernel(data, Tensor::FromInt64("indices", {1, 0}, {}), updates),
-               std::invalid_argument);
-  EXPECT_THROW(kernel(data, Tensor::FromInt64("indices", {1, 3}, {0, 0, 0}), updates),
-               std::invalid_argument);
+  EXPECT_THROW(kernel(data, Tensor::FromInt64({}, {0}), updates), std::invalid_argument);
+  EXPECT_THROW(kernel(data, Tensor::FromInt64({1, 0}, {}), updates), std::invalid_argument);
+  EXPECT_THROW(kernel(data, Tensor::FromInt64({1, 3}, {0, 0, 0}), updates), std::invalid_argument);
   EXPECT_THROW(kernel(data, Payload(DataType::FLOAT, {1, 1}), updates), std::invalid_argument);
   EXPECT_THROW(kernel(data, indices, Payload(DataType::FLOAT16, {1, 2})), std::invalid_argument);
   EXPECT_THROW(kernel(data, indices, Payload(DataType::FLOAT, {2})), std::invalid_argument);
@@ -150,8 +147,7 @@ TEST(OnnxLightScatterNDKernel, RejectsRanksShapesTypesReductionsAndMalformedBuff
   EXPECT_THROW(kernel(data, malformed, Payload(DataType::FLOAT, {1})), std::invalid_argument);
   malformed = updates;
   malformed.shape = {2, 2};
-  EXPECT_THROW(kernel(data, Tensor::FromInt64("indices", {2, 1}, {0, 1}), malformed),
-               std::invalid_argument);
+  EXPECT_THROW(kernel(data, Tensor::FromInt64({2, 1}, {0, 1}), malformed), std::invalid_argument);
   for (const DataType type : {DataType::STRING, DataType::COMPLEX64, DataType::INT4}) {
     Tensor unsupported = data;
     unsupported.data_type = type;
@@ -169,11 +165,11 @@ TEST(OnnxLightScatterNDKernel, ReductionsMatchBuiltinWithScalarSlicesDuplicatesA
     for (const std::string reduction : {"add", "mul", "min", "max"}) {
       SCOPED_TRACE(static_cast<int>(type));
       SCOPED_TRACE(reduction);
-      const auto data = cast(Tensor::FromFloat("data", {3, 3}, {1, 2, 3, 4, 5, 6, 7, 8, 9}), type);
+      const auto data = cast(Tensor::FromFloat({3, 3}, {1, 2, 3, 4, 5, 6, 7, 8, 9}), type);
       const auto updates =
-          cast(Tensor::FromFloat("updates", {4, 3}, {2, 3, 4, 1, 2, 3, 3, 2, 1, 2, 1, 2}), type);
+          cast(Tensor::FromFloat({4, 3}, {2, 3, 4, 1, 2, 3, 3, 2, 1, 2, 1, 2}), type);
       Compare(data, {4, 1}, {1, -2, 0, 1}, updates, reduction);
-      Compare(data, {2}, {-1, -2}, cast(Tensor::FromFloat("updates", {}, {2}), type), reduction);
+      Compare(data, {2}, {-1, -2}, cast(Tensor::FromFloat({}, {2}), type), reduction);
       Compare(data, {0, 1}, {}, Payload(type, {0, 3}), reduction);
       Compare(Payload(type, {3, 0}), {2, 1}, {0, -1}, Payload(type, {2, 0}), reduction);
     }
@@ -185,22 +181,20 @@ TEST(OnnxLightScatterNDKernel, HalfReductionsRoundAfterEveryTuple) {
   const auto ctx = MakeCtx();
   const BuiltinCast cast(ctx);
   const BuiltinScatterND reference(ctx);
-  const auto indices = Tensor::FromInt64("indices", {3, 1}, {1, -2, 1});
+  const auto indices = Tensor::FromInt64({3, 1}, {1, -2, 1});
   for (auto type : {DataType::FLOAT16, DataType::BFLOAT16}) {
     for (const std::string reduction : {"add", "mul", "min", "max"}) {
-      const Tensor data = cast(Tensor::FromFloat("data", {3, 2}, {1, -2, 0.1f, 4, -5, 6}), type);
+      const Tensor data = cast(Tensor::FromFloat({3, 2}, {1, -2, 0.1f, 4, -5, 6}), type);
       const Tensor updates =
-          cast(Tensor::FromFloat("updates", {3, 2}, {0.003f, 1.13f, 0.007f, -0.5f, 0.009f, 1.23f}),
-               type);
+          cast(Tensor::FromFloat({3, 2}, {0.003f, 1.13f, 0.007f, -0.5f, 0.009f, 1.23f}), type);
       Tensor expected = data;
       BuiltinScatterND::Attributes attrs;
       attrs.reduction = reduction;
       for (int64_t t = 0; t < 3; ++t) {
-        const Tensor update = Tensor::Borrow("update", type, {1, 2}, updates.bytes() + t * 4, 4);
-        expected =
-            cast(reference(cast(expected, DataType::FLOAT), Tensor::FromInt64("index", {1, 1}, {1}),
-                           cast(update, DataType::FLOAT), attrs),
-                 type);
+        const Tensor update = Tensor::Borrow(type, {1, 2}, updates.bytes() + t * 4, 4);
+        expected = cast(reference(cast(expected, DataType::FLOAT), Tensor::FromInt64({1, 1}, {1}),
+                                  cast(update, DataType::FLOAT), attrs),
+                        type);
       }
       EqualBytes(ScatterNDKernel(ctx, reduction)(data, indices, updates), expected);
     }
@@ -211,16 +205,14 @@ TEST(OnnxLightScatterNDKernel, ReductionSpecialValuesAndChunkTailsMatchBuiltin) 
   const float nan = std::numeric_limits<float>::quiet_NaN();
   const float inf = std::numeric_limits<float>::infinity();
   for (const std::string reduction : {"add", "mul", "min", "max"}) {
-    Compare(Tensor::FromFloat("data", {2, 5}, {nan, 1, -0.0f, 0, inf, 1, nan, 0, -0.0f, -inf}),
-            {3, 1}, {0, 1, -2},
-            Tensor::FromFloat("updates", {3, 5},
+    Compare(Tensor::FromFloat({2, 5}, {nan, 1, -0.0f, 0, inf, 1, nan, 0, -0.0f, -inf}), {3, 1},
+            {0, 1, -2},
+            Tensor::FromFloat({3, 5},
                               {2, nan, 0, -0.0f, -inf, nan, 3, -0.0f, 0, inf, 4, 5, -0.0f, 0, inf}),
             reduction);
     for (const int64_t width : {4095, 4096, 4097, 8193}) {
-      Compare(Tensor::FromFloat("data", {2, width}, std::vector<float>(2 * width, 2)), {3, 1},
-              {1, -1, 0},
-              Tensor::FromFloat("updates", {3, width}, std::vector<float>(3 * width, 3)),
-              reduction);
+      Compare(Tensor::FromFloat({2, width}, std::vector<float>(2 * width, 2)), {3, 1}, {1, -1, 0},
+              Tensor::FromFloat({3, width}, std::vector<float>(3 * width, 3)), reduction);
     }
   }
 }
@@ -235,17 +227,17 @@ TEST(OnnxLightScatterNDKernel, BoundsFailureNeverWritesEvenWithEmptySlices) {
                         std::numeric_limits<int64_t>::max()}) {
       Tensor output = Payload(DataType::FLOAT, {3, width}, 55);
       const Tensor original = Payload(DataType::FLOAT, {3, width}, 55);
-      const Tensor indices = Tensor::FromInt64("indices", {2, 1}, {0, bad});
+      const Tensor indices = Tensor::FromInt64({2, 1}, {0, bad});
       EXPECT_THROW(kernel(data, indices, updates, output), std::invalid_argument);
       EqualBytes(output, original);
     }
     for (int32_t bad : {std::numeric_limits<int32_t>::min(), int32_t{-4}, int32_t{3},
                         std::numeric_limits<int32_t>::max()}) {
-      EXPECT_THROW(kernel(data, Tensor::FromInt32("indices", {2, 1}, {0, bad}), updates),
+      EXPECT_THROW(kernel(data, Tensor::FromInt32({2, 1}, {0, bad}), updates),
                    std::invalid_argument);
     }
   }
-  EXPECT_THROW(kernel(Payload(DataType::FLOAT, {0, 2}), Tensor::FromInt64("indices", {1, 1}, {0}),
+  EXPECT_THROW(kernel(Payload(DataType::FLOAT, {0, 2}), Tensor::FromInt64({1, 1}, {0}),
                       Payload(DataType::FLOAT, {1, 2})),
                std::invalid_argument);
 }
@@ -254,18 +246,16 @@ TEST(OnnxLightScatterNDKernel, OutputValidationAndAllInputOverlaps) {
   const auto ctx = MakeCtx();
   const ScatterNDKernel kernel(ctx);
   const Tensor data = Payload(DataType::FLOAT, {2, 2});
-  const Tensor indices = Tensor::FromInt64("indices", {2, 1}, {1, 0});
+  const Tensor indices = Tensor::FromInt64({2, 1}, {1, 0});
   const Tensor updates = Payload(DataType::FLOAT, {2, 2}, 11);
   for (const Tensor *input : {&data, &indices, &updates}) {
-    Tensor alias = Tensor::Borrow("output", DataType::FLOAT, data.shape, input->bytes(), 16);
+    Tensor alias = Tensor::Borrow(DataType::FLOAT, data.shape, input->bytes(), 16);
     EXPECT_THROW(kernel(data, indices, updates, alias), std::invalid_argument);
   }
   Tensor storage = Payload(DataType::FLOAT, {8});
   for (int offset : {0, 8}) {
-    const Tensor input =
-        Tensor::Borrow("data", DataType::FLOAT, {2, 2}, storage.bytes() + offset, 16);
-    Tensor alias =
-        Tensor::Borrow("output", DataType::FLOAT, {2, 2}, storage.bytes() + (8 - offset), 16);
+    const Tensor input = Tensor::Borrow(DataType::FLOAT, {2, 2}, storage.bytes() + offset, 16);
+    Tensor alias = Tensor::Borrow(DataType::FLOAT, {2, 2}, storage.bytes() + (8 - offset), 16);
     EXPECT_THROW(kernel(input, indices, updates, alias), std::invalid_argument);
   }
   for (Tensor output : {Payload(DataType::FLOAT16, {2, 2}), Payload(DataType::FLOAT, {4})}) {
@@ -284,22 +274,21 @@ TEST(OnnxLightScatterNDKernel, OwnedOutputOutlivesInputsAndEmptyUpdatesStillCopy
   EXPECT_FALSE(ScatterNDKernel::CanRunInPlace());
   Tensor result;
   {
-    Tensor data = Tensor::FromFloat("data", {3}, {1, 2, 3});
-    Tensor updates = Tensor::FromFloat("updates", {1}, {99});
-    result = kernel(data, Tensor::FromInt64("indices", {1, 1}, {1}), updates);
+    Tensor data = Tensor::FromFloat({3}, {1, 2, 3});
+    Tensor updates = Tensor::FromFloat({1}, {99});
+    result = kernel(data, Tensor::FromInt64({1, 1}, {1}), updates);
     EXPECT_NE(result.bytes(), data.bytes());
     EXPECT_NE(result.bytes(), updates.bytes());
-    EqualBytes(data, Tensor::FromFloat("original", {3}, {1, 2, 3}));
+    EqualBytes(data, Tensor::FromFloat({3}, {1, 2, 3}));
     data.As<float>()[0] = -1;
     updates.As<float>()[0] = -1;
-    Tensor copy = kernel(data, Tensor::FromInt64("indices", {0, 1}, {}),
-                         Tensor::FromFloat("updates", {0}, {}));
+    Tensor copy = kernel(data, Tensor::FromInt64({0, 1}, {}), Tensor::FromFloat({0}, {}));
     EXPECT_NE(copy.bytes(), data.bytes());
     EqualBytes(copy, data);
     copy.As<float>()[0] = 10;
     EXPECT_EQ(data.As<float>()[0], -1);
   }
-  EqualBytes(result, Tensor::FromFloat("expected", {3}, {1, 99, 3}));
+  EqualBytes(result, Tensor::FromFloat({3}, {1, 99, 3}));
 }
 
 struct InlineExecutor {

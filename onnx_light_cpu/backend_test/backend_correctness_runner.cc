@@ -204,8 +204,8 @@ void RunCase(const TestCase &test_case, const KernelRegistration &kernel) {
     rt_ns::RegisterModelFunctions(model, runtime);
     std::vector<std::pair<std::string, Tensor>> bindings;
     bindings.reserve(data_set.inputs.size());
-    for (const Tensor &input : data_set.inputs) {
-      bindings.emplace_back(input.name, input);
+    for (std::size_t i = 0; i < data_set.inputs.size(); ++i) {
+      bindings.emplace_back(data_set.input_names.at(i), data_set.inputs[i]);
     }
     rt_ns::SubgraphSession session(graph);
     runtime.set_kernel_usage_enabled(true);

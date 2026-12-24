@@ -22,13 +22,12 @@ using ONNX_LIGHT_NAMESPACE::NodeProto;
 using rt_ns::DataType;
 using rt_ns::Tensor;
 
-Tensor Floats(DataType dtype, const std::string &name, rt_ns::Shape shape,
-              const std::vector<float> &values) {
+Tensor Floats(DataType dtype, rt_ns::Shape shape, const std::vector<float> &values) {
   if (dtype == DataType::FLOAT16)
-    return rt_ns::MakeFloat16Tensor(name, shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   if (dtype == DataType::BFLOAT16)
-    return rt_ns::MakeBfloat16Tensor(name, shape, values);
-  return Tensor::FromFloat(name, shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
+  return Tensor::FromFloat(shape, values);
 }
 
 void IntAttribute(NodeProto &node, const char *name, int64_t value) {
@@ -68,26 +67,25 @@ void RegisterNontrivialCase(std::vector<TestCase> &registry, DataType dtype, boo
   bt_ns::Expect(
       registry, node, name, {rt_ns::DefaultOpset(13), rt_ns::OpsetId(kMicrosoftDomain, 1)},
       [=]() -> bt_ns::IoData {
-        std::vector<Tensor> inputs{
-            Floats(dtype, "query", {2, 2, 1}, {2, 0, -2, 0}),
-            Floats(dtype, "key", {2, 2, 1}, {1, 0, 1, 0}),
-            Floats(dtype, "value", {2, 2, 1}, {2, 6, 3, 7}),
-            Floats(dtype, "bias", {3}, {1, -1, 2}),
-            Tensor::FromInt32("mask", {2, 2, 2}, {1, 1, 1, 1, 1, 1, 1, 1}),
-            Floats(dtype, "attention_bias", {1, 1, 2, 2}, {0, 0.5f, 0, 0.5f})};
+        std::vector<Tensor> inputs{Floats(dtype, {2, 2, 1}, {2, 0, -2, 0}),
+                                   Floats(dtype, {2, 2, 1}, {1, 0, 1, 0}),
+                                   Floats(dtype, {2, 2, 1}, {2, 6, 3, 7}),
+                                   Floats(dtype, {3}, {1, -1, 2}),
+                                   Tensor::FromInt32({2, 2, 2}, {1, 1, 1, 1, 1, 1, 1, 1}),
+                                   Floats(dtype, {1, 1, 2, 2}, {0, 0.5f, 0, 0.5f})};
         if (empty_past) {
-          inputs.push_back(Floats(dtype, "past_key", {2, 1, 0, 1}, {}));
-          inputs.push_back(Floats(dtype, "past_value", {2, 1, 0, 1}, {}));
+          inputs.push_back(Floats(dtype, {2, 1, 0, 1}, {}));
+          inputs.push_back(Floats(dtype, {2, 1, 0, 1}, {}));
         }
         // Analytical softmax logits for the four (batch, query) rows are
         // [0,-1], [0,0], [0,1], [0,0]. K/V projection bias applies to
         // current values, including when the supplied past has length zero.
         const float probability = 1.0f / (1.0f + std::exp(1.0f));
         std::vector<Tensor> outputs{
-            Floats(dtype, "output", {2, 2, 1}, {4 + 4 * probability, 6, 9 - 4 * probability, 7})};
+            Floats(dtype, {2, 2, 1}, {4 + 4 * probability, 6, 9 - 4 * probability, 7})};
         if (empty_past) {
-          outputs.push_back(Floats(dtype, "present_key", {2, 1, 2, 1}, {0, -1, 0, -1}));
-          outputs.push_back(Floats(dtype, "present_value", {2, 1, 2, 1}, {4, 8, 5, 9}));
+          outputs.push_back(Floats(dtype, {2, 1, 2, 1}, {0, -1, 0, -1}));
+          outputs.push_back(Floats(dtype, {2, 1, 2, 1}, {4, 8, 5, 9}));
         }
         return bt_ns::IoData{std::move(inputs), std::move(outputs)};
       },
@@ -110,20 +108,16 @@ void RegisterDecodeCase(std::vector<TestCase> &registry, DataType dtype) {
       registry, node, std::string("test_cpu_multi_head_attention_decode_") + TypeName(dtype),
       {rt_ns::DefaultOpset(13), rt_ns::OpsetId(kMicrosoftDomain, 1)},
       [=]() -> bt_ns::IoData {
-        std::vector<Tensor> inputs{Floats(dtype, "query", {1, 1, 1}, {1}),
-                                   Floats(dtype, "key", {1, 1, 1}, {2}),
-                                   Floats(dtype, "value", {1, 1, 1}, {3}),
-                                   Floats(dtype, "bias", {3}, {1, 1, 1}),
-                                   Tensor::FromInt32("mask", {1}, {2}),
-                                   Floats(dtype, "attention_bias", {1, 1, 1, 2}, {1, -1}),
-                                   Floats(dtype, "past_key", {1, 1, 1, 1}, {-1}),
-                                   Floats(dtype, "past_value", {1, 1, 1, 1}, {5})};
+        std::vector<Tensor> inputs{
+            Floats(dtype, {1, 1, 1}, {1}),     Floats(dtype, {1, 1, 1}, {2}),
+            Floats(dtype, {1, 1, 1}, {3}),     Floats(dtype, {3}, {1, 1, 1}),
+            Tensor::FromInt32({1}, {2}),       Floats(dtype, {1, 1, 1, 2}, {1, -1}),
+            Floats(dtype, {1, 1, 1, 1}, {-1}), Floats(dtype, {1, 1, 1, 1}, {5})};
         // Past/current logits are [0,2], so the output is the weighted
         // average of past value 5 and projected current value 4.
-        std::vector<Tensor> outputs{
-            Floats(dtype, "output", {1, 1, 1}, {4 + 1.0f / (1.0f + std::exp(2.0f))}),
-            Floats(dtype, "present_key", {1, 1, 2, 1}, {-1, 3}),
-            Floats(dtype, "present_value", {1, 1, 2, 1}, {5, 4})};
+        std::vector<Tensor> outputs{Floats(dtype, {1, 1, 1}, {4 + 1.0f / (1.0f + std::exp(2.0f))}),
+                                    Floats(dtype, {1, 1, 2, 1}, {-1, 3}),
+                                    Floats(dtype, {1, 1, 2, 1}, {5, 4})};
         return bt_ns::IoData{std::move(inputs), std::move(outputs)};
       },
       "backend-test", bt_ns::TestCaseTag::AI_RT);
@@ -143,15 +137,15 @@ void RegisterCrossCase(std::vector<TestCase> &registry, DataType dtype) {
       std::string("test_cpu_multi_head_attention_whisper_scores_") + TypeName(dtype),
       {rt_ns::DefaultOpset(13), rt_ns::OpsetId(kMicrosoftDomain, 1)},
       [=]() -> bt_ns::IoData {
-        std::vector<Tensor> inputs{Floats(dtype, "query", {1, 1, 2}, {1, -1}),
-                                   Floats(dtype, "key", {1, 2, 2, 1}, {0, 2, 0, 2}),
-                                   Floats(dtype, "value", {1, 2, 2, 1}, {2, 6, 3, 9}),
-                                   Floats(dtype, "bias", {6}, {1, 0, 100, 100, 100, 100}),
-                                   Floats(dtype, "attention_bias", {1, 2, 1, 2}, {0, -1, 0, 1})};
+        std::vector<Tensor> inputs{Floats(dtype, {1, 1, 2}, {1, -1}),
+                                   Floats(dtype, {1, 2, 2, 1}, {0, 2, 0, 2}),
+                                   Floats(dtype, {1, 2, 2, 1}, {2, 6, 3, 9}),
+                                   Floats(dtype, {6}, {1, 0, 100, 100, 100, 100}),
+                                   Floats(dtype, {1, 2, 1, 2}, {0, -1, 0, 1})};
         // Rank-4 K/V ignore their projection-bias segments. Head logits
         // are [0,1] and [0,0], respectively.
         const float probability = 1.0f / (1.0f + std::exp(1.0f));
-        std::vector<Tensor> outputs{Floats(dtype, "output", {1, 1, 2}, {6 - 4 * probability, 6})};
+        std::vector<Tensor> outputs{Floats(dtype, {1, 1, 2}, {6 - 4 * probability, 6})};
         return bt_ns::IoData{std::move(inputs), std::move(outputs)};
       },
       "backend-test", bt_ns::TestCaseTag::AI_RT);
@@ -181,7 +175,7 @@ void RegisterBenchmarkCase(std::vector<TestCase> &registry, std::int64_t q_len, 
             MakeBenchmarkTensor(DataType::FLOAT, {batch, q_len, width}, 2101),
             MakeBenchmarkTensor(DataType::FLOAT, {batch, kv_len, width}, 2102),
             MakeBenchmarkTensor(DataType::FLOAT, {batch, kv_len, width}, 2103)};
-        return bt_ns::IoData{std::move(inputs), {}, {}, false};
+        return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
       },
       "backend-test", bt_ns::TestCaseTag::AI_RT,
       {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(DataType::FLOAT), {batch, q_len, width})});
@@ -228,30 +222,27 @@ void RegisterCpuMultiHeadAttentionCases(std::vector<TestCase> &registry, TestMod
         bt_ns::Expect(
             registry, node, name, {rt_ns::DefaultOpset(13), opset},
             [=]() -> bt_ns::IoData {
-              Tensor q = Floats(dtype, "query", {1, 2, 2}, {0, 0, 0, 0});
-              Tensor k =
-                  Floats(dtype, "key", cross ? rt_ns::Shape{1, 1, 2, 2} : rt_ns::Shape{1, 2, 2},
-                         {0, 0, 0, 0});
-              Tensor v =
-                  Floats(dtype, "value", cross ? rt_ns::Shape{1, 1, 2, 2} : rt_ns::Shape{1, 2, 2},
-                         {2, 4, 6, 8});
-              Tensor mask = Tensor::FromInt32("mask", {1, cached ? 3 : 2},
-                                              cached ? std::vector<int32_t>{1, 0, 0}
-                                                     : std::vector<int32_t>{1, 0});
-              Tensor attention_bias = Floats(dtype, "attention_bias", {1, 1, 2, cached ? 3 : 2},
+              Tensor q = Floats(dtype, {1, 2, 2}, {0, 0, 0, 0});
+              Tensor k = Floats(dtype, cross ? rt_ns::Shape{1, 1, 2, 2} : rt_ns::Shape{1, 2, 2},
+                                {0, 0, 0, 0});
+              Tensor v = Floats(dtype, cross ? rt_ns::Shape{1, 1, 2, 2} : rt_ns::Shape{1, 2, 2},
+                                {2, 4, 6, 8});
+              Tensor mask =
+                  Tensor::FromInt32({1, cached ? 3 : 2}, cached ? std::vector<int32_t>{1, 0, 0}
+                                                                : std::vector<int32_t>{1, 0});
+              Tensor attention_bias = Floats(dtype, {1, 1, 2, cached ? 3 : 2},
                                              cached ? std::vector<float>{0, 0, 0, 0, 0, 0}
                                                     : std::vector<float>{0, 0, 0, 0});
               std::vector<Tensor> inputs{q, k, v, mask, attention_bias};
               std::vector<Tensor> outputs;
               if (cached) {
-                inputs.push_back(Floats(dtype, "past_key", {1, 1, 1, 2}, {0, 0}));
-                inputs.push_back(Floats(dtype, "past_value", {1, 1, 1, 2}, {10, 12}));
-                outputs.push_back(Floats(dtype, "output", {1, 2, 2}, {10, 12, 10, 12}));
-                outputs.push_back(Floats(dtype, "present_key", {1, 1, 3, 2}, {0, 0, 0, 0, 0, 0}));
-                outputs.push_back(
-                    Floats(dtype, "present_value", {1, 1, 3, 2}, {10, 12, 2, 4, 6, 8}));
+                inputs.push_back(Floats(dtype, {1, 1, 1, 2}, {0, 0}));
+                inputs.push_back(Floats(dtype, {1, 1, 1, 2}, {10, 12}));
+                outputs.push_back(Floats(dtype, {1, 2, 2}, {10, 12, 10, 12}));
+                outputs.push_back(Floats(dtype, {1, 1, 3, 2}, {0, 0, 0, 0, 0, 0}));
+                outputs.push_back(Floats(dtype, {1, 1, 3, 2}, {10, 12, 2, 4, 6, 8}));
               } else {
-                outputs.push_back(Floats(dtype, "output", {1, 2, 2}, {2, 4, 2, 4}));
+                outputs.push_back(Floats(dtype, {1, 2, 2}, {2, 4, 2, 4}));
               }
               return bt_ns::IoData{std::move(inputs), std::move(outputs)};
             },

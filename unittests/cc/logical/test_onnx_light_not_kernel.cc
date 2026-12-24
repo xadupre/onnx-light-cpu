@@ -28,7 +28,7 @@ rt_ns::KernelContext MakeCtx() { return rt_ns::KernelContext(rt_ns::OpsetId(std:
 TEST(OnnxLightNotKernel, Basic) {
   onnx_light_cpu::NotKernel kernel(MakeCtx());
   const std::vector<std::uint8_t> values = {0, 1, 0, 1, 1, 0};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromBool("x", {6}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromBool({6}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 6);
   const std::uint8_t *py = y.AsBool();
@@ -41,7 +41,7 @@ TEST(OnnxLightNotKernel, Basic) {
 TEST(OnnxLightNotKernel, Multidimensional) {
   onnx_light_cpu::NotKernel kernel(MakeCtx());
   const std::vector<std::uint8_t> values = {1, 0, 0, 1};
-  const rt_ns::Tensor x = rt_ns::Tensor::FromBool("x", {2, 2}, values);
+  const rt_ns::Tensor x = rt_ns::Tensor::FromBool({2, 2}, values);
   const rt_ns::Tensor y = kernel(x);
   ASSERT_EQ(y.element_count(), 4);
   const std::uint8_t *py = y.AsBool();
@@ -89,8 +89,7 @@ TEST(OnnxLightNotKernel, RegistersAndAppliesValidatedTuning) {
   EXPECT_EQ(parameters.Get<int64_t>("parallel.cost_model"), 1);
 
   constexpr std::size_t count = 256;
-  const rt_ns::Tensor x =
-      rt_ns::Tensor::FromBool("x", {count}, std::vector<std::uint8_t>(count, 0));
+  const rt_ns::Tensor x = rt_ns::Tensor::FromBool({count}, std::vector<std::uint8_t>(count, 0));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);

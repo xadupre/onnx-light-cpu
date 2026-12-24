@@ -126,8 +126,8 @@ TEST(OnnxLightGemmKernel, ConfigurationChangeRebuildsCachedPlan) {
   node.add_input("B");
   node.add_output("Y");
   rt_ns::RuntimeContext runtime(MakeCtx());
-  runtime.Set("A", rt_ns::Tensor::FromFloat("A", {2, 2}, {1, 2, 3, 4}));
-  runtime.Set("B", rt_ns::Tensor::FromFloat("B", {2, 2}, {1, 0, 0, 1}));
+  runtime.Set("A", rt_ns::Tensor::FromFloat({2, 2}, {1, 2, 3, 4}));
+  runtime.Set("B", rt_ns::Tensor::FromFloat({2, 2}, {1, 0, 0, 1}));
 
   onnx_light_cpu::GemmKernel kernel(MakeCtx());
   kernel.set_node(node);
@@ -146,8 +146,8 @@ TEST(OnnxLightGemmKernel, Float32Matmul) {
   const std::size_t M = 2, N = 3, K = 4;
   const std::vector<float> a = {1, 2, 3, 4, 5, 6, 7, 8};
   const std::vector<float> b = {1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0};
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {2, 4}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {4, 3}, b);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({2, 4}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({4, 3}, b);
   const auto expected = ReferenceGemm(false, false, M, N, K, 1.0f, a, b, 0.0f, nullptr);
   const rt_ns::Tensor y = kernel(A, B, 1.0f, false, false);
   ASSERT_EQ(y.element_count(), static_cast<int64_t>(M * N));
@@ -163,9 +163,9 @@ TEST(OnnxLightGemmKernel, Float32AlphaBetaBias) {
   const std::vector<float> a = {1, 2, 3, 4, 5, 6};
   const std::vector<float> b = {1, 2, 3, 4, 5, 6};
   const std::vector<float> c = {10, 20, 30, 40};
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {2, 3}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {3, 2}, b);
-  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat("C", {2, 2}, c);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({2, 3}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({3, 2}, b);
+  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat({2, 2}, c);
   const float alpha = 0.5f, beta = 2.0f;
   const auto expected = ReferenceGemm(false, false, M, N, K, alpha, a, b, beta, &c);
   const rt_ns::Tensor y = kernel(A, B, C, alpha, beta, false, false);
@@ -184,9 +184,9 @@ TEST(OnnxLightGemmKernel, Float32BiasBroadcastVector) {
   const std::vector<float> b = {1, 0, 0, 1};
   const std::vector<float> c = {5, 7}; // shape (2,)
   std::vector<float> c_full = {5, 7, 5, 7};
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {2, 2}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {2, 2}, b);
-  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat("C", {2}, c);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({2, 2}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({2, 2}, b);
+  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat({2}, c);
   const auto expected = ReferenceGemm(false, false, M, N, K, 1.0f, a, b, 1.0f, &c_full);
   const rt_ns::Tensor y = kernel(A, B, C, 1.0f, 1.0f, false, false);
   const float *py = y.AsFloat();
@@ -201,9 +201,9 @@ TEST(OnnxLightGemmKernel, Float32BiasBroadcastScalar) {
   const std::vector<float> b = {1, 0, 0, 1};
   const std::vector<float> c = {5};
   const std::vector<float> c_full(4, 5);
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {2, 2}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {2, 2}, b);
-  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat("C", {}, c);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({2, 2}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({2, 2}, b);
+  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat({}, c);
   const auto expected = ReferenceGemm(false, false, 2, 2, 2, 1.0f, a, b, 2.0f, &c_full);
 
   const rt_ns::Tensor y = kernel(A, B, C, 1.0f, 2.0f, false, false);
@@ -220,9 +220,9 @@ TEST(OnnxLightGemmKernel, Float32BiasBroadcastColumn) {
   const std::vector<float> b = {1, 0, 0, 1};
   const std::vector<float> c = {5, 7};
   const std::vector<float> c_full = {5, 5, 7, 7};
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {2, 2}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {2, 2}, b);
-  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat("C", {2, 1}, c);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({2, 2}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({2, 2}, b);
+  const rt_ns::Tensor C = rt_ns::Tensor::FromFloat({2, 1}, c);
   const auto expected = ReferenceGemm(false, false, 2, 2, 2, 0.5f, a, b, 3.0f, &c_full);
 
   const rt_ns::Tensor y = kernel(A, B, C, 0.5f, 3.0f, false, false);
@@ -239,8 +239,8 @@ TEST(OnnxLightGemmKernel, Float32TransposeVariants) {
   // A stored transposed as K x M, B stored transposed as N x K.
   const std::vector<float> a_t = {1, 4, 2, 5, 3, 6}; // K x M
   const std::vector<float> b_t = {1, 2, 3, 4, 5, 6}; // N x K
-  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat("A", {3, 2}, a_t);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat("B", {2, 3}, b_t);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromFloat({3, 2}, a_t);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromFloat({2, 3}, b_t);
   const auto expected = ReferenceGemm(true, true, M, N, K, 1.0f, a_t, b_t, 0.0f, nullptr);
   const rt_ns::Tensor y = kernel(A, B, 1.0f, true, true);
   const float *py = y.AsFloat();
@@ -262,9 +262,9 @@ TEST(OnnxLightGemmKernel, Float16AlphaBetaBias) {
   const std::vector<float> c = {10, 20, 30, 40};
   const float alpha = 0.5f, beta = 2.0f;
 
-  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor("A", {2, 3}, a);
-  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor("B", {3, 2}, b);
-  const rt_ns::Tensor C = rt_ns::MakeFloat16Tensor("C", {2, 2}, c);
+  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor({2, 3}, a);
+  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor({3, 2}, b);
+  const rt_ns::Tensor C = rt_ns::MakeFloat16Tensor({2, 2}, c);
   const rt_ns::Tensor y = kernel(A, B, C, alpha, beta, false, false);
   ASSERT_EQ(y.element_count(), static_cast<int64_t>(M * N));
   ASSERT_EQ(y.data_type, static_cast<int32_t>(rt_ns::DataType::FLOAT16));
@@ -282,9 +282,9 @@ TEST(OnnxLightGemmKernel, Float16BroadcastRowBias) {
   const std::vector<float> b = {1, 0, 0, 1};
   const std::vector<float> c = {5, 7};
   const std::vector<float> c_full = {5, 7, 5, 7};
-  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor("A", {2, 2}, a);
-  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor("B", {2, 2}, b);
-  const rt_ns::Tensor C = rt_ns::MakeFloat16Tensor("C", {2}, c);
+  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor({2, 2}, a);
+  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor({2, 2}, b);
+  const rt_ns::Tensor C = rt_ns::MakeFloat16Tensor({2}, c);
   const auto expected = ReferenceGemm(false, false, 2, 2, 2, 1.0f, a, b, 2.0f, &c_full);
 
   const rt_ns::Tensor y = kernel(A, B, C, 1.0f, 2.0f, false, false);
@@ -305,9 +305,9 @@ TEST(OnnxLightGemmKernel, Bfloat16AlphaBetaBias) {
   const std::vector<float> c = {10, 20, 30, 40};
   const float alpha = 0.5f, beta = 2.0f;
 
-  const rt_ns::Tensor A = rt_ns::MakeBfloat16Tensor("A", {2, 3}, a);
-  const rt_ns::Tensor B = rt_ns::MakeBfloat16Tensor("B", {3, 2}, b);
-  const rt_ns::Tensor C = rt_ns::MakeBfloat16Tensor("C", {2, 2}, c);
+  const rt_ns::Tensor A = rt_ns::MakeBfloat16Tensor({2, 3}, a);
+  const rt_ns::Tensor B = rt_ns::MakeBfloat16Tensor({3, 2}, b);
+  const rt_ns::Tensor C = rt_ns::MakeBfloat16Tensor({2, 2}, c);
   const rt_ns::Tensor y = kernel(A, B, C, alpha, beta, false, false);
   ASSERT_EQ(y.element_count(), static_cast<int64_t>(M * N));
   ASSERT_EQ(y.data_type, static_cast<int32_t>(rt_ns::DataType::BFLOAT16));
@@ -325,8 +325,8 @@ TEST(OnnxLightGemmKernel, Float16NoBias) {
   const std::size_t M = 2, N = 3, K = 4;
   const std::vector<float> a = {1, 2, 3, 4, 5, 6, 7, 8};
   const std::vector<float> b = {1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0};
-  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor("A", {2, 4}, a);
-  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor("B", {4, 3}, b);
+  const rt_ns::Tensor A = rt_ns::MakeFloat16Tensor({2, 4}, a);
+  const rt_ns::Tensor B = rt_ns::MakeFloat16Tensor({4, 3}, b);
   const rt_ns::Tensor y = kernel(A, B, 1.0f, false, false);
   ASSERT_EQ(y.data_type, static_cast<int32_t>(rt_ns::DataType::FLOAT16));
 
@@ -342,8 +342,8 @@ TEST(OnnxLightGemmKernel, Float64Matmul) {
   ConfigureTuning(kernel, rt_ns::DataType::DOUBLE);
   const std::vector<double> a = {1, 2, 3, 4};
   const std::vector<double> b = {5, 6, 7, 8};
-  const rt_ns::Tensor A = rt_ns::Tensor::FromDouble("A", {2, 2}, a);
-  const rt_ns::Tensor B = rt_ns::Tensor::FromDouble("B", {2, 2}, b);
+  const rt_ns::Tensor A = rt_ns::Tensor::FromDouble({2, 2}, a);
+  const rt_ns::Tensor B = rt_ns::Tensor::FromDouble({2, 2}, b);
   const rt_ns::Tensor y = kernel(A, B, 1.0f, false, false);
   ASSERT_EQ(y.element_count(), 4);
   const double *py = y.AsDouble();
@@ -364,13 +364,13 @@ rt_ns::Tensor MakeGemmInput(rt_ns::DataType type, const rt_ns::Shape &shape, int
   }
   switch (type) {
   case rt_ns::DataType::FLOAT:
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   case rt_ns::DataType::DOUBLE:
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   case rt_ns::DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   case rt_ns::DataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   default:
     throw std::invalid_argument("Unsupported Gemm test dtype.");
   }
@@ -529,11 +529,11 @@ TEST(OnnxLightGemmKernel, GemmParticipantLimitBoundsBatchedEpilogues) {
 TEST(OnnxLightGemmKernel, Gemm29RejectsInvalidInputsAndKeepsLegacyRankRules) {
   const onnx_light_cpu::GemmKernel legacy(MakeCtx(28));
   const onnx_light_cpu::GemmKernel modern(MakeCtx(29));
-  const auto vector = rt_ns::Tensor::FromFloat("A", {2}, {1, 2});
-  const auto matrix = rt_ns::Tensor::FromFloat("B", {2, 2}, {1, 0, 0, 1});
+  const auto vector = rt_ns::Tensor::FromFloat({2}, {1, 2});
+  const auto matrix = rt_ns::Tensor::FromFloat({2, 2}, {1, 0, 0, 1});
   EXPECT_THROW(legacy(vector, matrix, 1.0f, false, false), std::invalid_argument);
 
-  const auto scalar = rt_ns::Tensor::FromFloat("A", {}, {1});
+  const auto scalar = rt_ns::Tensor::FromFloat({}, {1});
   EXPECT_THROW(modern(scalar, matrix, 1.0f, false, false), std::invalid_argument);
   const auto a = MakeGemmInput(rt_ns::DataType::FLOAT, {2, 3, 4}, 1);
   const auto b = MakeGemmInput(rt_ns::DataType::FLOAT, {4, 5}, 2);
@@ -542,16 +542,16 @@ TEST(OnnxLightGemmKernel, Gemm29RejectsInvalidInputsAndKeepsLegacyRankRules) {
   const auto wrong_b = MakeGemmInput(rt_ns::DataType::FLOAT, {1, 4, 5}, 2);
   EXPECT_THROW(modern(a, wrong_b, 1.0f, false, false), std::invalid_argument);
 
-  auto short_a = rt_ns::Tensor::FromFloat("A", {1}, {1});
+  auto short_a = rt_ns::Tensor::FromFloat({1}, {1});
   short_a.shape = {2, 3, 4};
   EXPECT_THROW(modern(short_a, b, 1.0f, false, false), std::invalid_argument);
-  auto short_b = rt_ns::Tensor::FromFloat("B", {1}, {1});
+  auto short_b = rt_ns::Tensor::FromFloat({1}, {1});
   short_b.shape = {4, 5};
   EXPECT_THROW(modern(a, short_b, 1.0f, false, false), std::invalid_argument);
-  auto short_c = rt_ns::Tensor::FromFloat("C", {1}, {1});
+  auto short_c = rt_ns::Tensor::FromFloat({1}, {1});
   short_c.shape = {2, 1, 5};
   EXPECT_THROW(modern(a, b, short_c, 1.0f, 1.0f, false, false), std::invalid_argument);
-  auto negative_dimension = rt_ns::Tensor::FromFloat("A", {1}, {1});
+  auto negative_dimension = rt_ns::Tensor::FromFloat({1}, {1});
   negative_dimension.shape = {2, -1, 4};
   EXPECT_THROW(modern(negative_dimension, b, 1.0f, false, false), std::invalid_argument);
 }
@@ -584,13 +584,13 @@ rt_ns::Tensor GemmTensor(rt_ns::DataType dtype, const rt_ns::Shape &shape,
                          const std::vector<float> &values) {
   switch (dtype) {
   case rt_ns::DataType::DOUBLE:
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   case rt_ns::DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   case rt_ns::DataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   default:
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   }
 }
 
@@ -730,23 +730,23 @@ TEST(OnnxLightGemmKernel, Opset29EmptyDimensions) {
 TEST(OnnxLightGemmKernel, Opset29ValidationAndZeroBeta) {
   const rt_ns::KernelContext ctx(rt_ns::DefaultOpset(29));
   onnx_light_cpu::GemmKernel kernel(ctx);
-  const auto a = rt_ns::Tensor::FromFloat("", {2}, {1, 2});
-  const auto b = rt_ns::Tensor::FromFloat("", {2, 2}, {2, 3, 1, 4});
+  const auto a = rt_ns::Tensor::FromFloat({2}, {1, 2});
+  const auto b = rt_ns::Tensor::FromFloat({2, 2}, {2, 3, 1, 4});
   const auto c = rt_ns::Tensor::FromFloat(
-      "", {2}, {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()});
+      {2}, {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()});
   CheckGemm29(a, b, &c, true, false, 0);
   for (int64_t opset : {13, 18, 28}) {
     onnx_light_cpu::GemmKernel old_kernel(rt_ns::KernelContext{rt_ns::DefaultOpset(opset)});
     EXPECT_THROW(old_kernel(a, b, 1, false, false), std::invalid_argument);
   }
-  const auto scalar = rt_ns::Tensor::FromFloat("", {}, {1});
-  const auto batched_b = rt_ns::Tensor::FromFloat("", {1, 2, 2}, {2, 3, 1, 4});
-  const auto bad_k = rt_ns::Tensor::FromFloat("", {3, 2}, std::vector<float>(6));
+  const auto scalar = rt_ns::Tensor::FromFloat({}, {1});
+  const auto batched_b = rt_ns::Tensor::FromFloat({1, 2, 2}, {2, 3, 1, 4});
+  const auto bad_k = rt_ns::Tensor::FromFloat({3, 2}, std::vector<float>(6));
   EXPECT_THROW(kernel(scalar, b, 1, false, false), std::invalid_argument);
   EXPECT_THROW(kernel(a, batched_b, 1, false, false), std::invalid_argument);
   EXPECT_THROW(kernel(a, bad_k, 1, false, false), std::invalid_argument);
   for (const auto &shape : {rt_ns::Shape{1, 2}, rt_ns::Shape{3}}) {
-    const auto bad_bias = rt_ns::Tensor::FromFloat("", shape, std::vector<float>(shape.product()));
+    const auto bad_bias = rt_ns::Tensor::FromFloat(shape, std::vector<float>(shape.product()));
     EXPECT_THROW(kernel(a, b, bad_bias, 1, 0, false, false), std::invalid_argument);
   }
   auto short_input = a;
@@ -759,14 +759,14 @@ TEST(OnnxLightGemmKernel, Opset29ValidationAndZeroBeta) {
   overflowing.shape = {std::numeric_limits<int64_t>::max(), 2, 2};
   EXPECT_THROW(kernel(overflowing, b, 1, false, false), std::invalid_argument);
 
-  const auto matrix = rt_ns::Tensor::FromFloat("", {1, 2}, {1, 2});
-  auto short_matrix = rt_ns::Tensor::FromFloat("", {1}, {1});
+  const auto matrix = rt_ns::Tensor::FromFloat({1, 2}, {1, 2});
+  auto short_matrix = rt_ns::Tensor::FromFloat({1}, {1});
   short_matrix.shape = {1, 2};
   EXPECT_THROW(kernel(short_matrix, b, 1, false, false), std::invalid_argument);
   auto short_b = b;
   short_b.shape = {2, 3};
   EXPECT_THROW(kernel(matrix, short_b, 1, false, false), std::invalid_argument);
-  auto short_c = rt_ns::Tensor::FromFloat("", {1}, {1});
+  auto short_c = rt_ns::Tensor::FromFloat({1}, {1});
   short_c.shape = {1, 2};
   EXPECT_THROW(kernel(matrix, b, short_c, 1, 0, false, false), std::invalid_argument);
 }

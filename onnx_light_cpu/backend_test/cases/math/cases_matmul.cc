@@ -56,7 +56,7 @@ void RegisterMatMulCase(std::vector<TestCase> &registry, const OpsetId &opset,
              Tensor a = MakeBenchmarkTensor(data_type, a_shape, 433);
              Tensor b = MakeBenchmarkTensor(data_type, {shape.k, shape.n}, 434);
              if (!generate_expected_outputs) {
-               return IoData{{std::move(a), std::move(b)}, {}, {}, false};
+               return IoData{{std::move(a), std::move(b)}, {}, {}, {}, false};
              }
              const onnx_light_cpu::MatMulKernel benchmark_kernel{KernelContext{opset}};
              Tensor y = benchmark_kernel(a, b);

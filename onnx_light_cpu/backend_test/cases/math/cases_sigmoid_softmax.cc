@@ -62,7 +62,7 @@ void RegisterSoftmaxBenchmark(std::vector<TestCase> &registry, const OpsetId &op
          [=](bool generate_expected_outputs) -> IoData {
            Tensor x = MakeBenchmarkTensor(data_type, {rows, columns}, 987654321ULL);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x)}, {}, {}, false};
+             return IoData{{std::move(x)}, {}, {}, {}, false};
            }
            const SoftmaxKernel kernel{KernelContext{opset}};
            Tensor y = kernel(x, -1);
@@ -136,8 +136,8 @@ void RegisterCpuSoftmaxCases(std::vector<TestCase> &registry, TestMode mode) {
                                                  0.11920292F, 0.11920292F, 0.11920292F};
   Expect(registry, MakeSoftmaxNode(0), "test_cpu_softmax_axis_zero_float32", {opset},
          [=]() -> IoData {
-           return IoData{{Tensor::FromFloat("", shape, input)},
-                         {Tensor::FromFloat("", shape, axis_zero_expected)}};
+           return IoData{{Tensor::FromFloat(shape, input)},
+                         {Tensor::FromFloat(shape, axis_zero_expected)}};
          });
   SetTolerance(registry, DataType::FLOAT);
 
@@ -148,8 +148,8 @@ void RegisterCpuSoftmaxCases(std::vector<TestCase> &registry, TestMode mode) {
                                               0.64391428F, 0.23688282F, 0.08714432F, 0.03205860F};
   Expect(registry, MakeSoftmaxNode(1), "test_cpu_softmax_opset12_axis_float32", {legacy_opset},
          [=]() -> IoData {
-           return IoData{{Tensor::FromFloat("", legacy_shape, legacy_input)},
-                         {Tensor::FromFloat("", legacy_shape, legacy_expected)}};
+           return IoData{{Tensor::FromFloat(legacy_shape, legacy_input)},
+                         {Tensor::FromFloat(legacy_shape, legacy_expected)}};
          });
   SetTolerance(registry, DataType::FLOAT);
 }

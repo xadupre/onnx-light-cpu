@@ -65,7 +65,7 @@ def cpu_feeds_from_numpy(feeds):
     for name, array in feeds.items():
         dtype = TensorProto.INT64 if name == "indices" else TensorProto.FLOAT
         result[name] = runtime.tensor_from_numpy(
-            name, dtype, array.shape, array.view(np.uint8).reshape(-1), True
+            dtype, array.shape, array.view(np.uint8).reshape(-1), True
         )
     return result
 

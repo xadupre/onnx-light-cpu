@@ -37,9 +37,8 @@ double ReferenceGelu(double z) { return 0.5 * z * (1.0 + std::erf(z / std::sqrt(
 
 TEST(OnnxLightBiasGeluKernel, Float32BroadcastsBiasOverLastDimension) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a =
-      rt_ns::Tensor::FromFloat("A", {2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {3}, {0.1f, -0.2f, 0.3f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({3}, {0.1f, -0.2f, 0.3f});
   const rt_ns::Tensor c = kernel(a, b);
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveBiasGeluKernel(MakeCtx())(a, b);
   ASSERT_EQ(c.shape.size(), 2u);
@@ -59,8 +58,8 @@ TEST(OnnxLightBiasGeluKernel, Float32BroadcastsBiasOverLastDimension) {
 
 TEST(OnnxLightBiasGeluKernel, Float64Works) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromDouble("A", {1, 4}, {-3.0, -1.0, 1.0, 4.0});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble("B", {4}, {0.5, -0.5, 0.25, -0.25});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromDouble({1, 4}, {-3.0, -1.0, 1.0, 4.0});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble({4}, {0.5, -0.5, 0.25, -0.25});
   const rt_ns::Tensor c = kernel(a, b);
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveBiasGeluKernel(MakeCtx())(a, b);
   ASSERT_EQ(c.element_count(), 4);
@@ -75,8 +74,8 @@ TEST(OnnxLightBiasGeluKernel, Float64Works) {
 
 TEST(OnnxLightBiasGeluKernel, Float16Works) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::MakeFloat16Tensor("A", {1, 3}, {-2.0f, 0.5f, 3.0f});
-  const rt_ns::Tensor b = rt_ns::MakeFloat16Tensor("B", {3}, {0.1f, -0.2f, 0.3f});
+  const rt_ns::Tensor a = rt_ns::MakeFloat16Tensor({1, 3}, {-2.0f, 0.5f, 3.0f});
+  const rt_ns::Tensor b = rt_ns::MakeFloat16Tensor({3}, {0.1f, -0.2f, 0.3f});
   const rt_ns::Tensor c = kernel(a, b);
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveBiasGeluKernel(MakeCtx())(a, b);
   ASSERT_EQ(c.element_count(), 3);
@@ -95,8 +94,8 @@ TEST(OnnxLightBiasGeluKernel, Float16Works) {
 
 TEST(OnnxLightBiasGeluKernel, BFloat16Works) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::MakeBfloat16Tensor("A", {1, 3}, {-2.0f, 0.5f, 3.0f});
-  const rt_ns::Tensor b = rt_ns::MakeBfloat16Tensor("B", {3}, {0.1f, -0.2f, 0.3f});
+  const rt_ns::Tensor a = rt_ns::MakeBfloat16Tensor({1, 3}, {-2.0f, 0.5f, 3.0f});
+  const rt_ns::Tensor b = rt_ns::MakeBfloat16Tensor({3}, {0.1f, -0.2f, 0.3f});
   const rt_ns::Tensor c = kernel(a, b);
   const rt_ns::Tensor reference = onnx_light_cpu::NaiveBiasGeluKernel(MakeCtx())(a, b);
   ASSERT_EQ(c.element_count(), 3);
@@ -115,29 +114,29 @@ TEST(OnnxLightBiasGeluKernel, BFloat16Works) {
 
 TEST(OnnxLightBiasGeluKernel, RejectsRankZeroA) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {}, {1.0f});
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {1}, {0.0f});
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({}, {1.0f});
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({1}, {0.0f});
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
 TEST(OnnxLightBiasGeluKernel, RejectsNonRank1Bias) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 3}, std::vector<float>(6, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {1, 3}, std::vector<float>(3, 1.0f));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 3}, std::vector<float>(6, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({1, 3}, std::vector<float>(3, 1.0f));
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
 TEST(OnnxLightBiasGeluKernel, RejectsBiasLengthMismatch) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {2, 3}, std::vector<float>(6, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {4}, std::vector<float>(4, 1.0f));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({2, 3}, std::vector<float>(6, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({4}, std::vector<float>(4, 1.0f));
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
 TEST(OnnxLightBiasGeluKernel, RejectsMismatchedDataTypes) {
   onnx_light_cpu::BiasGeluKernel kernel(MakeCtx());
-  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat("A", {1, 3}, std::vector<float>(3, 1.0f));
-  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble("B", {3}, std::vector<double>(3, 1.0));
+  const rt_ns::Tensor a = rt_ns::Tensor::FromFloat({1, 3}, std::vector<float>(3, 1.0f));
+  const rt_ns::Tensor b = rt_ns::Tensor::FromDouble({3}, std::vector<double>(3, 1.0));
   EXPECT_THROW((void)kernel(a, b), std::invalid_argument);
 }
 
@@ -219,8 +218,8 @@ TEST(OnnxLightBiasGeluKernel, RegistersAndAppliesValidatedTuning) {
     b_values[i] = static_cast<float>(static_cast<int>(i % 7) - 3) / 5.0f;
   }
   const rt_ns::Tensor a = rt_ns::Tensor::FromFloat(
-      "A", {static_cast<int64_t>(outer), static_cast<int64_t>(inner)}, a_values);
-  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat("B", {static_cast<int64_t>(inner)}, b_values);
+      {static_cast<int64_t>(outer), static_cast<int64_t>(inner)}, a_values);
+  const rt_ns::Tensor b = rt_ns::Tensor::FromFloat({static_cast<int64_t>(inner)}, b_values);
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -254,8 +253,8 @@ TEST(OnnxLightBiasGeluKernel, RunWritesOutputFromNodeInputs) {
   node.add_output("C");
 
   rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::OpsetId("com.microsoft", 1)));
-  rt.Set("A", rt_ns::Tensor::FromFloat("A", {1, 2}, {1.0f, -1.0f}));
-  rt.Set("B", rt_ns::Tensor::FromFloat("B", {2}, {0.0f, 0.0f}));
+  rt.Set("A", rt_ns::Tensor::FromFloat({1, 2}, {1.0f, -1.0f}));
+  rt.Set("B", rt_ns::Tensor::FromFloat({2}, {0.0f, 0.0f}));
 
   onnx_light_cpu::BiasGeluKernel kernel(node, MakeCtx());
   kernel.Run(rt);

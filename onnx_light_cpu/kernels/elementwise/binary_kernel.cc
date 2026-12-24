@@ -119,7 +119,7 @@ rt_ns::Tensor MakeIntegerCalibrationTensor(int32_t element_type, const rt_ns::Sh
   for (std::size_t i = 0; i < count; ++i) {
     values[i] = static_cast<T>(1 + ((i + seed) % 4));
   }
-  rt_ns::Tensor tensor = rt_ns::Tensor::From("", shape, values);
+  rt_ns::Tensor tensor = rt_ns::Tensor::From(shape, values);
   if (tensor.data_type != element_type) {
     throw std::invalid_argument("Binary calibration integer element type mismatch.");
   }
@@ -135,14 +135,14 @@ rt_ns::Tensor MakeCalibrationTensor(int32_t element_type, const rt_ns::Shape &sh
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = 1.0f + static_cast<float>((i + seed) % 4) * (integral_values ? 1.0f : 0.125f);
     }
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   }
   case rt_ns::DataType::DOUBLE: {
     std::vector<double> values(count);
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = 1.0 + static_cast<double>((i + seed) % 4) * (integral_values ? 1.0 : 0.125);
     }
-    return rt_ns::Tensor::FromDouble("", shape, values);
+    return rt_ns::Tensor::FromDouble(shape, values);
   }
   case rt_ns::DataType::FLOAT16:
   case rt_ns::DataType::BFLOAT16: {
@@ -151,15 +151,15 @@ rt_ns::Tensor MakeCalibrationTensor(int32_t element_type, const rt_ns::Shape &sh
       values[i] = 1.0f + static_cast<float>((i + seed) % 4) * (integral_values ? 1.0f : 0.125f);
     }
     return element_type == static_cast<int32_t>(rt_ns::DataType::FLOAT16)
-               ? rt_ns::MakeFloat16Tensor("", shape, values)
-               : rt_ns::MakeBfloat16Tensor("", shape, values);
+               ? rt_ns::MakeFloat16Tensor(shape, values)
+               : rt_ns::MakeBfloat16Tensor(shape, values);
   }
   case rt_ns::DataType::BOOL: {
     std::vector<std::uint8_t> values(count);
     for (std::size_t i = 0; i < count; ++i) {
       values[i] = static_cast<std::uint8_t>((i + seed) & 1U);
     }
-    return rt_ns::Tensor::FromBool("", shape, values);
+    return rt_ns::Tensor::FromBool(shape, values);
   }
   case rt_ns::DataType::INT8:
     return MakeIntegerCalibrationTensor<std::int8_t>(element_type, shape, seed);

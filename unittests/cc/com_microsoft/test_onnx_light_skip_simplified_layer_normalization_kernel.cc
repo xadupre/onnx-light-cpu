@@ -51,10 +51,10 @@ NodeProto MakeNode(bool bias = false, bool residual = true) {
 
 Tensor MakeTensor(DataType type, const Shape &shape, const std::vector<float> &values) {
   if (type == DataType::BFLOAT16) {
-    return rt::MakeBfloat16Tensor("", shape, values);
+    return rt::MakeBfloat16Tensor(shape, values);
   }
-  return type == DataType::FLOAT ? Tensor::FromFloat("", shape, values)
-                                 : rt::MakeFloat16Tensor("", shape, values);
+  return type == DataType::FLOAT ? Tensor::FromFloat(shape, values)
+                                 : rt::MakeFloat16Tensor(shape, values);
 }
 
 float Value(const Tensor &tensor, std::size_t index) {
@@ -105,9 +105,9 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, AnalyticalValuesAndI
 }
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, EpsilonAndOmittedResidual) {
-  const auto input = Tensor::FromFloat("", {1, 2}, {2, -2});
-  const auto skip = Tensor::FromFloat("", {1, 2}, {0, 0});
-  const auto gamma = Tensor::FromFloat("", {2}, {1, 2});
+  const auto input = Tensor::FromFloat({1, 2}, {2, -2});
+  const auto skip = Tensor::FromFloat({1, 2}, {0, 0});
+  const auto gamma = Tensor::FromFloat({2}, {1, 2});
   const auto result = TypeParam(MakeCtx())(input, skip, gamma, nullptr, 12);
   EXPECT_FLOAT_EQ(result.output.AsFloat()[0], 0.5F);
   EXPECT_FLOAT_EQ(result.output.AsFloat()[1], -1.F);
@@ -118,10 +118,10 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, EpsilonAndOmittedRes
 }
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, HalfResidualRoundsAfterOptionalBias) {
-  const auto input = rt::MakeFloat16Tensor("", {1, 2}, {1, 2});
-  const auto skip = rt::MakeFloat16Tensor("", {1, 2}, {0.00048828125F, 0.0009765625F});
-  const auto gamma = rt::MakeFloat16Tensor("", {2}, {1, 1});
-  const auto bias = rt::MakeFloat16Tensor("", {2}, {0.00048828125F, 0.0009765625F});
+  const auto input = rt::MakeFloat16Tensor({1, 2}, {1, 2});
+  const auto skip = rt::MakeFloat16Tensor({1, 2}, {0.00048828125F, 0.0009765625F});
+  const auto gamma = rt::MakeFloat16Tensor({2}, {1, 1});
+  const auto bias = rt::MakeFloat16Tensor({2}, {0.00048828125F, 0.0009765625F});
   const TypeParam kernel(MakeCtx());
   const auto without_bias = kernel(input, skip, gamma, nullptr, 0, true);
   EXPECT_EQ(Value(without_bias.input_skip_bias_sum, 0), 1);
@@ -134,9 +134,9 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, HalfResidualRoundsAf
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
            HalfNormalizationKeepsFloatResidualPrecision) {
-  const auto input = rt::MakeFloat16Tensor("", {1, 2}, {1, 2});
-  const auto skip = rt::MakeFloat16Tensor("", {1, 2}, {0.00048828125F, 0});
-  const auto gamma = rt::MakeFloat16Tensor("", {2}, {1, 1});
+  const auto input = rt::MakeFloat16Tensor({1, 2}, {1, 2});
+  const auto skip = rt::MakeFloat16Tensor({1, 2}, {0.00048828125F, 0});
+  const auto gamma = rt::MakeFloat16Tensor({2}, {1, 1});
   const auto result = TypeParam(MakeCtx())(input, skip, gamma, nullptr, 0, true);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 0), 1.F);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 1), 2.F);
@@ -146,9 +146,9 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
            BfloatNormalizationKeepsFloatResidualPrecision) {
-  const auto input = rt::MakeBfloat16Tensor("", {1, 2}, {1.F, 3.F});
-  const auto skip = rt::MakeBfloat16Tensor("", {1, 2}, {0.00390625F, 0.F});
-  const auto gamma = rt::MakeBfloat16Tensor("", {2}, {1.F, 1.F});
+  const auto input = rt::MakeBfloat16Tensor({1, 2}, {1.F, 3.F});
+  const auto skip = rt::MakeBfloat16Tensor({1, 2}, {0.00390625F, 0.F});
+  const auto gamma = rt::MakeBfloat16Tensor({2}, {1.F, 1.F});
   const auto result = TypeParam(MakeCtx())(input, skip, gamma, nullptr, 0, true);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 0), 1.F);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 1), 3.F);
@@ -158,8 +158,8 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
            HalfResidualOverflowDoesNotOverflowNormalizedOutput) {
-  const auto input = rt::MakeFloat16Tensor("", {1, 2}, {65504.F, 65504.F});
-  const auto gamma = rt::MakeFloat16Tensor("", {2}, {1.F, -2.F});
+  const auto input = rt::MakeFloat16Tensor({1, 2}, {65504.F, 65504.F});
+  const auto gamma = rt::MakeFloat16Tensor({2}, {1.F, -2.F});
   for (bool residual : {false, true}) {
     const auto result = TypeParam(MakeCtx())(input, input, gamma, nullptr, 0, residual, true, true);
     EXPECT_EQ(Value(result.output, 0), 1.F);
@@ -174,9 +174,9 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
 }
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, DefaultEpsilonIsOneTrillionth) {
-  const auto input = Tensor::FromFloat("", {1, 1}, {1e-6F});
-  const auto skip = Tensor::FromFloat("", {1, 1}, {0.F});
-  const auto gamma = Tensor::FromFloat("", {1}, {1.F});
+  const auto input = Tensor::FromFloat({1, 1}, {1e-6F});
+  const auto skip = Tensor::FromFloat({1, 1}, {0.F});
+  const auto gamma = Tensor::FromFloat({1}, {1.F});
   const auto result = TypeParam(MakeCtx())(input, skip, gamma);
   EXPECT_NEAR(result.output.AsFloat()[0], 0.7071067811865476, 1e-7);
   auto node = MakeNode(false, false);
@@ -189,9 +189,9 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, DefaultEpsilonIsOneT
 }
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, BfloatResidualUsesRoundToNearestEven) {
-  const auto input = rt::MakeBfloat16Tensor("", {1, 2}, {1.F, 1.F});
-  const auto skip = rt::MakeBfloat16Tensor("", {1, 2}, {0.00390625F, 0.01171875F});
-  const auto gamma = rt::MakeBfloat16Tensor("", {2}, {0.F, 0.F});
+  const auto input = rt::MakeBfloat16Tensor({1, 2}, {1.F, 1.F});
+  const auto skip = rt::MakeBfloat16Tensor({1, 2}, {0.00390625F, 0.01171875F});
+  const auto gamma = rt::MakeBfloat16Tensor({2}, {0.F, 0.F});
   const auto result = TypeParam(MakeCtx())(input, skip, gamma, nullptr, 0, true);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 0), 1.F);
   EXPECT_EQ(Value(result.input_skip_bias_sum, 1), 1.015625F);
@@ -276,11 +276,11 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
       auto node = MakeNode(bias, residual);
       ONNX_LIGHT_NAMESPACE::AddAttribute(node, "epsilon", 0.F);
       rt::RuntimeContext context(MakeCtx());
-      context.Set("input", Tensor::FromFloat("", {1, 2}, {1, -3}));
-      context.Set("skip", Tensor::FromFloat("", {1, 2}, {0.5F, 0.5F}));
-      context.Set("gamma", Tensor::FromFloat("", {2}, {1, 1}));
+      context.Set("input", Tensor::FromFloat({1, 2}, {1, -3}));
+      context.Set("skip", Tensor::FromFloat({1, 2}, {0.5F, 0.5F}));
+      context.Set("gamma", Tensor::FromFloat({2}, {1, 1}));
       if (bias) {
-        context.Set("bias", Tensor::FromFloat("", {2}, {0.5F, 0.5F}));
+        context.Set("bias", Tensor::FromFloat({2}, {0.5F, 0.5F}));
       }
       TypeParam kernel(node, MakeCtx());
       kernel.Run(context);
@@ -303,8 +303,8 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
            RejectsInvalidShapesTypesBuffersAndEpsilon) {
   const TypeParam kernel(MakeCtx());
-  const auto input = Tensor::FromFloat("", {2, 3}, std::vector<float>(6, 1));
-  const auto gamma = Tensor::FromFloat("", {3}, {1, 1, 1});
+  const auto input = Tensor::FromFloat({2, 3}, std::vector<float>(6, 1));
+  const auto gamma = Tensor::FromFloat({3}, {1, 1, 1});
   for (const Shape &shape : {Shape{}, Shape{6}, Shape{1, 1, 2, 3}, Shape{2, 0}}) {
     auto bad = input;
     bad.shape = shape;
@@ -325,8 +325,8 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
        {-1.F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
     EXPECT_THROW((void)kernel(input, input, gamma, nullptr, epsilon), std::invalid_argument);
   }
-  const auto half = rt::MakeFloat16Tensor("", {2, 3}, std::vector<float>(6, 1));
-  const auto half_gamma = rt::MakeFloat16Tensor("", {3}, {1, 1, 1});
+  const auto half = rt::MakeFloat16Tensor({2, 3}, std::vector<float>(6, 1));
+  const auto half_gamma = rt::MakeFloat16Tensor({3}, {1, 1, 1});
   EXPECT_THROW((void)kernel(input, half, gamma), std::invalid_argument);
   EXPECT_THROW((void)kernel(input, input, half_gamma), std::invalid_argument);
   EXPECT_THROW((void)kernel(input, input, gamma, &half_gamma), std::invalid_argument);
@@ -341,27 +341,27 @@ TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel,
     bad.shape = shape;
     EXPECT_THROW((void)kernel(bad, bad, gamma), std::invalid_argument);
   }
-  auto oversized = Tensor::FromFloat("", {7}, std::vector<float>(7, 1));
+  auto oversized = Tensor::FromFloat({7}, std::vector<float>(7, 1));
   oversized.shape = {2, 3};
   EXPECT_THROW((void)kernel(oversized, input, gamma), std::invalid_argument);
-  const auto zero_width = Tensor::FromFloat("", {2, 0}, {});
-  const auto empty_gamma = Tensor::FromFloat("", {0}, {});
+  const auto zero_width = Tensor::FromFloat({2, 0}, {});
+  const auto empty_gamma = Tensor::FromFloat({0}, {});
   EXPECT_THROW((void)kernel(zero_width, zero_width, empty_gamma), std::invalid_argument);
-  const auto scalar = Tensor::FromFloat("", {}, {1.F});
-  const auto scalar_gamma = Tensor::FromFloat("", {1}, {1.F});
+  const auto scalar = Tensor::FromFloat({}, {1.F});
+  const auto scalar_gamma = Tensor::FromFloat({1}, {1.F});
   EXPECT_THROW((void)kernel(scalar, scalar, scalar_gamma), std::invalid_argument);
-  const auto rank3 = Tensor::FromFloat("", {2, 3, 3}, std::vector<float>(18, 1.F));
+  const auto rank3 = Tensor::FromFloat({2, 3, 3}, std::vector<float>(18, 1.F));
   for (const Shape &shape : {Shape{1, 3}, Shape{1, 1, 3}, Shape{3}}) {
-    const auto unsupported_broadcast = Tensor::FromFloat("", shape, {1.F, 1.F, 1.F});
+    const auto unsupported_broadcast = Tensor::FromFloat(shape, {1.F, 1.F, 1.F});
     EXPECT_THROW((void)kernel(rank3, unsupported_broadcast, gamma), std::invalid_argument);
   }
 }
 
 TYPED_TEST(OnnxLightSkipSimplifiedLayerNormalizationKernel, RejectsInvalidNodeInputsAndOutputs) {
   rt::RuntimeContext context(MakeCtx());
-  context.Set("input", Tensor::FromFloat("", {1, 2}, {1, 1}));
-  context.Set("skip", Tensor::FromFloat("", {1, 2}, {1, 1}));
-  context.Set("gamma", Tensor::FromFloat("", {2}, {1, 1}));
+  context.Set("input", Tensor::FromFloat({1, 2}, {1, 1}));
+  context.Set("skip", Tensor::FromFloat({1, 2}, {1, 1}));
+  context.Set("gamma", Tensor::FromFloat({2}, {1, 1}));
   std::vector<NodeProto> invalid;
   for (int slot = 0; slot < 3; ++slot) {
     auto node = MakeNode();
@@ -468,8 +468,8 @@ TEST(OnnxLightSkipSimplifiedLayerNormalizationExecution, ParallelRowsMatchNaive)
   for (std::size_t i = 0; i < values.size(); ++i) {
     values[i] = (static_cast<int>(i % 31) - 15) / 13.F;
   }
-  const auto input = Tensor::FromFloat("", {rows, width}, values);
-  const auto gamma = Tensor::FromFloat("", {width}, std::vector<float>(width, 1.F));
+  const auto input = Tensor::FromFloat({rows, width}, values);
+  const auto gamma = Tensor::FromFloat({width}, std::vector<float>(width, 1.F));
   const auto expected = onnx_light_cpu::NaiveSkipSimplifiedLayerNormalizationKernel(MakeCtx())(
       input, input, gamma, nullptr, 1e-5F, true, true, true);
   InlineExecutor executor;

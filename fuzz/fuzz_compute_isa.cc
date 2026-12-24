@@ -122,7 +122,7 @@ void CompareVariant(const Case &c, const char *variant, const std::vector<T> &ac
   if (!bytes.empty()) {
     std::memcpy(bytes.data(), actual.data(), bytes.size());
   }
-  Tensor wrapped("actual", static_cast<int32_t>(type), expected.shape, std::move(bytes));
+  Tensor wrapped(static_cast<int32_t>(type), expected.shape, std::move(bytes));
   Outcome a, e;
   a.outputs.push_back(std::move(wrapped));
   e.outputs.push_back(expected);
@@ -140,7 +140,7 @@ Case UnaryCase(const std::string &op, DataType type, std::vector<uint8_t> bytes,
   c.opset = 13;
   c.tolerance = tolerance;
   c.inputs.emplace_back("x",
-                        Tensor("x", static_cast<int32_t>(type),
+                        Tensor(static_cast<int32_t>(type),
                                rt::Shape(Dims{static_cast<int64_t>(count)}), std::move(bytes)));
   return c;
 }
@@ -193,7 +193,7 @@ void FuzzIntegerAbs(Reader &reader, DataType type, const std::vector<Variant<T>>
   const std::size_t count = RandomCount(reader);
   const std::size_t input_offset = reader.Byte() % 64;
   const std::size_t output_offset = reader.Byte() % 64;
-  Tensor tensor = MakeTensor(reader, "x", type, Dims{static_cast<int64_t>(count)});
+  Tensor tensor = MakeTensor(reader, type, Dims{static_cast<int64_t>(count)});
   std::vector<T> values(count);
   if (count != 0) {
     std::memcpy(values.data(), tensor.bytes(), count * sizeof(T));
@@ -233,7 +233,7 @@ void FuzzCast(Reader &reader) {
     spec.lo = IsUnsignedInteger(to) ? 0.0 : -bound;
     spec.hi = bound;
   }
-  const Tensor input = MakeTensor(reader, "x", from, Dims{static_cast<int64_t>(count)}, spec);
+  const Tensor input = MakeTensor(reader, from, Dims{static_cast<int64_t>(count)}, spec);
   Case c;
   c.node.set_op_type("Cast");
   c.node.add_input("x");
@@ -268,7 +268,7 @@ void FuzzCast(Reader &reader) {
         Fail(c, name + " wrote outside its output");
       }
     }
-    Tensor actual("y", static_cast<int32_t>(to), expected.shape,
+    Tensor actual(static_cast<int32_t>(to), expected.shape,
                   std::vector<uint8_t>(
                       storage.begin() + static_cast<std::ptrdiff_t>(prefix),
                       storage.begin() + static_cast<std::ptrdiff_t>(prefix + count * out_width)));

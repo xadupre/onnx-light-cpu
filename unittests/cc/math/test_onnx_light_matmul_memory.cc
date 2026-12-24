@@ -194,8 +194,8 @@ TEST(MatMulMemory, WidePreparedFloat16UsesPanelScratchBeforeDispatch) {
     rt_ns::RuntimeContext runtime(
         context, rt_ns::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
     runtime.SetActiveAllocator(&outputs);
-    runtime.Set("A", rt_ns::MakeFloat16Tensor("A", {m, k}, std::vector<float>(m * k, 0.25f)));
-    runtime.Set("B", rt_ns::MakeFloat16Tensor("B", {k, n}, std::vector<float>(k * n, 0.5f)));
+    runtime.Set("A", rt_ns::MakeFloat16Tensor({m, k}, std::vector<float>(m * k, 0.25f)));
+    runtime.Set("B", rt_ns::MakeFloat16Tensor({k, n}, std::vector<float>(k * n, 0.5f)));
     const auto node = MatMulNode();
     onnx_light_cpu::MatMulKernel kernel(context);
     kernel.set_node(node);
@@ -249,16 +249,16 @@ TEST(MatMulMemory, RuntimeAllocatorOwnsGenericPackingAndWorkspaceNotDeclaredOutp
     runtime.SetActiveAllocator(&outputs);
     if (dtype == rt_ns::DataType::FLOAT16 || dtype == rt_ns::DataType::BFLOAT16) {
       const bool bf16 = dtype == rt_ns::DataType::BFLOAT16;
-      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor("A", {m, k}, a)
-                            : rt_ns::MakeFloat16Tensor("A", {m, k}, a));
-      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor("B", {k, n}, b)
-                            : rt_ns::MakeFloat16Tensor("B", {k, n}, b));
+      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor({m, k}, a)
+                            : rt_ns::MakeFloat16Tensor({m, k}, a));
+      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor({k, n}, b)
+                            : rt_ns::MakeFloat16Tensor({k, n}, b));
     } else if (dtype == rt_ns::DataType::FLOAT) {
-      runtime.Set("A", rt_ns::Tensor::From<float>("A", {m, k}, a));
-      runtime.Set("B", rt_ns::Tensor::From<float>("B", {k, n}, b));
+      runtime.Set("A", rt_ns::Tensor::From<float>({m, k}, a));
+      runtime.Set("B", rt_ns::Tensor::From<float>({k, n}, b));
     } else {
-      runtime.Set("A", rt_ns::Tensor::From<double>("A", {m, k}, std::vector<double>(m * k, 0.25)));
-      runtime.Set("B", rt_ns::Tensor::From<double>("B", {k, n}, std::vector<double>(k * n, 0.5)));
+      runtime.Set("A", rt_ns::Tensor::From<double>({m, k}, std::vector<double>(m * k, 0.25)));
+      runtime.Set("B", rt_ns::Tensor::From<double>({k, n}, std::vector<double>(k * n, 0.5)));
     }
     // RuntimeContext owns imported inputs too; only measure subsequent kernel allocations.
     const std::size_t baseline = scratch.TotalAllocatedSize();
@@ -301,16 +301,16 @@ TEST(GemmMemory, RuntimeAllocatorOwnsTransposedGenericPacking) {
     const std::vector<float> a(m * k, 0.25f), b(n * k, 0.5f);
     if (dtype == rt_ns::DataType::FLOAT16 || dtype == rt_ns::DataType::BFLOAT16) {
       const bool bf16 = dtype == rt_ns::DataType::BFLOAT16;
-      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor("A", {k, m}, a)
-                            : rt_ns::MakeFloat16Tensor("A", {k, m}, a));
-      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor("B", {n, k}, b)
-                            : rt_ns::MakeFloat16Tensor("B", {n, k}, b));
+      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor({k, m}, a)
+                            : rt_ns::MakeFloat16Tensor({k, m}, a));
+      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor({n, k}, b)
+                            : rt_ns::MakeFloat16Tensor({n, k}, b));
     } else if (dtype == rt_ns::DataType::FLOAT) {
-      runtime.Set("A", rt_ns::Tensor::From<float>("A", {k, m}, a));
-      runtime.Set("B", rt_ns::Tensor::From<float>("B", {n, k}, b));
+      runtime.Set("A", rt_ns::Tensor::From<float>({k, m}, a));
+      runtime.Set("B", rt_ns::Tensor::From<float>({n, k}, b));
     } else {
-      runtime.Set("A", rt_ns::Tensor::From<double>("A", {k, m}, std::vector<double>(m * k, 0.25)));
-      runtime.Set("B", rt_ns::Tensor::From<double>("B", {n, k}, std::vector<double>(n * k, 0.5)));
+      runtime.Set("A", rt_ns::Tensor::From<double>({k, m}, std::vector<double>(m * k, 0.25)));
+      runtime.Set("B", rt_ns::Tensor::From<double>({n, k}, std::vector<double>(n * k, 0.5)));
     }
     const std::size_t baseline = scratch.TotalAllocatedSize();
     scratch.requests.clear();
@@ -355,20 +355,20 @@ TEST(GemmMemory, Gemm29BatchesUseRuntimeScratchBeforeExecutorDispatch) {
     std::fill(c.begin() + n, c.end(), 0.75f);
     if (dtype == rt_ns::DataType::FLOAT16 || dtype == rt_ns::DataType::BFLOAT16) {
       const bool bf16 = dtype == rt_ns::DataType::BFLOAT16;
-      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor("A", a_shape, a)
-                            : rt_ns::MakeFloat16Tensor("A", a_shape, a));
-      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor("B", b_shape, b)
-                            : rt_ns::MakeFloat16Tensor("B", b_shape, b));
-      runtime.Set("C", bf16 ? rt_ns::MakeBfloat16Tensor("C", c_shape, c)
-                            : rt_ns::MakeFloat16Tensor("C", c_shape, c));
+      runtime.Set("A", bf16 ? rt_ns::MakeBfloat16Tensor(a_shape, a)
+                            : rt_ns::MakeFloat16Tensor(a_shape, a));
+      runtime.Set("B", bf16 ? rt_ns::MakeBfloat16Tensor(b_shape, b)
+                            : rt_ns::MakeFloat16Tensor(b_shape, b));
+      runtime.Set("C", bf16 ? rt_ns::MakeBfloat16Tensor(c_shape, c)
+                            : rt_ns::MakeFloat16Tensor(c_shape, c));
     } else if (dtype == rt_ns::DataType::FLOAT) {
-      runtime.Set("A", rt_ns::Tensor::FromFloat("A", a_shape, a));
-      runtime.Set("B", rt_ns::Tensor::FromFloat("B", b_shape, b));
-      runtime.Set("C", rt_ns::Tensor::FromFloat("C", c_shape, c));
+      runtime.Set("A", rt_ns::Tensor::FromFloat(a_shape, a));
+      runtime.Set("B", rt_ns::Tensor::FromFloat(b_shape, b));
+      runtime.Set("C", rt_ns::Tensor::FromFloat(c_shape, c));
     } else {
-      runtime.Set("A", rt_ns::Tensor::FromDouble("A", a_shape, {a.begin(), a.end()}));
-      runtime.Set("B", rt_ns::Tensor::FromDouble("B", b_shape, {b.begin(), b.end()}));
-      runtime.Set("C", rt_ns::Tensor::FromDouble("C", c_shape, {c.begin(), c.end()}));
+      runtime.Set("A", rt_ns::Tensor::FromDouble(a_shape, {a.begin(), a.end()}));
+      runtime.Set("B", rt_ns::Tensor::FromDouble(b_shape, {b.begin(), b.end()}));
+      runtime.Set("C", rt_ns::Tensor::FromDouble(c_shape, {c.begin(), c.end()}));
     }
     const std::size_t baseline = scratch.TotalAllocatedSize();
     scratch.requests.clear();

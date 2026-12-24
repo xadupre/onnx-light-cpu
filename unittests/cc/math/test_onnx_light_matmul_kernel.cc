@@ -56,8 +56,8 @@ void CheckBfloat16BoundedConversion(std::size_t m, std::size_t n, std::size_t k,
   const ml_cpu_compute::GemmHalfPlan plan({true, false, false, m, n, k});
   ASSERT_EQ(plan.algorithm(), algorithm);
   onnx_light_cpu::MatMulKernel kernel(MakeCtx());
-  const auto expected = kernel(rt_ns::Tensor::From<float>("A", a_shape, a),
-                               rt_ns::Tensor::From<float>("B", b_shape, b));
+  const auto expected =
+      kernel(rt_ns::Tensor::From<float>(a_shape, a), rt_ns::Tensor::From<float>(b_shape, b));
 
   ONNX_LIGHT_NAMESPACE::NodeProto node;
   node.set_op_type("MatMul");
@@ -66,8 +66,8 @@ void CheckBfloat16BoundedConversion(std::size_t m, std::size_t n, std::size_t k,
   node.add_output("Y");
   kernel.set_node(node);
   rt_ns::RuntimeContext runtime(MakeCtx());
-  runtime.Set("A", rt_ns::MakeBfloat16Tensor("A", a_shape, a));
-  runtime.Set("B", rt_ns::MakeBfloat16Tensor("B", b_shape, b));
+  runtime.Set("A", rt_ns::MakeBfloat16Tensor(a_shape, a));
+  runtime.Set("B", rt_ns::MakeBfloat16Tensor(b_shape, b));
   // Measure the actual workspace allocation, including STL alignment bookkeeping
   // (MSVC adds overhead to large vector allocations).
   const std::size_t workspace_peak = PeakAllocationBytes([&] {
@@ -131,10 +131,10 @@ TEST(MatMulKernel, Bfloat16SubnormalInputsMatchFloat32) {
       const float large = rt_ns::Bfloat16BitsToFloat(large_bits);
       const std::vector<float> a(size * size, small_b ? large : small);
       const std::vector<float> b(size * size, small_b ? small : large);
-      const auto expected = kernel(rt_ns::Tensor::From<float>("A", shape, a),
-                                   rt_ns::Tensor::From<float>("B", shape, b));
-      runtime.Put("A", rt_ns::MakeBfloat16Tensor("A", shape, a));
-      runtime.Put("B", rt_ns::MakeBfloat16Tensor("B", shape, b));
+      const auto expected =
+          kernel(rt_ns::Tensor::From<float>(shape, a), rt_ns::Tensor::From<float>(shape, b));
+      runtime.Put("A", rt_ns::MakeBfloat16Tensor(shape, a));
+      runtime.Put("B", rt_ns::MakeBfloat16Tensor(shape, b));
       kernel.Run(runtime);
       const auto &actual = runtime.Get("Y");
       ASSERT_EQ(actual.shape, shape);
@@ -148,8 +148,8 @@ TEST(MatMulKernel, Bfloat16SubnormalInputsMatchFloat32) {
 
 TEST(MatMulKernel, BroadcastsBatches) {
   onnx_light_cpu::MatMulKernel kernel(MakeCtx());
-  const auto a = rt_ns::Tensor::From<float>("a", {2, 1, 2}, {1, 2, 3, 4});
-  const auto b = rt_ns::Tensor::From<float>("b", {1, 2, 2}, {5, 6, 7, 8});
+  const auto a = rt_ns::Tensor::From<float>({2, 1, 2}, {1, 2, 3, 4});
+  const auto b = rt_ns::Tensor::From<float>({1, 2, 2}, {5, 6, 7, 8});
 
   const auto y = kernel(a, b);
 
@@ -162,8 +162,8 @@ TEST(MatMulKernel, BroadcastsBatches) {
 
 TEST(MatMulKernel, SupportsVectorDot) {
   onnx_light_cpu::MatMulKernel kernel(MakeCtx());
-  const auto vector_a = rt_ns::Tensor::From<float>("va", {2}, {2, 3});
-  const auto vector_b = rt_ns::Tensor::From<float>("vb", {2}, {4, 5});
+  const auto vector_a = rt_ns::Tensor::From<float>({2}, {2, 3});
+  const auto vector_b = rt_ns::Tensor::From<float>({2}, {4, 5});
   const auto dot = kernel(vector_a, vector_b);
   EXPECT_TRUE(dot.shape.empty());
   EXPECT_FLOAT_EQ(dot.AsFloat()[0], 23.0f);
@@ -176,8 +176,8 @@ TEST(MatMulKernel, RuntimeCacheReusesShapesAndInvalidatesOnShapeChange) {
   node.add_input("B");
   node.add_output("Y");
   rt_ns::RuntimeContext runtime(MakeCtx());
-  runtime.Set("A", rt_ns::Tensor::From<float>("A", {2, 2}, {1, 2, 3, 4}));
-  runtime.Set("B", rt_ns::Tensor::From<float>("B", {2, 2}, {1, 0, 0, 1}));
+  runtime.Set("A", rt_ns::Tensor::From<float>({2, 2}, {1, 2, 3, 4}));
+  runtime.Set("B", rt_ns::Tensor::From<float>({2, 2}, {1, 0, 0, 1}));
 
   onnx_light_cpu::MatMulKernel kernel(MakeCtx());
   kernel.set_node(node);
@@ -185,15 +185,15 @@ TEST(MatMulKernel, RuntimeCacheReusesShapesAndInvalidatesOnShapeChange) {
   EXPECT_FLOAT_EQ(runtime.Get("Y").AsFloat()[3], 4.0f);
 
   rt_ns::RuntimeContext same_shape_runtime(MakeCtx());
-  same_shape_runtime.Set("A", rt_ns::Tensor::From<float>("A", {2, 2}, {5, 6, 7, 8}));
-  same_shape_runtime.Set("B", rt_ns::Tensor::From<float>("B", {2, 2}, {1, 0, 0, 1}));
+  same_shape_runtime.Set("A", rt_ns::Tensor::From<float>({2, 2}, {5, 6, 7, 8}));
+  same_shape_runtime.Set("B", rt_ns::Tensor::From<float>({2, 2}, {1, 0, 0, 1}));
   kernel.Run(same_shape_runtime);
   EXPECT_FLOAT_EQ(same_shape_runtime.Get("Y").AsFloat()[0], 5.0f);
   EXPECT_FLOAT_EQ(same_shape_runtime.Get("Y").AsFloat()[3], 8.0f);
 
   rt_ns::RuntimeContext changed_shape_runtime(MakeCtx());
-  changed_shape_runtime.Set("A", rt_ns::Tensor::From<float>("A", {1, 2}, {2, 3}));
-  changed_shape_runtime.Set("B", rt_ns::Tensor::From<float>("B", {2, 1}, {4, 5}));
+  changed_shape_runtime.Set("A", rt_ns::Tensor::From<float>({1, 2}, {2, 3}));
+  changed_shape_runtime.Set("B", rt_ns::Tensor::From<float>({2, 1}, {4, 5}));
   kernel.Run(changed_shape_runtime);
   EXPECT_EQ(changed_shape_runtime.Get("Y").shape, (rt_ns::Shape{1, 1}));
   EXPECT_FLOAT_EQ(changed_shape_runtime.Get("Y").AsFloat()[0], 23.0f);
@@ -240,7 +240,7 @@ TEST(MatMulKernel, SharesImmutableWideWeightsAndPreservesShapeFallbacks) {
     b[col] = static_cast<float>(col % 7) / 8;
     b[(k - 1) * n + col] = static_cast<float>(col % 11) / 16;
   }
-  runtime.Set("B", rt_ns::Tensor::FromFloat("B", {k, n}, b));
+  runtime.Set("B", rt_ns::Tensor::FromFloat({k, n}, b));
   const auto memory = preparations[0].estimate_memory(runtime);
   EXPECT_EQ(memory.source_bytes, b.size() * sizeof(float));
   EXPECT_EQ(memory.temporary_bytes, 0U);
@@ -260,7 +260,7 @@ TEST(MatMulKernel, SharesImmutableWideWeightsAndPreservesShapeFallbacks) {
       a[row * k] = static_cast<float>(row % 13) / 4;
       a[(row + 1) * k - 1] = static_cast<float>(row % 5) / 2;
     }
-    runtime.Put("A", rt_ns::Tensor::FromFloat("A", {1, static_cast<std::int64_t>(m), k}, a));
+    runtime.Put("A", rt_ns::Tensor::FromFloat({1, static_cast<std::int64_t>(m), k}, a));
     if (m >= 16) {
       AllocationCheckingExecutor executor;
       ml_cpu_compute::ExecutionExecutorView view{&executor, 4, &AllocationCheckingExecutor::Run};
@@ -285,7 +285,7 @@ TEST(MatMulKernel, SharesImmutableWideWeightsAndPreservesShapeFallbacks) {
   }
 
   b[0] = 2.0f;
-  runtime.Put("B", rt_ns::Tensor::FromFloat("B", {k, n}, b));
+  runtime.Put("B", rt_ns::Tensor::FromFloat({k, n}, b));
   EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, memory.prepared_bytes);
   preparations[0].execute(runtime);
   EXPECT_EQ(runtime.value_store().slot_count(), 2U);
@@ -293,8 +293,8 @@ TEST(MatMulKernel, SharesImmutableWideWeightsAndPreservesShapeFallbacks) {
   EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, 0U);
 
   rt_ns::RuntimeContext independent(MakeCtx());
-  independent.Set("A", rt_ns::Tensor::FromFloat("A", {16, k}, std::vector<float>(16 * k, 1)));
-  independent.Set("B", rt_ns::Tensor::FromFloat("B", {k, n}, std::vector<float>(k * n, 0)));
+  independent.Set("A", rt_ns::Tensor::FromFloat({16, k}, std::vector<float>(16 * k, 1)));
+  independent.Set("B", rt_ns::Tensor::FromFloat({k, n}, std::vector<float>(k * n, 0)));
   first.Run(independent);
   for (std::size_t index = 0; index < 16 * n; ++index) {
     ASSERT_FLOAT_EQ(independent.Get("Y").AsFloat()[index], 0);
@@ -316,9 +316,9 @@ TEST(MatMulKernel, WidePreparationInvalidatesPanelsAfterPairedSignChanges) {
   ASSERT_EQ(preparations.size(), 1U);
 
   rt_ns::RuntimeContext runtime(MakeCtx());
-  runtime.Set("A", rt_ns::Tensor::FromFloat("A", {m, k}, std::vector<float>(m * k, 1)));
+  runtime.Set("A", rt_ns::Tensor::FromFloat({m, k}, std::vector<float>(m * k, 1)));
   std::vector<float> b(k * n, 1);
-  runtime.Set("B", rt_ns::Tensor::FromFloat("B", {k, n}, b));
+  runtime.Set("B", rt_ns::Tensor::FromFloat({k, n}, b));
   preparations[0].execute(runtime);
   kernel.Run(runtime);
   ASSERT_FLOAT_EQ(runtime.Get("Y").AsFloat()[1], 512);
@@ -326,7 +326,7 @@ TEST(MatMulKernel, WidePreparationInvalidatesPanelsAfterPairedSignChanges) {
 
   b[1] = -1;
   b[3] = -1;
-  runtime.Put("B", rt_ns::Tensor::FromFloat("B", {k, n}, b));
+  runtime.Put("B", rt_ns::Tensor::FromFloat({k, n}, b));
   EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, b.size() * sizeof(float));
   preparations[0].execute(runtime);
   kernel.Run(runtime);
@@ -354,7 +354,7 @@ TEST(MatMulKernel, WidePreparationRefreshesReusedSourceStorage) {
   ASSERT_EQ(preparations.size(), 1U);
 
   rt_ns::RuntimeContext runtime(MakeCtx());
-  runtime.Set("A", rt_ns::Tensor::FromFloat("A", {m, k}, std::vector<float>(m * k, 1)));
+  runtime.Set("A", rt_ns::Tensor::FromFloat({m, k}, std::vector<float>(m * k, 1)));
   std::vector<float> b(k * n, 1);
   const std::size_t bytes = b.size() * sizeof(float);
   const float replacements[] = {1, -1, -1, 1};
@@ -362,7 +362,7 @@ TEST(MatMulKernel, WidePreparationRefreshesReusedSourceStorage) {
     SCOPED_TRACE(iteration);
     b[1] = replacements[iteration];
     runtime.Put("B",
-                rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT), {k, n},
+                rt_ns::Tensor::Borrow(static_cast<int>(rt_ns::DataType::FLOAT), {k, n},
                                       reinterpret_cast<const std::uint8_t *>(b.data()), bytes));
     EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, iteration < 2 ? bytes : 0U);
     preparations[0].execute(runtime);
@@ -403,8 +403,8 @@ TEST(MatMulKernel, PreparedWeightsRejectRecreatedStoreAtSameAddress) {
     runtime.SetValueStore(std::shared_ptr<rt_ns::ValueStore>(
         std::construct_at(reinterpret_cast<rt_ns::ValueStore *>(storage)),
         [](rt_ns::ValueStore *store) { std::destroy_at(store); }));
-    runtime.Set("A", rt_ns::Tensor::FromFloat("A", {m, k}, std::vector<float>(m * k, 1)));
-    runtime.Set("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT), {k, n},
+    runtime.Set("A", rt_ns::Tensor::FromFloat({m, k}, std::vector<float>(m * k, 1)));
+    runtime.Set("B", rt_ns::Tensor::Borrow(static_cast<int>(rt_ns::DataType::FLOAT), {k, n},
                                            reinterpret_cast<const std::uint8_t *>(b.data()),
                                            b.size() * sizeof(float)));
     if (iteration == 0) {
@@ -438,23 +438,23 @@ TEST(MatMulKernel, PreparationRejectsTruncatedStorageAndSkipsUnsupportedWeights)
   const std::uint8_t value = 0;
   for (const rt_ns::Shape shape :
        {rt_ns::Shape{1, 512, 32000}, rt_ns::Shape{0, 16}, rt_ns::Shape{16, 0}}) {
-    runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT), shape,
-                                           &value, sizeof(value)));
+    runtime.Put("B", rt_ns::Tensor::Borrow(static_cast<int>(rt_ns::DataType::FLOAT), shape, &value,
+                                           sizeof(value)));
     EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, 0U);
     preparations[0].execute(runtime);
     EXPECT_EQ(runtime.value_store().prepared_bytes(), 0U);
   }
-  runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::INT32), {1, 1},
-                                         &value, sizeof(value)));
+  runtime.Put("B", rt_ns::Tensor::Borrow(static_cast<int>(rt_ns::DataType::INT32), {1, 1}, &value,
+                                         sizeof(value)));
   EXPECT_EQ(preparations[0].estimate_memory(runtime).prepared_bytes, 0U);
   preparations[0].execute(runtime);
   for (const auto type : {rt_ns::DataType::FLOAT, rt_ns::DataType::FLOAT16}) {
-    runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(type), {512, 32000}, &value,
-                                           sizeof(value)));
+    runtime.Put("B",
+                rt_ns::Tensor::Borrow(static_cast<int>(type), {512, 32000}, &value, sizeof(value)));
     EXPECT_THROW(preparations[0].estimate_memory(runtime), std::invalid_argument);
     EXPECT_THROW(preparations[0].execute(runtime), std::invalid_argument);
   }
-  runtime.Put("B", rt_ns::Tensor::Borrow("B", static_cast<int>(rt_ns::DataType::FLOAT),
+  runtime.Put("B", rt_ns::Tensor::Borrow(static_cast<int>(rt_ns::DataType::FLOAT),
                                          {512, std::numeric_limits<std::int64_t>::max() - 15},
                                          &value, sizeof(value)));
   EXPECT_THROW(preparations[0].estimate_memory(runtime), std::invalid_argument);
@@ -490,7 +490,7 @@ TEST(MatMulKernel, RuntimeSessionPreparesWideInitializersBeforeInference) {
   const std::size_t prepared_bytes = b.size() * sizeof(float);
   EXPECT_EQ(session.prepared_bytes(), prepared_bytes);
   EXPECT_FALSE(runtime.HasValue("Y"));
-  runtime.Set("A", rt_ns::Tensor::FromFloat("A", {17, k}, std::vector<float>(17 * k, 0.5f)));
+  runtime.Set("A", rt_ns::Tensor::FromFloat({17, k}, std::vector<float>(17 * k, 0.5f)));
   session.Run(runtime);
   EXPECT_EQ(session.prepared_bytes(), prepared_bytes);
   for (std::size_t index = 0; index < 17 * n; ++index) {
@@ -510,13 +510,13 @@ rt_ns::Tensor MakeQuarterTensor(rt_ns::DataType type, const rt_ns::Shape &shape,
   }
   switch (type) {
   case rt_ns::DataType::FLOAT:
-    return rt_ns::Tensor::FromFloat("", shape, values);
+    return rt_ns::Tensor::FromFloat(shape, values);
   case rt_ns::DataType::DOUBLE:
-    return rt_ns::Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return rt_ns::Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   case rt_ns::DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   default:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   }
 }
 
@@ -615,7 +615,7 @@ TEST(MatMulKernel, DecodeCompactsConstantFp32OnlyWhenEveryWeightIsExact) {
   for (const bool exact : {true, false}) {
     const bool compact = exact && supported;
     values.back() = exact ? 0.125f : std::nextafter(0.125f, 1.0f);
-    const auto b = rt_ns::Tensor::FromFloat("B", {k, n}, values);
+    const auto b = rt_ns::Tensor::FromFloat({k, n}, values);
     onnx_light_cpu::MatMulKernel kernel(MakeCtx());
     kernel.set_node(node);
     std::vector<rt_ns::KernelPreparation> preparations;

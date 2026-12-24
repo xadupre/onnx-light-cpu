@@ -48,7 +48,7 @@ Tensor Payload(DataType type, const Shape &shape) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>((i * 37 + i / 251 + 131) % 256);
   }
-  return Tensor("data", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -165,9 +165,8 @@ TEST(OnnxLightSplitKernel, FourWayByteAndEightByteColumnsPreserveTailsAndGuards)
 }
 
 TEST(OnnxLightSplitKernel, SpecialValuesAndOwnedMaterializedOutputs) {
-  Tensor data = Tensor::From<uint32_t>("data", {2, 4},
-                                       {0x7fc12345, 0xff812345, 0x80000000, 0x00000000, 0x7f800000,
-                                        0xff800000, 0x00000001, 0x807fffff});
+  Tensor data = Tensor::From<uint32_t>({2, 4}, {0x7fc12345, 0xff812345, 0x80000000, 0x00000000,
+                                                0x7f800000, 0xff800000, 0x00000001, 0x807fffff});
   data.data_type = DataType::FLOAT;
   Compare(data, -1, {1, 3});
   const auto expected = BuiltinSplit{MakeCtx()}(data, -1, {1, 3}, 0);
@@ -289,7 +288,7 @@ TEST(OnnxLightSplitKernel, LegacyAndModernRunExplicitAndImplicitSizes) {
           SplitAttribute(node, sizes);
         } else {
           node.add_input("split");
-          rt.Set("split", Tensor::From<int64_t>("split", {3}, sizes));
+          rt.Set("split", Tensor::From<int64_t>({3}, sizes));
         }
       } else if (version >= 18) {
         node.add_input("");
@@ -337,16 +336,14 @@ TEST(OnnxLightSplitKernel, InvalidNodeContractsAndSplitTensorValidation) {
   }
   auto node = Node();
   node.add_input("split");
-  for (Tensor split :
-       {Payload(DataType::INT32, {2}), Payload(DataType::FLOAT, {2}),
-        Tensor::From<int64_t>("split", {}, {5}), Tensor::From<int64_t>("split", {1, 2}, {2, 3}),
-        Tensor::From<int64_t>("split", {0}, {}), Tensor::From<int64_t>("split", {1}, {5}),
-        Tensor::From<int64_t>("split", {2}, {-1, 6}),
-        Tensor::From<int64_t>("split", {2}, {2, 2})}) {
+  for (Tensor split : {Payload(DataType::INT32, {2}), Payload(DataType::FLOAT, {2}),
+                       Tensor::From<int64_t>({}, {5}), Tensor::From<int64_t>({1, 2}, {2, 3}),
+                       Tensor::From<int64_t>({0}, {}), Tensor::From<int64_t>({1}, {5}),
+                       Tensor::From<int64_t>({2}, {-1, 6}), Tensor::From<int64_t>({2}, {2, 2})}) {
     ExpectInvalidNode(node, 13, &split);
     ExpectInvalidNode(node, 18, &split);
   }
-  Tensor split = Tensor::From<int64_t>("split", {2}, {2, 3});
+  Tensor split = Tensor::From<int64_t>({2}, {2, 3});
   Tensor malformed = split;
   for (const Shape &shape : {Shape{-1}, Shape{3}, Shape{std::numeric_limits<int64_t>::max()}}) {
     malformed.shape = shape;
@@ -381,7 +378,7 @@ TEST(OnnxLightSplitKernel, UnalignedSplitTensorAndExplicitZeroSizesRun) {
   std::array<uint8_t, 1 + 3 * sizeof(int64_t)> storage{};
   std::memcpy(storage.data() + 1, values.data(), 3 * sizeof(int64_t));
   const Tensor split =
-      Tensor::Borrow("split", DataType::INT64, {3}, storage.data() + 1, 3 * sizeof(int64_t));
+      Tensor::Borrow(DataType::INT64, {3}, storage.data() + 1, 3 * sizeof(int64_t));
   const Tensor data = Payload(DataType::FLOAT, {5, 4});
   rt_ns::RuntimeContext rt(MakeCtx());
   rt.Set("data", data);

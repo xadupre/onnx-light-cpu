@@ -320,7 +320,7 @@ std::optional<Plan> MakePlan(builder::GraphGraph &graph, const NodeProto &node) 
       return std::nullopt;
     }
     const rt::KernelContext context(rt::DefaultOpset(graph.Builder().OpsetVersion("")));
-    const auto divisor = rt::Tensor::FromFloat("", {}, {scale});
+    const auto divisor = rt::Tensor::FromFloat({}, {scale});
     const auto rounded = ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Round(context)(
         ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Div(context)(*bias, divisor));
     for (int64_t i = 0; i < rounded.element_count(); ++i) {

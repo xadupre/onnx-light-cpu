@@ -114,6 +114,7 @@ void RegisterBatchBenchmark(std::vector<TestCase> &registry, const OpsetId &opse
                          std::move(variance)},
                         {},
                         {},
+                        {},
                         false};
         }
         const BatchNormalizationKernel kernel{KernelContext{DefaultOpset(15)}};
@@ -167,7 +168,7 @@ void RegisterGroupBenchmark(std::vector<TestCase> &registry, const OpsetId &opse
            Tensor scale = MakeBenchmarkTensor(benchmark.data_type, {channels}, benchmark.seed + 1);
            Tensor bias = MakeBenchmarkTensor(benchmark.data_type, {channels}, benchmark.seed + 2);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, false};
+             return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, {}, false};
            }
            const GroupNormalizationKernel kernel{KernelContext{DefaultOpset(21)}};
            Tensor y = kernel(x, scale, bias, benchmark.groups);
@@ -198,7 +199,7 @@ void RegisterInstanceBenchmark(std::vector<TestCase> &registry, const OpsetId &o
            Tensor scale = MakeBenchmarkTensor(benchmark.data_type, {channels}, benchmark.seed + 1);
            Tensor bias = MakeBenchmarkTensor(benchmark.data_type, {channels}, benchmark.seed + 2);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, false};
+             return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, {}, false};
            }
            const InstanceNormalizationKernel kernel{KernelContext{DefaultOpset(22)}};
            Tensor y = kernel(x, scale, bias);
@@ -241,14 +242,14 @@ void RegisterLayerBenchmark(std::vector<TestCase> &registry, const OpsetId &opse
           Tensor bias =
               MakeBenchmarkTensor(benchmark.data_type, benchmark.affine_shape, benchmark.seed + 2);
           if (!generate_expected_outputs) {
-            return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, false};
+            return IoData{{std::move(x), std::move(scale), std::move(bias)}, {}, {}, {}, false};
           }
           const LayerNormalizationKernel kernel{KernelContext{DefaultOpset(17)}};
           LayerNormalizationResult result = kernel(x, scale, &bias, benchmark.axis);
           return IoData{{std::move(x), std::move(scale), std::move(bias)}, {std::move(result.y)}};
         }
         if (!generate_expected_outputs) {
-          return IoData{{std::move(x), std::move(scale)}, {}, {}, false};
+          return IoData{{std::move(x), std::move(scale)}, {}, {}, {}, false};
         }
         const LayerNormalizationKernel kernel{KernelContext{DefaultOpset(17)}};
         LayerNormalizationResult result = kernel(x, scale, nullptr, benchmark.axis);
@@ -280,7 +281,7 @@ void RegisterLpBenchmark(std::vector<TestCase> &registry, const OpsetId &opset,
          [benchmark](bool generate_expected_outputs) -> IoData {
            Tensor x = MakeBenchmarkTensor(benchmark.data_type, benchmark.shape, benchmark.seed);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x)}, {}, {}, false};
+             return IoData{{std::move(x)}, {}, {}, {}, false};
            }
            const LpNormalizationKernel kernel{KernelContext{DefaultOpset(22)}};
            Tensor y = kernel(x, benchmark.axis, benchmark.p);
@@ -313,7 +314,7 @@ void RegisterMvnBenchmark(std::vector<TestCase> &registry, const OpsetId &opset,
          [benchmark](bool generate_expected_outputs) -> IoData {
            Tensor x = MakeBenchmarkTensor(benchmark.data_type, benchmark.shape, benchmark.seed);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x)}, {}, {}, false};
+             return IoData{{std::move(x)}, {}, {}, {}, false};
            }
            const MeanVarianceNormalizationKernel kernel{KernelContext{DefaultOpset(13)}};
            Tensor y = kernel(x, benchmark.axes);
@@ -371,11 +372,11 @@ void RegisterCpuBatchNormalizationCases(std::vector<TestCase> &registry, TestMod
   Expect(registry, std::move(training_node), "test_cpu_batchnormalization_training_float32",
          {opset}, [opset]() -> IoData {
            Tensor x =
-               Tensor::FromFloat("", {2, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F, 5.0F, 7.0F, 4.0F, 8.0F});
-           Tensor scale = Tensor::FromFloat("", {2}, {2.0F, 0.5F});
-           Tensor bias = Tensor::FromFloat("", {2}, {1.0F, -1.0F});
-           Tensor mean = Tensor::FromFloat("", {2}, {10.0F, 20.0F});
-           Tensor variance = Tensor::FromFloat("", {2}, {9.0F, 13.0F});
+               Tensor::FromFloat({2, 2, 2}, {1.0F, 3.0F, 2.0F, 6.0F, 5.0F, 7.0F, 4.0F, 8.0F});
+           Tensor scale = Tensor::FromFloat({2}, {2.0F, 0.5F});
+           Tensor bias = Tensor::FromFloat({2}, {1.0F, -1.0F});
+           Tensor mean = Tensor::FromFloat({2}, {10.0F, 20.0F});
+           Tensor variance = Tensor::FromFloat({2}, {9.0F, 13.0F});
            const BatchNormalizationKernel kernel{KernelContext{opset}};
            BatchNormalizationResult result =
                kernel.Compute(x, scale, bias, mean, variance, true, 0.0F, 0.75F);
@@ -426,10 +427,10 @@ void RegisterCpuGroupNormalizationCases(std::vector<TestCase> &registry, TestMod
          "test_cpu_groupnormalization_opset18_group_affine_float32", {opset18},
          [opset18]() -> IoData {
            const GroupNormalizationKernel opset18_kernel{KernelContext{opset18}};
-           Tensor x = Tensor::FromFloat("", {1, 4, 2},
-                                        {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
-           Tensor scale = Tensor::FromFloat("", {2}, {2.0F, 0.5F});
-           Tensor bias = Tensor::FromFloat("", {2}, {1.0F, -2.0F});
+           Tensor x =
+               Tensor::FromFloat({1, 4, 2}, {-3.0F, -1.0F, 1.0F, 3.0F, 10.0F, 12.0F, 14.0F, 16.0F});
+           Tensor scale = Tensor::FromFloat({2}, {2.0F, 0.5F});
+           Tensor bias = Tensor::FromFloat({2}, {1.0F, -2.0F});
            Tensor y = opset18_kernel(x, scale, bias, 2, 0.0F);
            return IoData{{std::move(x), std::move(scale), std::move(bias)}, {std::move(y)}};
          });

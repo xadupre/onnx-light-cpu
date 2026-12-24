@@ -245,7 +245,7 @@ void RegisterAttentionCase(std::vector<TestCase> &registry, const OpsetId &opset
         for (std::size_t i = 0; i < values.size(); ++i) {
           values[i] = random[i] > 0.0f ? 1 : 0;
         }
-        mask_tensor.emplace(Tensor("", DataType::BOOL, {q_len, kv_len}, std::move(values)));
+        mask_tensor.emplace(Tensor(DataType::BOOL, {q_len, kv_len}, std::move(values)));
       } else {
         mask_tensor.emplace(MakeBenchmarkTensor(DataType::FLOAT, {q_len, kv_len}, 505));
       }
@@ -259,8 +259,7 @@ void RegisterAttentionCase(std::vector<TestCase> &registry, const OpsetId &opset
       past_v.emplace(MakeBenchmarkTensor(data_type, past_shape, 507));
     } else if (cache == Cache::kNonpad) {
       const std::int64_t nonpad_length = std::max<std::int64_t>(1, kv_len - 17);
-      nonpad.emplace(
-          Tensor::FromInt64("", {batch}, std::vector<std::int64_t>(batch, nonpad_length)));
+      nonpad.emplace(Tensor::FromInt64({batch}, std::vector<std::int64_t>(batch, nonpad_length)));
     }
     std::vector<Tensor> inputs{std::move(q), std::move(k), std::move(v)};
     if (mask_tensor) {
@@ -273,7 +272,7 @@ void RegisterAttentionCase(std::vector<TestCase> &registry, const OpsetId &opset
       inputs.push_back(std::move(*nonpad));
     }
     if (!generate_expected_outputs) {
-      return IoData{std::move(inputs), {}, {}, false};
+      return IoData{std::move(inputs), {}, {}, {}, false};
     }
     const onnx_light_cpu::AttentionKernel kernel{KernelContext{DefaultOpset(23)}};
     Tensor y = kernel(node, inputs[0], inputs[1], inputs[2], has_mask ? &inputs[3] : nullptr,
@@ -353,7 +352,7 @@ void RegisterAttentionPresentCase(std::vector<TestCase> &registry, const OpsetId
             for (std::size_t i = 0; i < values.size(); ++i) {
               values[i] = random[i] > 0.0f ? 1 : 0;
             }
-            mask_tensor.emplace(Tensor("", DataType::BOOL, {q_len, kv_len}, std::move(values)));
+            mask_tensor.emplace(Tensor(DataType::BOOL, {q_len, kv_len}, std::move(values)));
           } else {
             mask_tensor.emplace(MakeBenchmarkTensor(DataType::FLOAT, {q_len, kv_len}, 607));
           }
@@ -400,7 +399,7 @@ void RegisterAttentionPresentCase(std::vector<TestCase> &registry, const OpsetId
               }
             }
           }
-          return Tensor("", data_type, shape, std::move(data));
+          return Tensor(data_type, shape, std::move(data));
         };
         Tensor present_key = build_present(past_k_t, k, rank3);
         Tensor present_value = build_present(past_v_t, v, rank3);
@@ -467,7 +466,7 @@ void RegisterAttentionQkOutputCase(std::vector<TestCase> &registry, const OpsetI
             for (std::size_t i = 0; i < values.size(); ++i) {
               values[i] = random[i] > 0.0f ? 1 : 0;
             }
-            mask_tensor.emplace(Tensor("", DataType::BOOL, {q_len, kv_len}, std::move(values)));
+            mask_tensor.emplace(Tensor(DataType::BOOL, {q_len, kv_len}, std::move(values)));
           } else {
             mask_tensor.emplace(MakeBenchmarkTensor(DataType::FLOAT, {q_len, kv_len}, 705));
           }
@@ -533,7 +532,7 @@ void RegisterAttentionQkOutputCase(std::vector<TestCase> &registry, const OpsetI
           const auto *qk_bytes = reinterpret_cast<const std::uint8_t *>(qk_half.data());
           qk_raw.assign(qk_bytes, qk_bytes + qk_count_s * sizeof(std::uint16_t));
         }
-        Tensor qk_tensor("", static_cast<int32_t>(data_type), {batch, q_heads, q_len, kv_len},
+        Tensor qk_tensor(static_cast<int32_t>(data_type), {batch, q_heads, q_len, kv_len},
                          std::move(qk_raw));
 
         std::vector<Tensor> inputs{std::move(q), std::move(k), std::move(v)};
@@ -609,12 +608,11 @@ void RegisterAttentionWindowCase(std::vector<TestCase> &registry, const OpsetId 
         const std::vector<std::int64_t> k_shape = {batch, kv_heads, kv_len, head_dim};
         const std::vector<std::int64_t> v_shape = k_shape;
         Tensor q = Tensor::FromFloat(
-            "Q", q_shape,
+            q_shape,
             std::vector<float>(static_cast<std::size_t>(batch * q_heads * q_len * head_dim), 0.0f));
         Tensor k = Tensor::FromFloat(
-            "K", k_shape,
-            std::vector<float>(static_cast<std::size_t>(batch * kv_heads * kv_len * head_dim),
-                               0.0f));
+            k_shape, std::vector<float>(
+                         static_cast<std::size_t>(batch * kv_heads * kv_len * head_dim), 0.0f));
         // V[b,h,s,d] = 100*h + 10*d + s (position value tensor).
         std::vector<float> v_vals(static_cast<std::size_t>(batch * kv_heads * kv_len * head_dim));
         for (std::int64_t b = 0; b < batch; ++b)
@@ -623,7 +621,7 @@ void RegisterAttentionWindowCase(std::vector<TestCase> &registry, const OpsetId 
               for (std::int64_t d = 0; d < head_dim; ++d)
                 v_vals[static_cast<std::size_t>(((b * kv_heads + h) * kv_len + s) * head_dim + d)] =
                     static_cast<float>(100 * h + 10 * d + s);
-        Tensor v = Tensor::FromFloat("V", v_shape, v_vals);
+        Tensor v = Tensor::FromFloat(v_shape, v_vals);
         Tensor y = kernel(node, q, k, v, nullptr);
         return IoData{{std::move(q), std::move(k), std::move(v)}, {std::move(y)}};
       });

@@ -199,8 +199,7 @@ void ReduceSumKernel::Run(rt_ns::RuntimeContext &rt) {
   const Tensor *axes = rt_ns::GetOptionalInput(node, 1, rt);
   Tensor legacy_axes;
   if (axes == nullptr && !axes_attribute.empty()) {
-    legacy_axes =
-        Tensor::FromInt64("", {static_cast<int64_t>(axes_attribute.size())}, axes_attribute);
+    legacy_axes = Tensor::FromInt64({static_cast<int64_t>(axes_attribute.size())}, axes_attribute);
     axes = &legacy_axes;
   }
   if (data.data_type == DataType::FLOAT) {

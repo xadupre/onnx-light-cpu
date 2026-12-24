@@ -150,7 +150,7 @@ std::vector<T> ComputeVariadicReference(const std::string &op_type,
 }
 
 template <typename T> Tensor MakeTensor(const rt_ns::Shape &shape, const std::vector<T> &values) {
-  return Tensor::From<T>("", shape, values);
+  return Tensor::From<T>(shape, values);
 }
 
 ONNX_LIGHT_NAMESPACE::NodeProto MakeVariadicNode(std::string_view op_type,
@@ -179,7 +179,7 @@ void RegisterVariadicCase(std::vector<TestCase> &registry, const std::string &op
       inputs.push_back(MakeTensor<T>(shapes[i], values[i]));
     }
     const std::vector<T> expected_values = ComputeVariadicReference<T>(op_type, shapes, values);
-    const Tensor expected = Tensor::From<T>("", expected_shape, expected_values);
+    const Tensor expected = Tensor::From<T>(expected_shape, expected_values);
     return IoData{std::move(inputs), {expected}};
   });
 }
@@ -198,7 +198,7 @@ void RegisterVariadicBenchmark(std::vector<TestCase> &registry, const std::strin
            Tensor x1 = MakeBenchmarkTensor(type, shape, 2002);
            Tensor x2 = MakeBenchmarkTensor(type, shape, 2003);
            if (!generate_expected_outputs) {
-             return IoData{{std::move(x0), std::move(x1), std::move(x2)}, {}, {}, false};
+             return IoData{{std::move(x0), std::move(x1), std::move(x2)}, {}, {}, {}, false};
            }
            if (type == DataType::FLOAT) {
              const std::vector<float> expected = ComputeVariadicReference<float>(
@@ -207,7 +207,7 @@ void RegisterVariadicBenchmark(std::vector<TestCase> &registry, const std::strin
                   std::vector<float>(x1.AsFloat(), x1.AsFloat() + count),
                   std::vector<float>(x2.AsFloat(), x2.AsFloat() + count)});
              return IoData{{std::move(x0), std::move(x1), std::move(x2)},
-                           {Tensor::FromFloat("", shape, expected)}};
+                           {Tensor::FromFloat(shape, expected)}};
            }
            const std::vector<double> expected = ComputeVariadicReference<double>(
                op_type, {shape, shape, shape},
@@ -215,7 +215,7 @@ void RegisterVariadicBenchmark(std::vector<TestCase> &registry, const std::strin
                 std::vector<double>(x1.AsDouble(), x1.AsDouble() + count),
                 std::vector<double>(x2.AsDouble(), x2.AsDouble() + count)});
            return IoData{{std::move(x0), std::move(x1), std::move(x2)},
-                         {Tensor::FromDouble("", shape, expected)}};
+                         {Tensor::FromDouble(shape, expected)}};
          },
          "backend-test", bt_ns::TestCaseTag::NONE,
          {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(type), shape)});

@@ -361,17 +361,17 @@ TEST(NormalizationCast, OriginalAndRewrittenGraphsHaveIdenticalBytes) {
                                 .bias = true,
                                 .statistics = true,
                                 .residual = true});
-        rt::Tensors inputs;
+        rt::NamedTensors inputs;
         std::vector<float> x(2 * width), residual(2 * width), weight(width, 1.0F),
             bias(width, 0.0003F);
         for (int i = 0; i < 2 * width; ++i) {
           x[i] = magnitude;
           residual[i] = (i % 3 == 0 ? 1.0F : -1.0F) * 0.0003F;
         }
-        inputs.push_back(rt::MakeFloat16Tensor("X", {2, width}, x));
-        inputs.push_back(rt::MakeFloat16Tensor("R", {2, width}, residual));
-        inputs.push_back(rt::MakeFloat16Tensor("W", {width}, weight));
-        inputs.push_back(rt::MakeFloat16Tensor("B", {width}, bias));
+        inputs.emplace_back("X", rt::MakeFloat16Tensor({2, width}, x));
+        inputs.emplace_back("R", rt::MakeFloat16Tensor({2, width}, residual));
+        inputs.emplace_back("W", rt::MakeFloat16Tensor({width}, weight));
+        inputs.emplace_back("B", rt::MakeFloat16Tensor({width}, bias));
         const auto original = rt::RunModel(graph->ToModel(), inputs);
         builder::GraphGraph(*graph, Patterns()).Optimize();
         ASSERT_EQ(graph->Nodes().size(), 1U);
@@ -399,13 +399,13 @@ TEST(NormalizationCast, BroadcastResidualRetainsFloatAdditionAndHalfRounding) {
                             .bias = true,
                             .statistics = true,
                             .residual = true});
-    const rt::Tensors inputs = {
-        rt::MakeFloat16Tensor("X", {2, 2, 4},
-                              {10000, 10000, 10000, 10000, 0, 0.0001F, -0.0001F, 0, 1, 1, 1, 1,
-                               65504, 65504, -65504, -65504}),
-        rt::MakeFloat16Tensor("R", layout == 1 ? rt::Shape{2, 4} : rt::Shape{1, 2, 4},
-                              {0.0003F, -0.0003F, 0.0001F, -0.0001F, 65504, 65504, 65504, 65504}),
-        rt::MakeFloat16Tensor("B", {4}, {0.0001F, -0.0001F, 0.0001F, -0.0001F})};
+    const rt::NamedTensors inputs = {
+        {"X", rt::MakeFloat16Tensor({2, 2, 4}, {10000, 10000, 10000, 10000, 0, 0.0001F, -0.0001F, 0,
+                                                1, 1, 1, 1, 65504, 65504, -65504, -65504})},
+        {"R",
+         rt::MakeFloat16Tensor(layout == 1 ? rt::Shape{2, 4} : rt::Shape{1, 2, 4},
+                               {0.0003F, -0.0003F, 0.0001F, -0.0001F, 65504, 65504, 65504, 65504})},
+        {"B", rt::MakeFloat16Tensor({4}, {0.0001F, -0.0001F, 0.0001F, -0.0001F})}};
     const auto original = rt::RunModel(graph->ToModel(), inputs);
     builder::GraphGraph(*graph, Patterns()).Optimize();
     ASSERT_EQ(graph->Nodes().size(), 1U);

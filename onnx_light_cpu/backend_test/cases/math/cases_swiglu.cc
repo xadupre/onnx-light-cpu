@@ -32,20 +32,20 @@ void RegisterCpuSwiGLUCases(std::vector<TestCase> &registry, TestMode mode) {
         alpha->set_f(0.5f);
         const std::string name = "test_cpu_swiglu_n" + std::to_string(size) + "_" +
                                  DataTypeSuffix(data_type) + "_benchmark";
-        bt_ns::Expect(registry, std::move(node), name, {opset}, {size, size}, {size},
-                      [=](bool generate_expected_outputs) -> bt_ns::IoData {
-                        rt_ns::Tensor gate = MakeBenchmarkTensor(data_type, {size}, 987654321ULL);
-                        rt_ns::Tensor value = MakeBenchmarkTensor(data_type, {size}, 987654322ULL);
-                        if (!generate_expected_outputs) {
-                          return bt_ns::IoData{{std::move(gate), std::move(value)}, {}, {}, false};
-                        }
-                        const SwiGLUKernel kernel(rt_ns::KernelContext{opset});
-                        rt_ns::Tensor output = kernel(gate, value, 0.5f);
-                        return bt_ns::IoData{{std::move(gate), std::move(value)},
-                                             {std::move(output)}};
-                      },
-                      "backend-test", bt_ns::TestCaseTag::NONE,
-                      {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(data_type), {size})});
+        bt_ns::Expect(
+            registry, std::move(node), name, {opset}, {size, size}, {size},
+            [=](bool generate_expected_outputs) -> bt_ns::IoData {
+              rt_ns::Tensor gate = MakeBenchmarkTensor(data_type, {size}, 987654321ULL);
+              rt_ns::Tensor value = MakeBenchmarkTensor(data_type, {size}, 987654322ULL);
+              if (!generate_expected_outputs) {
+                return bt_ns::IoData{{std::move(gate), std::move(value)}, {}, {}, {}, false};
+              }
+              const SwiGLUKernel kernel(rt_ns::KernelContext{opset});
+              rt_ns::Tensor output = kernel(gate, value, 0.5f);
+              return bt_ns::IoData{{std::move(gate), std::move(value)}, {std::move(output)}};
+            },
+            "backend-test", bt_ns::TestCaseTag::NONE,
+            {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(data_type), {size})});
       }
     }
     return;
@@ -62,9 +62,9 @@ void RegisterCpuSwiGLUCases(std::vector<TestCase> &registry, TestMode mode) {
   bt_ns::Expect(registry, std::move(node), "test_cpu_swiglu_alpha_float32", {opset},
                 [opset]() -> bt_ns::IoData {
                   rt_ns::Tensor gate =
-                      rt_ns::Tensor::FromFloat("", {2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
+                      rt_ns::Tensor::FromFloat({2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
                   rt_ns::Tensor value =
-                      rt_ns::Tensor::FromFloat("", {2, 3}, {0.5f, -2.0f, 3.0f, 1.0f, -1.0f, 2.0f});
+                      rt_ns::Tensor::FromFloat({2, 3}, {0.5f, -2.0f, 3.0f, 1.0f, -1.0f, 2.0f});
                   const SwiGLUKernel kernel(rt_ns::KernelContext{opset});
                   return bt_ns::IoData{{gate, value}, {kernel(gate, value, 0.5f)}};
                 });

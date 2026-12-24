@@ -161,13 +161,13 @@ std::vector<float> Reference(const FusedMatMulCase &test, const std::vector<floa
 Tensor MakeTensor(DataType data_type, const Dims &shape, const std::vector<float> &values) {
   switch (data_type) {
   case DataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, values);
+    return rt_ns::MakeFloat16Tensor(shape, values);
   case DataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, values);
+    return rt_ns::MakeBfloat16Tensor(shape, values);
   case DataType::DOUBLE:
-    return Tensor::FromDouble("", shape, std::vector<double>(values.begin(), values.end()));
+    return Tensor::FromDouble(shape, std::vector<double>(values.begin(), values.end()));
   default:
-    return Tensor::FromFloat("", shape, values);
+    return Tensor::FromFloat(shape, values);
   }
 }
 

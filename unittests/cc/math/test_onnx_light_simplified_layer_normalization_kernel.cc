@@ -31,7 +31,7 @@ Tensor Payload(DataType type, const Shape &shape) {
   for (std::size_t i = 0; i < values.size(); ++i) {
     values[i] = static_cast<float>(i % 17) * 0.25F - 1.5F;
   }
-  return builtin::Cast(Context())(Tensor::FromFloat("input", shape, values),
+  return builtin::Cast(Context())(Tensor::FromFloat(shape, values),
                                   static_cast<std::int32_t>(type));
 }
 
@@ -107,11 +107,11 @@ TEST(OnnxLightSimplifiedLayerNormalizationKernel,
   for (auto type : {DataType::FLOAT, DataType::DOUBLE}) {
     for (std::int64_t width : {1, 7, 8, 9, 16, 33, 65}) {
       const auto x = builtin::Cast(Context())(
-          Tensor::FromFloat("X", {2, width}, std::vector<float>(2 * width, 1.0e20F)),
+          Tensor::FromFloat({2, width}, std::vector<float>(2 * width, 1.0e20F)),
           static_cast<std::int32_t>(type));
       for (const Shape &shape : {Shape{width}, Shape{2, 1}, Shape{2, width}}) {
         const auto scale = builtin::Cast(Context())(
-            Tensor::FromFloat("scale", shape, std::vector<float>(shape.product(), 1.0F)),
+            Tensor::FromFloat(shape, std::vector<float>(shape.product(), 1.0F)),
             static_cast<std::int32_t>(type));
         for (bool statistics : {false, true}) {
           const auto fp32 = kernel(x, scale, -1, 0.0F, 1, statistics);
@@ -136,8 +136,8 @@ TEST(OnnxLightSimplifiedLayerNormalizationKernel, DoubleStashRetainsInputAndScal
   const onnx_light_cpu::SimplifiedLayerNormalizationKernel kernel(Context());
   const double value = 1.0 + 0x1p-30;
   for (std::int64_t width : {1, 7, 8, 9, 32, 33}) {
-    const auto x = Tensor::FromDouble("X", {1, width}, std::vector<double>(width, value));
-    const auto scale = Tensor::FromDouble("scale", {width}, std::vector<double>(width, value));
+    const auto x = Tensor::FromDouble({1, width}, std::vector<double>(width, value));
+    const auto scale = Tensor::FromDouble({width}, std::vector<double>(width, value));
     const auto fp32 = kernel(x, scale, -1, 0.0F, 1, true);
     const auto fp64 = kernel(x, scale, -1, 0.0F, 11, true);
     EXPECT_EQ(fp32.y.AsDouble()[0], 1.0);
@@ -156,9 +156,8 @@ TEST(OnnxLightSimplifiedLayerNormalizationKernel, LowPrecisionRoundsOnlyAfterSca
       for (std::int64_t i = 0; i < width; ++i) {
         values[i] = pattern[i % 4];
       }
-      const auto x =
-          cast(Tensor::FromFloat("X", {1, width}, values), static_cast<std::int32_t>(type));
-      const auto scale = cast(Tensor::FromFloat("scale", {width}, std::vector<float>(width, 0.3F)),
+      const auto x = cast(Tensor::FromFloat({1, width}, values), static_cast<std::int32_t>(type));
+      const auto scale = cast(Tensor::FromFloat({width}, std::vector<float>(width, 0.3F)),
                               static_cast<std::int32_t>(type));
       const auto expected = onnx_light_cpu::backend_test::ReferenceSimplifiedLayerNormalization(
           x, scale, -1, 1.0e-5F, 1, false, Context());
@@ -204,10 +203,9 @@ TEST(OnnxLightSimplifiedLayerNormalizationKernel, UnalignedBorrowedInputs) {
       std::vector<std::uint8_t> x_storage(x.size_bytes() + 1), s_storage(scale.size_bytes() + 1);
       std::memcpy(x_storage.data() + 1, x.bytes(), x.size_bytes());
       std::memcpy(s_storage.data() + 1, scale.bytes(), scale.size_bytes());
-      const auto borrowed_x =
-          Tensor::Borrow("X", type, x.shape, x_storage.data() + 1, x.size_bytes());
+      const auto borrowed_x = Tensor::Borrow(type, x.shape, x_storage.data() + 1, x.size_bytes());
       const auto borrowed_scale =
-          Tensor::Borrow("scale", type, scale.shape, s_storage.data() + 1, scale.size_bytes());
+          Tensor::Borrow(type, scale.shape, s_storage.data() + 1, scale.size_bytes());
       for (std::int64_t stash : {1, 11}) {
         const onnx_light_cpu::SimplifiedLayerNormalizationKernel kernel(Context());
         const auto result = kernel(borrowed_x, borrowed_scale, -1, 1.0e-6F, stash, true);
@@ -222,17 +220,17 @@ TEST(OnnxLightSimplifiedLayerNormalizationKernel, UnalignedBorrowedInputs) {
 TEST(OnnxLightSimplifiedLayerNormalizationKernel, IeeeValuesAndEpsilon) {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   const float inf = std::numeric_limits<float>::infinity();
-  const auto scale = Tensor::FromFloat("scale", {4}, {1.0F, 1.0F, 1.0F, 1.0F});
+  const auto scale = Tensor::FromFloat({4}, {1.0F, 1.0F, 1.0F, 1.0F});
   for (float epsilon : {0.0F, -1.0F, nan, inf}) {
-    Compare(Tensor::FromFloat("X", {1, 4}, {1.0F, 1.0F, 1.0F, 1.0F}), scale, -1, epsilon);
+    Compare(Tensor::FromFloat({1, 4}, {1.0F, 1.0F, 1.0F, 1.0F}), scale, -1, epsilon);
   }
   Compare(Tensor::FromFloat(
-              "X", {3, 4}, {nan, 1.0F, 2.0F, 3.0F, inf, 1.0F, 2.0F, 3.0F, -0.0F, 0.0F, 0.0F, 0.0F}),
+              {3, 4}, {nan, 1.0F, 2.0F, 3.0F, inf, 1.0F, 2.0F, 3.0F, -0.0F, 0.0F, 0.0F, 0.0F}),
           scale);
   for (auto type : {DataType::FLOAT, DataType::DOUBLE, DataType::FLOAT16, DataType::BFLOAT16}) {
     for (float value : {nan, inf, -inf, 0.0F, -0.0F}) {
       const auto x =
-          builtin::Cast(Context())(Tensor::FromFloat("X", {2, 17}, std::vector<float>(34, value)),
+          builtin::Cast(Context())(Tensor::FromFloat({2, 17}, std::vector<float>(34, value)),
                                    static_cast<std::int32_t>(type));
       for (std::int64_t stash : {1, 11}) {
         Compare(x, Payload(type, {17}), -1, 1.0e-6F, stash);

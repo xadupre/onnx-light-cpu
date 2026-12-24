@@ -74,7 +74,7 @@ void RegisterCpuBiasGeluCases(std::vector<TestCase> &registry, TestMode mode) {
                      MakeBenchmarkTensor(data_type, {shape.outer, shape.inner}, 987654321ULL);
                  Tensor b = MakeBenchmarkTensor(data_type, {shape.inner}, 135792468ULL);
                  if (!generate_expected_outputs) {
-                   return IoData{{std::move(a), std::move(b)}, {}, {}, false};
+                   return IoData{{std::move(a), std::move(b)}, {}, {}, {}, false};
                  }
                  const BiasGeluKernel kernel{KernelContext{microsoft_opset}};
                  Tensor c = kernel(a, b);
@@ -93,8 +93,8 @@ void RegisterCpuBiasGeluCases(std::vector<TestCase> &registry, TestMode mode) {
   Expect(
       registry, MakeBiasGeluNode(), "test_cpu_biasgelu_float32", {DefaultOpset(13), opset},
       [=]() -> IoData {
-        Tensor a = Tensor::FromFloat("", {2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
-        Tensor b = Tensor::FromFloat("", {3}, {0.1f, -0.2f, 0.3f});
+        Tensor a = Tensor::FromFloat({2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
+        Tensor b = Tensor::FromFloat({3}, {0.1f, -0.2f, 0.3f});
         const NaiveBiasGeluKernel kernel{KernelContext{opset}};
         return IoData{{a, b}, {kernel(a, b)}};
       },
@@ -103,8 +103,8 @@ void RegisterCpuBiasGeluCases(std::vector<TestCase> &registry, TestMode mode) {
   Expect(
       registry, MakeBiasGeluNode(), "test_cpu_biasgelu_float64", {DefaultOpset(13), opset},
       [=]() -> IoData {
-        Tensor a = Tensor::FromDouble("", {2, 4}, {-3.0, -1.5, 0.25, 1.0, 2.0, -0.5, 0.75, 4.0});
-        Tensor b = Tensor::FromDouble("", {4}, {0.5, -0.5, 0.25, -0.25});
+        Tensor a = Tensor::FromDouble({2, 4}, {-3.0, -1.5, 0.25, 1.0, 2.0, -0.5, 0.75, 4.0});
+        Tensor b = Tensor::FromDouble({4}, {0.5, -0.5, 0.25, -0.25});
         const NaiveBiasGeluKernel kernel{KernelContext{opset}};
         return IoData{{a, b}, {kernel(a, b)}};
       },
@@ -113,8 +113,8 @@ void RegisterCpuBiasGeluCases(std::vector<TestCase> &registry, TestMode mode) {
   Expect(
       registry, MakeBiasGeluNode(), "test_cpu_biasgelu_float16", {DefaultOpset(13), opset},
       [=]() -> IoData {
-        Tensor a = MakeFloat16Tensor("", {2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
-        Tensor b = MakeFloat16Tensor("", {3}, {0.1f, -0.2f, 0.3f});
+        Tensor a = MakeFloat16Tensor({2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
+        Tensor b = MakeFloat16Tensor({3}, {0.1f, -0.2f, 0.3f});
         const NaiveBiasGeluKernel kernel{KernelContext{opset}};
         return IoData{{a, b}, {kernel(a, b)}};
       },
@@ -123,8 +123,8 @@ void RegisterCpuBiasGeluCases(std::vector<TestCase> &registry, TestMode mode) {
   Expect(
       registry, MakeBiasGeluNode(), "test_cpu_biasgelu_bfloat16", {DefaultOpset(13), opset},
       [=]() -> IoData {
-        Tensor a = MakeBfloat16Tensor("", {2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
-        Tensor b = MakeBfloat16Tensor("", {3}, {0.1f, -0.2f, 0.3f});
+        Tensor a = MakeBfloat16Tensor({2, 3}, {-2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 3.0f});
+        Tensor b = MakeBfloat16Tensor({3}, {0.1f, -0.2f, 0.3f});
         const NaiveBiasGeluKernel kernel{KernelContext{opset}};
         return IoData{{a, b}, {kernel(a, b)}};
       },

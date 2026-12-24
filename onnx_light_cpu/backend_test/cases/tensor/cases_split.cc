@@ -83,10 +83,10 @@ void RegisterSplitCase(std::vector<TestCase> &registry, const SplitShape &shape,
     std::vector<Tensor> inputs{data};
     if (shape.form == SplitForm::kTensor) {
       inputs.push_back(
-          Tensor::FromInt64("split", {static_cast<std::int64_t>(shape.sizes.size())}, shape.sizes));
+          Tensor::FromInt64({static_cast<std::int64_t>(shape.sizes.size())}, shape.sizes));
     }
     if (!expected) {
-      return bt_ns::IoData{std::move(inputs), {}, {}, false};
+      return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Split reference(rt_ns::KernelContext{opset});
     const bool implicit =

@@ -87,7 +87,7 @@ std::vector<float> PseudoRandom(std::size_t count, int seed) {
 }
 
 Tensor MakeFloatTensor(const Shape &shape, const std::vector<float> &values) {
-  return Tensor::FromFloat("", shape, values);
+  return Tensor::FromFloat(shape, values);
 }
 
 // Encodes `values` as FLOAT16 or BFLOAT16 raw bytes and wraps them into a
@@ -99,7 +99,7 @@ Tensor MakeHalfTensor(DataType dtype, const Shape &shape, const std::vector<floa
     words[i] = dtype == DataType::FLOAT16 ? ml_cpu_compute::detail::FloatToFloat16Bits(values[i])
                                           : ml_cpu_compute::detail::FloatToBFloat16Bits(values[i]);
   }
-  return Tensor("", static_cast<std::int32_t>(dtype), shape, std::move(bytes));
+  return Tensor(static_cast<std::int32_t>(dtype), shape, std::move(bytes));
 }
 
 // Rounds `values` to the nearest value exactly representable in `dtype`, so a
@@ -207,10 +207,9 @@ void CheckLocalWindow(DataType dtype, std::optional<std::int64_t> window, std::i
         make_tensor({1, sequence_length, 2}, std::vector<float>(keys.begin() + offset, keys.end()));
     const Tensor value = make_tensor({1, sequence_length, 2},
                                      std::vector<float>(values.begin() + offset, values.end()));
-    const Tensor seqlens_k =
-        Tensor::FromInt32("", {1}, {static_cast<std::int32_t>(total_length - 1)});
+    const Tensor seqlens_k = Tensor::FromInt32({1}, {static_cast<std::int32_t>(total_length - 1)});
     const Tensor total_sequence_length =
-        Tensor::FromInt32("", {}, {static_cast<std::int32_t>(total_length)});
+        Tensor::FromInt32({}, {static_cast<std::int32_t>(total_length)});
     NodeProto node = MakeGqaNode(2, 1, /*causal=*/true, past_length > 0,
                                  /*with_rotary=*/false, /*with_bias=*/false,
                                  /*with_present=*/true);
@@ -284,11 +283,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, LocalWindowBoundariesAndUntruncatedDeco
 // an MQA configuration with kv_num_heads=1). This is verifiable by hand
 // without deriving the softmax/scale arithmetic.
 TEST(OnnxLightNaiveGroupQueryAttentionKernel, OneTokenOneKeyOutputEqualsValueForEveryHead) {
-  const Tensor query = Tensor::FromFloat("", {1, 1, 4}, {0.1f, -0.2f, 0.3f, -0.4f});
-  const Tensor key = Tensor::FromFloat("", {1, 1, 2}, {0.5f, -0.1f});
-  const Tensor value = Tensor::FromFloat("", {1, 1, 2}, {0.2f, -0.3f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 4}, {0.1f, -0.2f, 0.3f, -0.4f});
+  const Tensor key = Tensor::FromFloat({1, 1, 2}, {0.5f, -0.1f});
+  const Tensor value = Tensor::FromFloat({1, 1, 2}, {0.2f, -0.3f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
 
   const NodeProto node = MakeGqaNode(/*num_heads=*/2, /*kv_num_heads=*/1, /*causal=*/true,
                                      /*with_cache=*/false, /*with_rotary=*/false,
@@ -313,11 +312,11 @@ TEST(OnnxLightNaiveGroupQueryAttentionKernel, OneTokenOneKeyOutputEqualsValueFor
 // query/key rows below), so its output must equal the plain average of both
 // value rows.
 TEST(OnnxLightNaiveGroupQueryAttentionKernel, TwoTokenCausalFirstRowSeesOnlyFirstKey) {
-  const Tensor query = Tensor::FromFloat("", {1, 2, 2}, {0.3f, 0.3f, 0.3f, 0.3f});
-  const Tensor key = Tensor::FromFloat("", {1, 2, 2}, {0.3f, 0.3f, 0.3f, 0.3f});
-  const Tensor value = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {1});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {2});
+  const Tensor query = Tensor::FromFloat({1, 2, 2}, {0.3f, 0.3f, 0.3f, 0.3f});
+  const Tensor key = Tensor::FromFloat({1, 2, 2}, {0.3f, 0.3f, 0.3f, 0.3f});
+  const Tensor value = Tensor::FromFloat({1, 2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {1});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {2});
 
   const NodeProto node = MakeGqaNode(/*num_heads=*/1, /*kv_num_heads=*/1, /*causal=*/true,
                                      /*with_cache=*/false, /*with_rotary=*/false,
@@ -334,14 +333,14 @@ TEST(OnnxLightNaiveGroupQueryAttentionKernel, TwoTokenCausalFirstRowSeesOnlyFirs
 }
 
 TEST(OnnxLightNaiveGroupQueryAttentionKernel, UsesEveryExplicitPositionIdForRotaryCache) {
-  const Tensor query = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
-  const Tensor key = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
-  const Tensor value = Tensor::FromFloat("", {1, 2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {1});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {2});
-  const Tensor cos_cache = Tensor::FromFloat("", {3, 1}, {1.0f, 0.0f, -1.0f});
-  const Tensor sin_cache = Tensor::FromFloat("", {3, 1}, {0.0f, 1.0f, 0.0f});
-  const Tensor position_ids = Tensor::FromInt64("", {1, 2}, {2, 0});
+  const Tensor query = Tensor::FromFloat({1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
+  const Tensor key = Tensor::FromFloat({1, 2, 2}, {1.0f, 0.0f, 1.0f, 0.0f});
+  const Tensor value = Tensor::FromFloat({1, 2, 2}, {1.0f, 2.0f, 3.0f, 4.0f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {1});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {2});
+  const Tensor cos_cache = Tensor::FromFloat({3, 1}, {1.0f, 0.0f, -1.0f});
+  const Tensor sin_cache = Tensor::FromFloat({3, 1}, {0.0f, 1.0f, 0.0f});
+  const Tensor position_ids = Tensor::FromInt64({1, 2}, {2, 0});
   const NodeProto node = MakeGqaNode(1, 1, true, false, true, false, true, true);
 
   onnx_light_cpu::NaiveGroupQueryAttentionKernel kernel(node, MakeCtx());
@@ -464,7 +463,7 @@ void RunDifferentialCase(const DifferentialCase &c, DataType dtype, float tolera
             c.past_length + c.sequence_length - token;
       }
     }
-    position_ids = Tensor::FromInt64("", {c.batch, c.sequence_length}, positions);
+    position_ids = Tensor::FromInt64({c.batch, c.sequence_length}, positions);
   }
 
   Tensor attention_bias;
@@ -477,12 +476,11 @@ void RunDifferentialCase(const DifferentialCase &c, DataType dtype, float tolera
                         static_cast<std::size_t>(c.sequence_length * total_length), c.seed + 6)));
   }
 
-  const Tensor seqlens_k =
-      Tensor::FromInt32("", {c.batch},
-                        std::vector<std::int32_t>(static_cast<std::size_t>(c.batch),
-                                                  static_cast<std::int32_t>(total_length - 1)));
+  const Tensor seqlens_k = Tensor::FromInt32(
+      {c.batch}, std::vector<std::int32_t>(static_cast<std::size_t>(c.batch),
+                                           static_cast<std::int32_t>(total_length - 1)));
   const Tensor total_sequence_length =
-      Tensor::FromInt32("", {}, {static_cast<std::int32_t>(total_length)});
+      Tensor::FromInt32({}, {static_cast<std::int32_t>(total_length)});
 
   NodeProto node = MakeGqaNode(c.num_heads, c.kv_num_heads, c.causal, with_cache, c.with_rotary,
                                c.with_bias, c.with_present, c.with_position_ids);
@@ -639,11 +637,11 @@ TEST(OnnxLightNaiveGroupQueryAttentionKernel, MatchesOptimizedKernelWithBFloat16
 }
 
 TEST(OnnxLightNaiveGroupQueryAttentionKernel, BothVariantsRejectMismatchedAttentionBiasType) {
-  const Tensor query = Tensor::FromFloat("", {1, 1, 2}, {0.1f, -0.2f});
-  const Tensor key = Tensor::FromFloat("", {1, 1, 2}, {0.3f, -0.4f});
-  const Tensor value = Tensor::FromFloat("", {1, 1, 2}, {0.5f, -0.6f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 2}, {0.1f, -0.2f});
+  const Tensor key = Tensor::FromFloat({1, 1, 2}, {0.3f, -0.4f});
+  const Tensor value = Tensor::FromFloat({1, 1, 2}, {0.5f, -0.6f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
   const Tensor attention_bias = MakeHalfTensor(DataType::FLOAT16, {1, 1, 1, 1}, {0.0f});
   const NodeProto node = MakeGqaNode(1, 1, true, false, false, true, false);
 

@@ -23,9 +23,9 @@ namespace rt = ONNX_LIGHT_NAMESPACE::core::runtime;
 
 template <typename T> rt::Tensor MakeTensor(const rt::Shape &shape, const std::vector<T> &values) {
   if constexpr (std::is_same_v<T, float>) {
-    return rt::Tensor::FromFloat("", shape, values);
+    return rt::Tensor::FromFloat(shape, values);
   } else {
-    return rt::Tensor::FromDouble("", shape, values);
+    return rt::Tensor::FromDouble(shape, values);
   }
 }
 

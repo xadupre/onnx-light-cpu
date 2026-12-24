@@ -472,12 +472,12 @@ rt::Tensors RunGraph(builder::GraphBuilder &graph,
 }
 
 rt::Tensors RunGraph(builder::GraphBuilder &graph, bool ties) {
-  return RunGraph(graph,
-                  {{"X", rt::Tensor::FromFloat("X", {3, 2}, {1, -2, 0.5F, 3, -1, 2})},
-                   {"logits", rt::Tensor::FromFloat(
-                                  "logits", {3, 3},
-                                  ties ? std::vector<float>{0, 0, 0, 1, 1, -1, -1, 2, 2}
-                                       : std::vector<float>{0.2F, -0.5F, 1, 2, -1, 0, -2, 1, 3})}});
+  return RunGraph(
+      graph,
+      {{"X", rt::Tensor::FromFloat({3, 2}, {1, -2, 0.5F, 3, -1, 2})},
+       {"logits", rt::Tensor::FromFloat(
+                      {3, 3}, ties ? std::vector<float>{0, 0, 0, 1, 1, -1, -1, 2, 2}
+                                   : std::vector<float>{0.2F, -0.5F, 1, 2, -1, 0, -2, 1, 3})}});
 }
 
 void CheckNearTieRouting(bool cpu_softmax) {
@@ -492,10 +492,9 @@ void CheckNearTieRouting(bool cpu_softmax) {
       const auto run = [&] {
         return RunGraph(
             *graph,
-            {{"X", rt::Tensor::FromFloat("X", {3, 2}, {1, -2, 0.5F, 3, -1, 2})},
-             {"logits",
-              rt::Tensor::FromFloat("logits", {3, 3},
-                                    {-5.960464477539063e-08F, 0, -0.017000000923871994F, 0,
+            {{"X", rt::Tensor::FromFloat({3, 2}, {1, -2, 0.5F, 3, -1, 2})},
+             {"logits", rt::Tensor::FromFloat(
+                            {3, 3}, {-5.960464477539063e-08F, 0, -0.017000000923871994F, 0,
                                      -5.960464477539063e-08F, -0.017000000923871994F, 0, 0, 0})}},
             cpu_softmax);
       };
@@ -539,11 +538,9 @@ TEST(MoEFusion, PreservesNanFromSelectedExpertsWithUnderflowedRoutingWeights) {
     builder::GraphBuilder graph(model, SchemaLookup);
     graph.set_device(sym::Device::kCPU);
     const auto run = [&] {
-      return RunGraph(
-          graph,
-          {{"X", rt::Tensor::FromFloat("X", {3, 2}, {2, 0, 2, 0, 2, 0})},
-           {"logits", rt::Tensor::FromFloat("logits", {3, 3},
-                                            {0, -104, -200, 0, -104, -200, 0, -104, -200})}});
+      return RunGraph(graph, {{"X", rt::Tensor::FromFloat({3, 2}, {2, 0, 2, 0, 2, 0})},
+                              {"logits", rt::Tensor::FromFloat({3, 3}, {0, -104, -200, 0, -104,
+                                                                        -200, 0, -104, -200})}});
     };
     const auto original = run();
     builder::GraphGraph(graph, Patterns()).Optimize();

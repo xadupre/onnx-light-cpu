@@ -29,7 +29,7 @@ void RegisterLogitsBenchmark(std::vector<TestCase> &registry, rt::DataType type,
   auto build = [=](bool generate_expected_outputs) -> bt::IoData {
     auto x = MakeBenchmarkTensor(type, shape, 987654321ULL);
     if (!generate_expected_outputs) {
-      return bt::IoData{{std::move(x)}, {}, {}, false};
+      return bt::IoData{{std::move(x)}, {}, {}, {}, false};
     }
     const rt::KernelContext context{opset};
     const TanhKernel kernel{context};

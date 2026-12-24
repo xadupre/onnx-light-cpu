@@ -58,7 +58,7 @@ void RegisterMatMulIntegerCase(std::vector<TestCase> &registry, const OpsetId &o
              Tensor a = MakeBenchmarkTensor(a_type, {shape.m, shape.k}, 433);
              Tensor b = MakeBenchmarkTensor(b_type, {shape.k, shape.n}, 434);
              if (!generate_expected_outputs) {
-               return IoData{{std::move(a), std::move(b)}, {}, {}, false};
+               return IoData{{std::move(a), std::move(b)}, {}, {}, {}, false};
              }
              const onnx_light_cpu::MatMulIntegerKernel kernel{KernelContext{opset}};
              Tensor y = kernel(a, b);

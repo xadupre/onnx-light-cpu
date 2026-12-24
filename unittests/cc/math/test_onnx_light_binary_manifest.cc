@@ -60,8 +60,8 @@ TEST(OnnxLightBinaryManifest, RecordsIntegerImplementationPaths) {
     node.add_output("out");
     onnx_light_cpu::BinaryElementwiseKernel kernel(node, context);
     rt_ns::RuntimeContext runtime(context);
-    runtime.Set("left", rt_ns::Tensor::FromInt64("left", {33}, std::vector<std::int64_t>(33, 6)));
-    runtime.Set("right", rt_ns::Tensor::FromInt64("right", {}, {2}));
+    runtime.Set("left", rt_ns::Tensor::FromInt64({33}, std::vector<std::int64_t>(33, 6)));
+    runtime.Set("right", rt_ns::Tensor::FromInt64({}, {2}));
     runtime.set_kernel_usage_enabled(true);
     kernel.Run(runtime);
     EXPECT_EQ(runtime.GetKernelUsage(),
@@ -84,10 +84,9 @@ TEST(OnnxLightBinaryManifest, PreparedInt32DivUsesRuntimeExecutionAllocator) {
   rt_ns::RuntimeContext runtime(
       context, rt_ns::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
   runtime.SetActiveAllocator(&outputs);
-  runtime.Set("left", rt_ns::Tensor::FromInt32("left", {8, 1}, {48, 56, 64, 72, 80, 88, 96, 104}));
-  runtime.Set("right",
-              rt_ns::Tensor::FromInt32("right", {1, 16},
-                                       {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
+  runtime.Set("left", rt_ns::Tensor::FromInt32({8, 1}, {48, 56, 64, 72, 80, 88, 96, 104}));
+  runtime.Set("right", rt_ns::Tensor::FromInt32(
+                           {1, 16}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}));
   scratch.requests.clear();
 
   kernel.Run(runtime);
@@ -248,7 +247,7 @@ TEST(OnnxLightBinaryManifest, Mod28FloatingRemainderUsesDefaultAndExplicitAttrib
     const auto tensor = [type](const std::vector<double> &values) {
       const std::vector<int64_t> shape{static_cast<int64_t>(values.size())};
       if (type == rt_ns::DataType::DOUBLE) {
-        return rt_ns::Tensor::FromDouble("", shape, values);
+        return rt_ns::Tensor::FromDouble(shape, values);
       }
       std::vector<float> floats;
       floats.reserve(values.size());
@@ -256,12 +255,12 @@ TEST(OnnxLightBinaryManifest, Mod28FloatingRemainderUsesDefaultAndExplicitAttrib
         floats.push_back(static_cast<float>(value));
       }
       if (type == rt_ns::DataType::FLOAT16) {
-        return rt_ns::MakeFloat16Tensor("", shape, floats);
+        return rt_ns::MakeFloat16Tensor(shape, floats);
       }
       if (type == rt_ns::DataType::BFLOAT16) {
-        return rt_ns::MakeBfloat16Tensor("", shape, floats);
+        return rt_ns::MakeBfloat16Tensor(shape, floats);
       }
-      return rt_ns::Tensor::FromFloat("", shape, floats);
+      return rt_ns::Tensor::FromFloat(shape, floats);
     };
     for (const bool explicit_fmod : {false, true}) {
       ONNX_LIGHT_NAMESPACE::NodeProto node;
@@ -427,11 +426,9 @@ TEST(OnnxLightBinaryManifest, CalibratedProfilesPersistAndOldConfigurationsStayI
   EXPECT_EQ(after.Resolve(key, execution)->Get<int64_t>("parallel.bulk_threshold_bytes"), 0);
 
   constexpr std::size_t count = 64;
-  const rt_ns::Tensor left =
-      rt_ns::Tensor::FromFloat("left", {count}, std::vector<float>(count, 1));
-  const rt_ns::Tensor right =
-      rt_ns::Tensor::FromFloat("right", {count}, std::vector<float>(count, 2));
-  rt_ns::Tensor output = rt_ns::Tensor::FromFloat("output", {count}, std::vector<float>(count, 0));
+  const rt_ns::Tensor left = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 1));
+  const rt_ns::Tensor right = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 2));
+  rt_ns::Tensor output = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 0));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -478,11 +475,9 @@ TEST(OnnxLightBinaryManifest, ConfiguredTuningControlsExecutionAndRejectsInvalid
   auto parameters = schema->portable_defaults();
 
   constexpr std::size_t count = 64;
-  const rt_ns::Tensor left =
-      rt_ns::Tensor::FromFloat("left", {count}, std::vector<float>(count, 1));
-  const rt_ns::Tensor right =
-      rt_ns::Tensor::FromFloat("right", {count}, std::vector<float>(count, 2));
-  rt_ns::Tensor output = rt_ns::Tensor::FromFloat("output", {count}, std::vector<float>(count, 0));
+  const rt_ns::Tensor left = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 1));
+  const rt_ns::Tensor right = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 2));
+  rt_ns::Tensor output = rt_ns::Tensor::FromFloat({count}, std::vector<float>(count, 0));
   InlineExecutor executor;
   ml_cpu_compute::ExecutionExecutorView view{&executor, 8, &InlineExecutor::Run};
   ml_cpu_compute::ExecutionExecutorScope scope(&view);
@@ -528,19 +523,18 @@ TEST(OnnxLightBinaryManifest, RejectsUndersizedInputAndPreallocatedOutputBuffers
   node.add_output("output");
   const rt_ns::KernelContext context(rt_ns::OpsetId(std::string(), 14));
   const onnx_light_cpu::BinaryElementwiseKernel kernel(node, context);
-  const rt_ns::Tensor left = rt_ns::Tensor::FromFloat("left", {2}, std::vector<float>{1.0f, 2.0f});
-  const rt_ns::Tensor right =
-      rt_ns::Tensor::FromFloat("right", {2}, std::vector<float>{3.0f, 4.0f});
+  const rt_ns::Tensor left = rt_ns::Tensor::FromFloat({2}, std::vector<float>{1.0f, 2.0f});
+  const rt_ns::Tensor right = rt_ns::Tensor::FromFloat({2}, std::vector<float>{3.0f, 4.0f});
 
   std::array<float, 1> storage{};
-  const auto borrowed = [&](const char *name) {
-    return rt_ns::Tensor::Borrow(name, rt_ns::DataType::FLOAT, {2},
+  const auto borrowed = [&]() {
+    return rt_ns::Tensor::Borrow(rt_ns::DataType::FLOAT, {2},
                                  reinterpret_cast<const std::uint8_t *>(storage.data()),
                                  sizeof(float));
   };
-  EXPECT_THROW(kernel(borrowed("left"), right), std::invalid_argument);
-  EXPECT_THROW(kernel(left, borrowed("right")), std::invalid_argument);
-  auto output = borrowed("output");
+  EXPECT_THROW(kernel(borrowed(), right), std::invalid_argument);
+  EXPECT_THROW(kernel(left, borrowed()), std::invalid_argument);
+  auto output = borrowed();
   EXPECT_THROW(kernel(left, right, output), std::invalid_argument);
 }
 
@@ -553,8 +547,8 @@ TEST(OnnxLightBinaryManifest, RejectsUndersizedBorrowedStringStorage) {
   const rt_ns::KernelContext context(rt_ns::OpsetId(std::string(), 19));
   const onnx_light_cpu::BinaryElementwiseKernel kernel(node, context);
   const std::vector<std::string> storage = {"one"};
-  const auto left = rt_ns::Tensor::BorrowStrings("left", {2}, storage);
-  const auto right = rt_ns::Tensor::FromStrings("right", {2}, {"one", "two"});
+  const auto left = rt_ns::Tensor::BorrowStrings({2}, storage);
+  const auto right = rt_ns::Tensor::FromStrings({2}, {"one", "two"});
   EXPECT_THROW(kernel(left, right), std::invalid_argument);
 }
 

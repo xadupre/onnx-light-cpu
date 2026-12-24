@@ -43,9 +43,9 @@ Tensor MakeIndices(const Shape &shape, std::int64_t axis_size, DataType type) {
     for (std::int64_t value : values) {
       converted.push_back(static_cast<std::int32_t>(value));
     }
-    return Tensor::FromInt32("indices", shape, converted);
+    return Tensor::FromInt32(shape, converted);
   }
-  return Tensor::FromInt64("indices", shape, values);
+  return Tensor::FromInt64(shape, values);
 }
 
 void RegisterGatherCase(std::vector<TestCase> &registry, const GatherShape &shape,
@@ -69,7 +69,7 @@ void RegisterGatherCase(std::vector<TestCase> &registry, const GatherShape &shap
     Tensor data = MakeBenchmarkTensor(data_type, shape.data, 719);
     Tensor indices = MakeIndices(shape.indices, shape.data[axis], index_type);
     if (!expected) {
-      return bt_ns::IoData{{std::move(data), std::move(indices)}, {}, {}, false};
+      return bt_ns::IoData{{std::move(data), std::move(indices)}, {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Gather reference(rt_ns::KernelContext{opset});
     Tensor output = reference(data, indices, shape.axis);

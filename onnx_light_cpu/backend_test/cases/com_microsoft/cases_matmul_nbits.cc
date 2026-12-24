@@ -88,7 +88,7 @@ IoData MakeCaseData(std::int64_t m, std::int64_t k, std::int64_t n, std::int64_t
   Tensor scales = MakeBenchmarkTensor(data_type, {n, blocks}, 7311 + bits);
   const bool ternary = bits == 2 && block_size == 128 && zero_mode == 1;
   std::vector<std::uint8_t> packed_values = MakePackedWeights(k, n, bits, block_size, ternary);
-  Tensor b = Tensor::FromUint8("", {n, blocks, block_size * bits / 8}, packed_values);
+  Tensor b = Tensor::FromUint8({n, blocks, block_size * bits / 8}, packed_values);
   std::vector<Tensor> inputs;
   inputs.push_back(std::move(a));
   inputs.push_back(std::move(b));
@@ -104,7 +104,7 @@ IoData MakeCaseData(std::int64_t m, std::int64_t k, std::int64_t n, std::int64_t
             static_cast<std::uint8_t>(zero << ((block % per_byte) * bits));
       }
     }
-    inputs.push_back(Tensor::FromUint8("", {n, stride}, zeros));
+    inputs.push_back(Tensor::FromUint8({n, stride}, zeros));
   } else if (zero_mode == 2) {
     std::vector<float> zeros(n * blocks);
     for (std::size_t i = 0; i < zeros.size(); ++i) {
@@ -116,7 +116,7 @@ IoData MakeCaseData(std::int64_t m, std::int64_t k, std::int64_t n, std::int64_t
     inputs.push_back(MakeBenchmarkTensor(data_type, {n}, 7321 + bits));
   }
   if (kernel_context == nullptr) {
-    return IoData{std::move(inputs), {}, {}, false};
+    return IoData{std::move(inputs), {}, {}, {}, false};
   }
   const MatMulNBitsKernel kernel{
       MakeMatMulNBitsNode(k, n, bits, with_bias, block_size, zero_mode != 0), *kernel_context};

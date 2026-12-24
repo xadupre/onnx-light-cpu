@@ -629,13 +629,12 @@ float RunForwardObjective(const NodeProto &node, const std::vector<float> &query
 
   rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::DefaultOpset(23)));
   rt_ns::SubgraphSession session(graph);
-  Tensors outputs = session.Run(
-      {{"Q", Tensor::FromFloat("Q", {1, 2, 4}, query)},
-       {"K", Tensor::FromFloat("K", {1, 2, 2}, key)},
-       {"V", Tensor::FromFloat("V", {1, 2, 2}, value)},
-       {"seqlens_k", rt_ns::Tensor::FromInt32("seqlens_k", {1}, {1})},
-       {"total_sequence_length", rt_ns::Tensor::FromInt32("total_sequence_length", {}, {2})}},
-      rt);
+  Tensors outputs = session.Run({{"Q", Tensor::FromFloat({1, 2, 4}, query)},
+                                 {"K", Tensor::FromFloat({1, 2, 2}, key)},
+                                 {"V", Tensor::FromFloat({1, 2, 2}, value)},
+                                 {"seqlens_k", rt_ns::Tensor::FromInt32({1}, {1})},
+                                 {"total_sequence_length", rt_ns::Tensor::FromInt32({}, {2})}},
+                                rt);
   const float *output = outputs[0].AsFloat();
   float objective = 0.0f;
   for (size_t i = 0; i < output_grad.size(); ++i) {
@@ -1192,10 +1191,10 @@ TEST(CustomOperatorSupport, MoEUsesRuntimeAllocatorForAllStorage) {
                                      &allocator};
   NodeProto node;
   const onnx_light_cpu::MoEKernel kernel(node, context);
-  const Tensor input = Tensor::FromFloat("", {1, 1}, {2.0f});
-  const Tensor router = Tensor::FromFloat("", {1, 1}, {0.0f});
-  const Tensor fc1 = Tensor::FromFloat("", {1, 1, 1}, {3.0f});
-  const Tensor fc2 = Tensor::FromFloat("", {1, 1, 1}, {4.0f});
+  const Tensor input = Tensor::FromFloat({1, 1}, {2.0f});
+  const Tensor router = Tensor::FromFloat({1, 1}, {0.0f});
+  const Tensor fc1 = Tensor::FromFloat({1, 1, 1}, {3.0f});
+  const Tensor fc2 = Tensor::FromFloat({1, 1, 1}, {4.0f});
   const ml_cpu_compute::MoEAttributes attributes;
   const ml_cpu_compute::MoEScratchSize scratch_size = ml_cpu_compute::ComputeMoEScratchSize(
       1, 1, 1, 1, ml_cpu_compute::MoEDataType::kFloat32, attributes);
@@ -1223,11 +1222,11 @@ TEST(CustomOperatorSupport, MoEExplicitTieBreakModePreservesNearTieSoftmaxOrder)
   ONNX_LIGHT_NAMESPACE::AddAttribute(base, "activation_type", std::string("identity"));
   ONNX_LIGHT_NAMESPACE::AddAttribute(base, "normalize_routing_weights", int64_t{1});
   const rt_ns::KernelContext context{rt_ns::OpsetId(onnx_light_cpu::kMicrosoftDomain, 1)};
-  const Tensor input = Tensor::FromFloat("", {1, 1}, {1});
+  const Tensor input = Tensor::FromFloat({1, 1}, {1});
   const Tensor router =
-      Tensor::FromFloat("", {1, 3}, {-5.960464477539063e-08F, 0, -0.017000000923871994F});
-  const Tensor fc1 = Tensor::FromFloat("", {3, 1, 1}, {1, 2, 3});
-  const Tensor fc2 = Tensor::FromFloat("", {3, 1, 1}, {1, 1, 1});
+      Tensor::FromFloat({1, 3}, {-5.960464477539063e-08F, 0, -0.017000000923871994F});
+  const Tensor fc1 = Tensor::FromFloat({3, 1, 1}, {1, 2, 3});
+  const Tensor fc2 = Tensor::FromFloat({3, 1, 1}, {1, 1, 1});
   for (const int64_t mode : {-1, 0, 1, 2}) {
     auto node = base;
     ONNX_LIGHT_NAMESPACE::AddAttribute(node, "topk_tie_break_low", mode);
@@ -1261,10 +1260,10 @@ TEST(CustomOperatorSupport, MoEValidatesProbabilityInputModeAndPreservesLogitsDe
   ONNX_LIGHT_NAMESPACE::AddAttribute(base, "activation_type", std::string("identity"));
   ONNX_LIGHT_NAMESPACE::AddAttribute(base, "k", int64_t{2});
   const rt_ns::KernelContext context{rt_ns::OpsetId(onnx_light_cpu::kMicrosoftDomain, 1)};
-  const Tensor input = Tensor::FromFloat("", {1, 1}, {1});
-  const Tensor router = Tensor::FromFloat("", {1, 2}, {0.125F, 0.375F});
-  const Tensor fc1 = Tensor::FromFloat("", {2, 1, 1}, {1, 3});
-  const Tensor fc2 = Tensor::FromFloat("", {2, 1, 1}, {1, 1});
+  const Tensor input = Tensor::FromFloat({1, 1}, {1});
+  const Tensor router = Tensor::FromFloat({1, 2}, {0.125F, 0.375F});
+  const Tensor fc1 = Tensor::FromFloat({2, 1, 1}, {1, 3});
+  const Tensor fc2 = Tensor::FromFloat({2, 1, 1}, {1, 1});
   const float logits_output = 1.0F + 2.0F / (1.0F + std::exp(-0.25F));
   for (const int64_t mode : {-1, 0, 1, 2}) {
     auto node = base;
@@ -1531,7 +1530,7 @@ TEST(CustomOperatorSupport, InfersMatMulNBitsShapeFromEncodedWeights) {
                            {SymDim("batch"), SymDim("sequence"), SymDim(35)}));
     const auto plan = rt_ns::MakeMatMulNBitsPlan(format, 35, 3, 32);
     auto encoded =
-        rt_ns::QuantizeTensor(Tensor::FromFloat("", {35, 3}, std::vector<float>(105, 1.0f)), plan)
+        rt_ns::QuantizeTensor(Tensor::FromFloat({35, 3}, std::vector<float>(105, 1.0f)), plan)
             .Encoded();
     const std::size_t payload_bytes = encoded.raw_data().size();
     encoded.clear_raw_data();
@@ -1582,7 +1581,7 @@ TEST(CustomOperatorSupport, InfersMatMulNBitsShapeFromReferencedEncodedType) {
   const auto plan =
       rt_ns::MakeMatMulNBitsPlan(rt_ns::QuantizationFormat::kOrtMatmulnbitsInt4, 35, 3, 32);
   auto encoded =
-      rt_ns::QuantizeTensor(Tensor::FromFloat("", {35, 3}, std::vector<float>(105, 1.0f)), plan)
+      rt_ns::QuantizeTensor(Tensor::FromFloat({35, 3}, std::vector<float>(105, 1.0f)), plan)
           .Encoded();
   ONNX_LIGHT_NAMESPACE::ModelProto model;
   *model.add_struct_types() = encoded.struct_type();
@@ -1602,7 +1601,7 @@ TEST(CustomOperatorSupport, InfersModelWithDynamicStructuredMatMulNBitsWeights) 
   const auto plan =
       rt_ns::MakeMatMulNBitsPlan(rt_ns::QuantizationFormat::kOrtMatmulnbitsInt4, 35, 3, 32);
   auto encoded =
-      rt_ns::QuantizeTensor(Tensor::FromFloat("", {35, 3}, std::vector<float>(105, 1.0f)), plan)
+      rt_ns::QuantizeTensor(Tensor::FromFloat({35, 3}, std::vector<float>(105, 1.0f)), plan)
           .Encoded();
   ONNX_LIGHT_NAMESPACE::ModelProto model;
   *model.add_struct_types() = encoded.struct_type();
@@ -1702,8 +1701,7 @@ TEST(CustomOperatorSupport, ValidatesDynamicStructuredMatMulNBitsInt3Weights) {
   const auto int4_plan =
       rt_ns::MakeMatMulNBitsPlan(rt_ns::QuantizationFormat::kOrtMatmulnbitsInt4, 35, 3, 32);
   const auto int4_encoded =
-      rt_ns::QuantizeTensor(Tensor::FromFloat("", {35, 3}, std::vector<float>(105, 1.0f)),
-                            int4_plan)
+      rt_ns::QuantizeTensor(Tensor::FromFloat({35, 3}, std::vector<float>(105, 1.0f)), int4_plan)
           .Encoded();
   expect_invalid(int4_encoded.struct_type(), 3);
 }
@@ -2097,15 +2095,14 @@ TEST(CustomOperatorSupport, MatMulNBitsGradientExecutesForEveryTypeAndPackedWidt
   RegisterExecutionKernels();
   for (const rt_ns::DataType type :
        {rt_ns::DataType::FLOAT, rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
-    const auto make_tensor = [&](const char *name, std::vector<int64_t> shape,
-                                 const std::vector<float> &values) {
+    const auto make_tensor = [&](std::vector<int64_t> shape, const std::vector<float> &values) {
       if (type == rt_ns::DataType::FLOAT16) {
-        return rt_ns::MakeFloat16Tensor(name, std::move(shape), values);
+        return rt_ns::MakeFloat16Tensor(std::move(shape), values);
       }
       if (type == rt_ns::DataType::BFLOAT16) {
-        return rt_ns::MakeBfloat16Tensor(name, std::move(shape), values);
+        return rt_ns::MakeBfloat16Tensor(std::move(shape), values);
       }
-      return Tensor::FromFloat(name, std::move(shape), values);
+      return Tensor::FromFloat(std::move(shape), values);
     };
     const auto read = [&](const Tensor &tensor, std::size_t index) {
       if (type == rt_ns::DataType::FLOAT) {
@@ -2122,12 +2119,12 @@ TEST(CustomOperatorSupport, MatMulNBitsGradientExecutesForEveryTypeAndPackedWidt
       rt_ns::SubgraphSession session(graph);
       const std::uint8_t packed_value = bits == 2 ? 0xff : bits == 4 ? 0x99 : 0x81;
       const Tensors outputs =
-          session.Run({{"A", make_tensor("A", {1, 35}, std::vector<float>(35, 1.0f))},
-                       {"B", Tensor::FromUint8("B", {3, 2, 4 * bits},
+          session.Run({{"A", make_tensor({1, 35}, std::vector<float>(35, 1.0f))},
+                       {"B", Tensor::FromUint8({3, 2, 4 * bits},
                                                std::vector<std::uint8_t>(24 * bits, packed_value))},
-                       {"scales", make_tensor("scales", {3, 2}, std::vector<float>(6, 0.5f))},
-                       {"bias", make_tensor("bias", {3}, std::vector<float>(3, 0.0f))},
-                       {"dy", make_tensor("dy", {1, 3}, {1.0f, 2.0f, 3.0f})}},
+                       {"scales", make_tensor({3, 2}, std::vector<float>(6, 0.5f))},
+                       {"bias", make_tensor({3}, std::vector<float>(3, 0.0f))},
+                       {"dy", make_tensor({1, 3}, {1.0f, 2.0f, 3.0f})}},
                       rt);
       ASSERT_EQ(outputs.size(), 2U);
       ASSERT_EQ(outputs[0].shape, (rt_ns::Shape{1, 35}));
@@ -2342,10 +2339,9 @@ TEST(CustomOperatorSupport, GroupQueryAttentionGradientMatchesFiniteDifferences)
       SCOPED_TRACE(::testing::Message() << "causal=" << causal << ", scale="
                                         << (scale.has_value() ? "explicit" : "implicit"));
       const NodeProto node = MakeGroupQueryAttentionNode(2, 1, causal, scale);
-      const Tensors gradients = RunGradient(node, Tensor::FromFloat("Q", {1, 2, 4}, base_query),
-                                            Tensor::FromFloat("K", {1, 2, 2}, base_key),
-                                            Tensor::FromFloat("V", {1, 2, 2}, base_value),
-                                            Tensor::FromFloat("dy", {1, 2, 4}, output_grad));
+      const Tensors gradients = RunGradient(
+          node, Tensor::FromFloat({1, 2, 4}, base_query), Tensor::FromFloat({1, 2, 2}, base_key),
+          Tensor::FromFloat({1, 2, 2}, base_value), Tensor::FromFloat({1, 2, 4}, output_grad));
       ASSERT_EQ(gradients.size(), 3U);
 
       const std::vector<std::vector<float>> bases = {base_query, base_key, base_value};
@@ -2378,16 +2374,14 @@ TEST(CustomOperatorSupport, GroupQueryAttentionGradientRunsForFloat16AndBFloat16
 
   for (const rt_ns::DataType type : {rt_ns::DataType::FLOAT16, rt_ns::DataType::BFLOAT16}) {
     SCOPED_TRACE(static_cast<int>(type));
-    const auto make_tensor = [&](const char *name, std::vector<int64_t> shape,
-                                 const std::vector<float> &values) {
-      return type == rt_ns::DataType::FLOAT16
-                 ? rt_ns::MakeFloat16Tensor(name, std::move(shape), values)
-                 : rt_ns::MakeBfloat16Tensor(name, std::move(shape), values);
+    const auto make_tensor = [&](std::vector<int64_t> shape, const std::vector<float> &values) {
+      return type == rt_ns::DataType::FLOAT16 ? rt_ns::MakeFloat16Tensor(std::move(shape), values)
+                                              : rt_ns::MakeBfloat16Tensor(std::move(shape), values);
     };
     const Tensors gradients =
         RunGradient(MakeGroupQueryAttentionNode(2, 1, 1, std::nullopt),
-                    make_tensor("Q", {1, 2, 4}, query), make_tensor("K", {1, 2, 2}, key),
-                    make_tensor("V", {1, 2, 2}, value), make_tensor("dy", {1, 2, 4}, output_grad));
+                    make_tensor({1, 2, 4}, query), make_tensor({1, 2, 2}, key),
+                    make_tensor({1, 2, 2}, value), make_tensor({1, 2, 4}, output_grad));
     ASSERT_EQ(gradients.size(), 3U);
     for (size_t index = 0; index < gradients.size(); ++index) {
       EXPECT_EQ(gradients[index].data_type, static_cast<int32_t>(type));

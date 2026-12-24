@@ -43,10 +43,9 @@ void AddFloatAttribute(NodeProto &node, const char *name, float value) {
   ONNX_LIGHT_NAMESPACE::AddAttribute(node, name, value);
 }
 
-Tensor MakeFloatingTensor(DataType dtype, const Shape &shape, const std::vector<float> &values,
-                          const char *name = "") {
+Tensor MakeFloatingTensor(DataType dtype, const Shape &shape, const std::vector<float> &values) {
   if (dtype == DataType::FLOAT) {
-    return Tensor::FromFloat(name, shape, values);
+    return Tensor::FromFloat(shape, values);
   }
   std::vector<std::uint8_t> bytes(values.size() * sizeof(std::uint16_t));
   auto *words = reinterpret_cast<std::uint16_t *>(bytes.data());
@@ -55,7 +54,7 @@ Tensor MakeFloatingTensor(DataType dtype, const Shape &shape, const std::vector<
                        ? ml_cpu_compute::detail::FloatToFloat16Bits(values[index])
                        : ml_cpu_compute::detail::FloatToBFloat16Bits(values[index]);
   }
-  return Tensor(name, static_cast<std::int32_t>(dtype), shape, std::move(bytes));
+  return Tensor(static_cast<std::int32_t>(dtype), shape, std::move(bytes));
 }
 
 float ReadFloatingElement(const Tensor &tensor, std::size_t index) {
@@ -116,7 +115,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
   // head_size=8. The scalar implementation independently generates all
   // expected outputs for this full cached/rotary contract.
   const Tensor query = Tensor::FromFloat(
-      "", {1, 2, 32},
+      {1, 2, 32},
       {-0.42714751f, 0.37911853f,  -0.26119852f, -0.07775197f, -0.02260299f, -0.22226539f,
        -0.41033781f, 0.19466785f,  0.10831743f,  -0.58585894f, 0.70422292f,  0.29054907f,
        -0.22781615f, 0.27065948f,  -0.14008595f, -0.01820686f, 0.23665330f,  -0.37700045f,
@@ -129,7 +128,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
        0.18550500f,  -0.23850524f, 0.09000929f,  -0.48081046f, 0.08003965f,  -0.37848714f,
        -0.02138124f, 0.14221492f,  -0.12445613f, 0.02931495f});
   const Tensor key = Tensor::FromFloat(
-      "", {1, 2, 16},
+      {1, 2, 16},
       {-0.49212536f, -0.25717765f, 0.20648454f,  -0.34635887f, 0.19513571f,  -0.41650799f,
        -0.27221474f, -0.32862759f, 0.00214371f,  0.16030797f,  -0.31974235f, -0.05444182f,
        0.48658553f,  -0.09521759f, -0.24474449f, 0.11597370f,  -0.06709168f, -0.21050724f,
@@ -137,7 +136,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
        0.22436188f,  0.29426277f,  -0.03312561f, 0.14037555f,  0.26718214f,  0.30690280f,
        0.09371502f,  -0.01857141f});
   const Tensor value = Tensor::FromFloat(
-      "", {1, 2, 16},
+      {1, 2, 16},
       {-0.10784389f, -0.22459319f, -0.28964368f, 0.10801040f,  -0.07336576f, -0.59875697f,
        -0.04657428f, 0.31914926f,  -0.08255147f, -0.55600077f, -0.03730258f, 0.23549236f,
        0.06059958f,  -0.12842233f, 0.55448669f,  0.56998587f,  -0.02952751f, 0.24403363f,
@@ -145,7 +144,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
        -0.24356607f, -0.00766145f, 0.34745535f,  0.09015626f,  0.01591699f,  0.07718146f,
        0.01072286f,  0.16417101f});
   const Tensor past_key = Tensor::FromFloat(
-      "", {1, 2, 3, 8},
+      {1, 2, 3, 8},
       {-0.33688846f, -0.59257430f, -0.12754501f, -0.34472215f, 0.48454142f,  -0.04754306f,
        -0.07586201f, -0.46144620f, 0.08462581f,  -0.18708365f, 0.33654669f,  0.25236630f,
        -0.23276883f, 0.12321493f,  -0.81672484f, -0.20199144f, 0.37386647f,  0.23706241f,
@@ -155,7 +154,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
        -0.00737812f, 0.02317820f,  -0.20517397f, -0.21625130f, 0.33618686f,  -0.01644425f,
        -0.02472412f, 0.28079596f,  0.37156114f,  0.38183865f,  0.12176766f,  -0.01509757f});
   const Tensor past_value = Tensor::FromFloat(
-      "", {1, 2, 3, 8},
+      {1, 2, 3, 8},
       {0.08679526f,  0.05379170f,  0.41924417f,  0.08761404f,  0.19152170f,  -0.00836631f,
        0.41131556f,  -0.61584228f, 0.11415272f,  0.22661720f,  -0.34773776f, 0.64509302f,
        -0.04508106f, -0.04834928f, -0.32383275f, 0.26338986f,  0.06734022f,  -0.17747803f,
@@ -165,23 +164,21 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
        -0.37144172f, -0.35885203f, -0.12874486f, -0.21889797f, -0.16724066f, -0.17998593f,
        0.29604816f,  0.01625840f,  0.10557223f,  -0.47639084f, -0.25408539f, 0.32537109f});
   const Tensor cos_cache = Tensor::FromFloat(
-      "", {8, 4},
-      {-0.36114800f, 0.35355926f,  -0.30919975f, 0.08976550f,  -0.25387198f, 0.05898609f,
-       -0.26989135f, -0.07698163f, 0.50176436f,  -0.11258090f, 0.61103845f,  -0.13763802f,
-       -0.35273090f, 0.02251575f,  -0.12269706f, 0.52695960f,  0.25827691f,  0.35438219f,
-       0.18950105f,  0.74129915f,  0.23829076f,  0.15940586f,  -0.24881957f, -0.27279115f,
-       0.05527078f,  0.29932144f,  0.33508772f,  -0.28320017f, 0.15942201f,  0.05800380f,
-       -0.33547908f, 0.15355368f});
+      {8, 4}, {-0.36114800f, 0.35355926f,  -0.30919975f, 0.08976550f,  -0.25387198f, 0.05898609f,
+               -0.26989135f, -0.07698163f, 0.50176436f,  -0.11258090f, 0.61103845f,  -0.13763802f,
+               -0.35273090f, 0.02251575f,  -0.12269706f, 0.52695960f,  0.25827691f,  0.35438219f,
+               0.18950105f,  0.74129915f,  0.23829076f,  0.15940586f,  -0.24881957f, -0.27279115f,
+               0.05527078f,  0.29932144f,  0.33508772f,  -0.28320017f, 0.15942201f,  0.05800380f,
+               -0.33547908f, 0.15355368f});
   const Tensor sin_cache = Tensor::FromFloat(
-      "", {8, 4},
-      {-0.68116987f, 0.07894906f,  0.74139404f,  -0.30596557f, 0.00562578f,  -0.56827927f,
-       -0.22650050f, 0.22685932f,  -0.31273860f, -0.01027744f, -0.10655049f, -0.11352851f,
-       0.05719461f,  0.14531890f,  0.36908033f,  0.24989119f,  -0.16948253f, 0.42440879f,
-       0.37448436f,  -0.46768442f, 0.19956978f,  0.24767855f,  0.28989565f,  0.16415259f,
-       -0.38915497f, -0.08029030f, -0.62106198f, -0.04736777f, 0.60868281f,  0.20447126f,
-       0.25086108f,  -0.15404642f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {4});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {5});
+      {8, 4}, {-0.68116987f, 0.07894906f,  0.74139404f,  -0.30596557f, 0.00562578f,  -0.56827927f,
+               -0.22650050f, 0.22685932f,  -0.31273860f, -0.01027744f, -0.10655049f, -0.11352851f,
+               0.05719461f,  0.14531890f,  0.36908033f,  0.24989119f,  -0.16948253f, 0.42440879f,
+               0.37448436f,  -0.46768442f, 0.19956978f,  0.24767855f,  0.28989565f,  0.16415259f,
+               -0.38915497f, -0.08029030f, -0.62106198f, -0.04736777f, 0.60868281f,  0.20447126f,
+               0.25086108f,  -0.15404642f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {4});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {5});
 
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/true, /*with_rotary=*/true,
                                      /*with_present=*/true);
@@ -229,7 +226,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, ExactModelWiringMatchesNaiveReference) 
 }
 
 TEST(OnnxLightGroupQueryAttentionKernel, StatelessPathMatchesDelegatedAttentionKernel) {
-  const Tensor query = Tensor::FromFloat("", {2, 3, 32}, std::vector<float>(2 * 3 * 32, 0.0f));
+  const Tensor query = Tensor::FromFloat({2, 3, 32}, std::vector<float>(2 * 3 * 32, 0.0f));
   std::vector<float> query_values(2 * 3 * 32);
   std::vector<float> key_values(2 * 3 * 16);
   std::vector<float> value_values(2 * 3 * 16);
@@ -240,11 +237,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, StatelessPathMatchesDelegatedAttentionK
     key_values[i] = 0.02f * static_cast<float>(i % 17) - 0.15f;
     value_values[i] = 0.03f * static_cast<float>(i % 11) - 0.05f;
   }
-  const Tensor q = Tensor::FromFloat("", {2, 3, 32}, query_values);
-  const Tensor k = Tensor::FromFloat("", {2, 3, 16}, key_values);
-  const Tensor v = Tensor::FromFloat("", {2, 3, 16}, value_values);
-  const Tensor seqlens_k = Tensor::FromInt32("", {2}, {2, 2});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {3});
+  const Tensor q = Tensor::FromFloat({2, 3, 32}, query_values);
+  const Tensor k = Tensor::FromFloat({2, 3, 16}, key_values);
+  const Tensor v = Tensor::FromFloat({2, 3, 16}, value_values);
+  const Tensor seqlens_k = Tensor::FromInt32({2}, {2, 2});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {3});
 
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/false, /*with_rotary=*/false,
                                      /*with_present=*/false);
@@ -280,15 +277,15 @@ TEST(OnnxLightGroupQueryAttentionKernel, ParallelPresentCachePreservesEachBatchA
     for (std::size_t i = 0; i < size; ++i) {
       values[i] = static_cast<float>((i * 19 + seed) % 131'071) / 131'072.0f;
     }
-    return Tensor::FromFloat("", shape, values);
+    return Tensor::FromFloat(shape, values);
   };
   const Tensor q = make({batch, 1, 2 * heads * dim}, batch * 2 * heads * dim, 81);
   const Tensor k = make({batch, 1, heads * dim}, batch * heads * dim, 91);
   const Tensor v = make({batch, 1, heads * vdim}, batch * heads * vdim, 92);
   const Tensor pk = make({batch, heads, past, dim}, batch * heads * past * dim, 41);
   const Tensor pv = make({batch, heads, past, vdim}, batch * heads * past * vdim, 42);
-  const Tensor lengths = Tensor::FromInt32("", {batch}, {past, past});
-  const Tensor total = Tensor::FromInt32("", {}, {past + 1});
+  const Tensor lengths = Tensor::FromInt32({batch}, {past, past});
+  const Tensor total = Tensor::FromInt32({}, {past + 1});
   std::int64_t dispatches = 0;
   const ml_cpu_compute::ExecutionExecutorView executor{
       &dispatches, 4,
@@ -336,16 +333,16 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvMatchesSeparateInputsWithRotar
     packed.insert(packed.end(), k.begin() + row * 4, k.begin() + (row + 1) * 4);
     packed.insert(packed.end(), v.begin() + row * 4, v.begin() + (row + 1) * 4);
   }
-  const Tensor query = Tensor::FromFloat("", {2, 2, 8}, q);
-  const Tensor key = Tensor::FromFloat("", {2, 2, 4}, k);
-  const Tensor value = Tensor::FromFloat("", {2, 2, 4}, v);
-  const Tensor qkv = Tensor::FromFloat("", {2, 2, 16}, packed);
-  const Tensor past_key = Tensor::FromFloat("", {2, 1, 1, 4}, std::vector<float>(8, 0.2f));
-  const Tensor past_value = Tensor::FromFloat("", {2, 1, 1, 4}, std::vector<float>(8, -0.3f));
-  const Tensor cos_cache = Tensor::FromFloat("", {3, 2}, {1, 1, 0.8f, 0.6f, 0.6f, 0.8f});
-  const Tensor sin_cache = Tensor::FromFloat("", {3, 2}, {0, 0, 0.6f, 0.8f, 0.8f, 0.6f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {2}, {2, 2});
-  const Tensor total_length = Tensor::FromInt32("", {}, {3});
+  const Tensor query = Tensor::FromFloat({2, 2, 8}, q);
+  const Tensor key = Tensor::FromFloat({2, 2, 4}, k);
+  const Tensor value = Tensor::FromFloat({2, 2, 4}, v);
+  const Tensor qkv = Tensor::FromFloat({2, 2, 16}, packed);
+  const Tensor past_key = Tensor::FromFloat({2, 1, 1, 4}, std::vector<float>(8, 0.2f));
+  const Tensor past_value = Tensor::FromFloat({2, 1, 1, 4}, std::vector<float>(8, -0.3f));
+  const Tensor cos_cache = Tensor::FromFloat({3, 2}, {1, 1, 0.8f, 0.6f, 0.6f, 0.8f});
+  const Tensor sin_cache = Tensor::FromFloat({3, 2}, {0, 0, 0.6f, 0.8f, 0.8f, 0.6f});
+  const Tensor seqlens_k = Tensor::FromInt32({2}, {2, 2});
+  const Tensor total_length = Tensor::FromInt32({}, {3});
   NodeProto node = MakeGqaNode(2, 1, true, true, true);
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
   onnx_light_cpu::NaiveGroupQueryAttentionKernel naive_kernel(node, MakeCtx());
@@ -393,15 +390,15 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvSupportsFloat16AndBFloat16Acro
     packed.insert(packed.end(), k.begin() + row * 4, k.begin() + (row + 1) * 4);
     packed.insert(packed.end(), v.begin() + row * 4, v.begin() + (row + 1) * 4);
   }
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {1});
-  const Tensor total_length = Tensor::FromInt32("", {}, {2});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {1});
+  const Tensor total_length = Tensor::FromInt32({}, {2});
 
   for (DataType dtype : {DataType::FLOAT16, DataType::BFLOAT16}) {
     SCOPED_TRACE(static_cast<std::int32_t>(dtype));
     const Tensor query = MakeFloatingTensor(dtype, {1, 2, 8}, q);
     const Tensor key = MakeFloatingTensor(dtype, {1, 2, 4}, k);
     const Tensor value = MakeFloatingTensor(dtype, {1, 2, 4}, v);
-    const Tensor qkv = MakeFloatingTensor(dtype, {1, 2, 16}, packed, "query");
+    const Tensor qkv = MakeFloatingTensor(dtype, {1, 2, 16}, packed);
     NodeProto node = MakeGqaNode(2, 1, false, false, true);
     onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
     Tensor expected_key, expected_value;
@@ -434,8 +431,8 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvSupportsFloat16AndBFloat16Acro
     const auto check_runtime = [&](auto &kernel) {
       rt_ns::RuntimeContext rt(MakeCtx());
       rt.Put("query", qkv);
-      rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
-      rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
+      rt.Put("seqlens_k", Tensor::FromInt32({1}, {1}));
+      rt.Put("total_sequence_length", Tensor::FromInt32({}, {2}));
       kernel.Run(rt);
       ExpectFloatingTensorsNear(rt.Get("output"), expected, tolerance);
       ExpectFloatingTensorsNear(rt.Get("present_key"), expected_key, tolerance);
@@ -452,9 +449,9 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvRejectsInvalidWidthAndPartialW
   node.ref_input()[2] = "";
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
   onnx_light_cpu::NaiveGroupQueryAttentionKernel naive_kernel(node, MakeCtx());
-  const Tensor invalid = Tensor::FromFloat("", {1, 1, 15}, std::vector<float>(15, 0.1f));
-  const Tensor lengths = Tensor::FromInt32("", {1}, {0});
-  const Tensor total = Tensor::FromInt32("", {}, {1});
+  const Tensor invalid = Tensor::FromFloat({1, 1, 15}, std::vector<float>(15, 0.1f));
+  const Tensor lengths = Tensor::FromInt32({1}, {0});
+  const Tensor total = Tensor::FromInt32({}, {1});
   EXPECT_THROW((void)kernel(node, invalid, invalid, invalid, lengths, total),
                std::invalid_argument);
   EXPECT_THROW((void)naive_kernel(node, invalid, invalid, invalid, lengths, total),
@@ -471,12 +468,12 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsPastKeyWithoutPastValue) {
                                /*with_present=*/false);
   node.ref_input()[4] = ""; // Drop past_value while keeping past_key wired.
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor past_key = Tensor::FromFloat("", {1, 2, 3, 8}, std::vector<float>(48, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {3});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {4});
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor past_key = Tensor::FromFloat({1, 2, 3, 8}, std::vector<float>(48, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {3});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {4});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length, &past_key),
                std::invalid_argument);
 }
@@ -485,14 +482,14 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsPastKeyRankMismatch) {
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/true, /*with_rotary=*/false,
                                      /*with_present=*/false);
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
   // past_key must be rank 4; this is rank 3.
-  const Tensor past_key = Tensor::FromFloat("", {2, 3, 8}, std::vector<float>(48, 0.1f));
-  const Tensor past_value = Tensor::FromFloat("", {1, 2, 3, 8}, std::vector<float>(48, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {3});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {4});
+  const Tensor past_key = Tensor::FromFloat({2, 3, 8}, std::vector<float>(48, 0.1f));
+  const Tensor past_value = Tensor::FromFloat({1, 2, 3, 8}, std::vector<float>(48, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {3});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {4});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length, &past_key,
                             &past_value),
                std::invalid_argument);
@@ -504,11 +501,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsPresentKeyWithoutPresentValue) {
   node.add_output("present_key");
   node.add_output(""); // present_value intentionally left unwired.
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length),
                std::invalid_argument);
 }
@@ -522,19 +519,19 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsRotaryWithoutCosSinCache) {
   ASSERT_EQ(node.attribute(2).name(), "do_rotary");
   node.mutable_attribute(2)->ref_i() = 1;
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length),
                std::invalid_argument);
 }
 
 TEST(OnnxLightGroupQueryAttentionKernel, RotaryLayoutsUseDistinctCoordinatesAcrossDtypes) {
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {1});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {2});
-  const Tensor position_ids = Tensor::FromInt64("", {1, 2}, {1, 2});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {1});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {2});
+  const Tensor position_ids = Tensor::FromInt64({1, 2}, {1, 2});
   for (DataType dtype : {DataType::FLOAT, DataType::FLOAT16, DataType::BFLOAT16}) {
     SCOPED_TRACE(static_cast<std::int32_t>(dtype));
     const Tensor query = MakeFloatingTensor(dtype, {1, 2, 4}, {1, 2, 3, 4, 2, 3, 4, 5});
@@ -571,9 +568,9 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsUnsupportedRotaryLayout) {
   const NodeProto node = MakeGqaNode(1, 1, false, true, false, 2);
   onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
   onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 4}, {1, 2, 3, 4});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 4}, {1, 2, 3, 4});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_length = Tensor::FromInt32({}, {1});
   EXPECT_THROW((void)optimized(node, query, query, query, seqlens_k, total_length),
                std::invalid_argument);
   EXPECT_THROW((void)naive(node, query, query, query, seqlens_k, total_length),
@@ -601,10 +598,8 @@ TEST(OnnxLightGroupQueryAttentionKernel, PartialRotaryPreservesSuffixAcrossDtype
         onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());
         for (std::int64_t past_length : {0, 1}) {
           SCOPED_TRACE(past_length);
-          const Tensor seqlens =
-              Tensor::FromInt32("", {1}, {static_cast<std::int32_t>(past_length)});
-          const Tensor total =
-              Tensor::FromInt32("", {}, {static_cast<std::int32_t>(past_length + 1)});
+          const Tensor seqlens = Tensor::FromInt32({1}, {static_cast<std::int32_t>(past_length)});
+          const Tensor total = Tensor::FromInt32({}, {static_cast<std::int32_t>(past_length + 1)});
           Tensor present_key, present_value, naive_key, naive_value;
           const Tensor output = optimized(node, query, query, query, seqlens, total, &past_key,
                                           &past_value, &cos_cache, &sin_cache, nullptr, nullptr,
@@ -647,11 +642,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, BothKernelsRejectInvalidRotaryCacheGeom
                                      /*with_present=*/false);
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
   onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
   for (const auto &shapes : {std::pair<Shape, Shape>{{8, 5}, {8, 5}},
                              {{8, 0}, {8, 0}},
                              {{8, 2}, {8, 3}},
@@ -661,8 +656,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, BothKernelsRejectInvalidRotaryCacheGeom
                              {{16}, {8, 2}}}) {
     const auto make_cache = [](const Shape &shape) {
       return Tensor::FromFloat(
-          "", shape,
-          std::vector<float>(shape.product(0, shape.size(), "invalid rotary cache"), 0.1f));
+          shape, std::vector<float>(shape.product(0, shape.size(), "invalid rotary cache"), 0.1f));
     };
     const Tensor cos_cache = make_cache(shapes.first);
     const Tensor sin_cache = make_cache(shapes.second);
@@ -679,17 +673,17 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsRotaryPositionOutOfCacheBounds) 
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/true, /*with_rotary=*/true,
                                      /*with_present=*/false);
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {1, 1, 32}, std::vector<float>(32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor query = Tensor::FromFloat({1, 1, 32}, std::vector<float>(32, 0.1f));
+  const Tensor key = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
+  const Tensor value = Tensor::FromFloat({1, 1, 16}, std::vector<float>(16, 0.1f));
   // Past length 10 puts the current token's rotary position (10) at or past
   // a cos_cache/sin_cache with only 8 rows (max_sequence_length=8).
-  const Tensor past_key = Tensor::FromFloat("", {1, 2, 10, 8}, std::vector<float>(160, 0.1f));
-  const Tensor past_value = Tensor::FromFloat("", {1, 2, 10, 8}, std::vector<float>(160, 0.1f));
-  const Tensor cos_cache = Tensor::FromFloat("", {8, 4}, std::vector<float>(32, 0.1f));
-  const Tensor sin_cache = Tensor::FromFloat("", {8, 4}, std::vector<float>(32, 0.1f));
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {10});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {11});
+  const Tensor past_key = Tensor::FromFloat({1, 2, 10, 8}, std::vector<float>(160, 0.1f));
+  const Tensor past_value = Tensor::FromFloat({1, 2, 10, 8}, std::vector<float>(160, 0.1f));
+  const Tensor cos_cache = Tensor::FromFloat({8, 4}, std::vector<float>(32, 0.1f));
+  const Tensor sin_cache = Tensor::FromFloat({8, 4}, std::vector<float>(32, 0.1f));
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {10});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {11});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length, &past_key,
                             &past_value, &cos_cache, &sin_cache),
                std::invalid_argument);
@@ -700,13 +694,13 @@ TEST(OnnxLightGroupQueryAttentionKernel, AcceptsSeqlensKColumnButNotRow) {
   onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
   onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());
   const Tensor query =
-      Tensor::FromFloat("", {2, 2, 4}, {1, 0, 0, 1, 0, 1, 1, 0, 2, 0, 0, 2, 0, 2, 2, 0});
-  const Tensor key = Tensor::FromFloat("", {2, 2, 2}, {1, 0, 0, 1, 0, 1, 1, 0});
-  const Tensor value = Tensor::FromFloat("", {2, 2, 2}, {1, 2, 3, 4, 5, 6, 7, 8});
-  const Tensor total_length = Tensor::FromInt32("", {}, {2});
-  const Tensor vector_lengths = Tensor::FromInt32("", {2}, {1, 1});
-  const Tensor column_lengths = Tensor::FromInt32("", {2, 1}, {1, 1});
-  const Tensor row_lengths = Tensor::FromInt32("", {1, 2}, {1, 1});
+      Tensor::FromFloat({2, 2, 4}, {1, 0, 0, 1, 0, 1, 1, 0, 2, 0, 0, 2, 0, 2, 2, 0});
+  const Tensor key = Tensor::FromFloat({2, 2, 2}, {1, 0, 0, 1, 0, 1, 1, 0});
+  const Tensor value = Tensor::FromFloat({2, 2, 2}, {1, 2, 3, 4, 5, 6, 7, 8});
+  const Tensor total_length = Tensor::FromInt32({}, {2});
+  const Tensor vector_lengths = Tensor::FromInt32({2}, {1, 1});
+  const Tensor column_lengths = Tensor::FromInt32({2, 1}, {1, 1});
+  const Tensor row_lengths = Tensor::FromInt32({1, 2}, {1, 1});
   const Tensor expected = naive(node, query, key, value, vector_lengths, total_length);
   ExpectFloatingTensorsNear(optimized(node, query, key, value, column_lengths, total_length),
                             expected, 1e-5f);
@@ -722,13 +716,13 @@ TEST(OnnxLightGroupQueryAttentionKernel, RejectsNonUniformSeqlensK) {
   const NodeProto node = MakeGqaNode(4, 2, /*with_cache=*/false, /*with_rotary=*/false,
                                      /*with_present=*/false);
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
-  const Tensor query = Tensor::FromFloat("", {2, 3, 32}, std::vector<float>(2 * 3 * 32, 0.1f));
-  const Tensor key = Tensor::FromFloat("", {2, 3, 16}, std::vector<float>(2 * 3 * 16, 0.1f));
-  const Tensor value = Tensor::FromFloat("", {2, 3, 16}, std::vector<float>(2 * 3 * 16, 0.1f));
+  const Tensor query = Tensor::FromFloat({2, 3, 32}, std::vector<float>(2 * 3 * 32, 0.1f));
+  const Tensor key = Tensor::FromFloat({2, 3, 16}, std::vector<float>(2 * 3 * 16, 0.1f));
+  const Tensor value = Tensor::FromFloat({2, 3, 16}, std::vector<float>(2 * 3 * 16, 0.1f));
   // Every batch entry must equal total_sequence_length - 1 == 2; the second
   // batch is inconsistent.
-  const Tensor seqlens_k = Tensor::FromInt32("", {2}, {2, 1});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {3});
+  const Tensor seqlens_k = Tensor::FromInt32({2}, {2, 1});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {3});
   EXPECT_THROW((void)kernel(node, query, key, value, seqlens_k, total_sequence_length),
                std::invalid_argument);
 }
@@ -738,11 +732,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, RegisteredKernelRunsThroughRuntimeConte
   const NodeProto node = MakeGqaNode(2, 1, /*with_cache=*/false, /*with_rotary=*/false,
                                      /*with_present=*/false);
   rt_ns::RuntimeContext rt(MakeCtx());
-  rt.Put("query", Tensor::FromFloat("query", {1, 2, 8}, std::vector<float>(16, 0.1f)));
-  rt.Put("key", Tensor::FromFloat("key", {1, 2, 4}, std::vector<float>(8, 0.1f)));
-  rt.Put("value", Tensor::FromFloat("value", {1, 2, 4}, std::vector<float>(8, 0.1f)));
-  rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
-  rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
+  rt.Put("query", Tensor::FromFloat({1, 2, 8}, std::vector<float>(16, 0.1f)));
+  rt.Put("key", Tensor::FromFloat({1, 2, 4}, std::vector<float>(8, 0.1f)));
+  rt.Put("value", Tensor::FromFloat({1, 2, 4}, std::vector<float>(8, 0.1f)));
+  rt.Put("seqlens_k", Tensor::FromInt32({1}, {1}));
+  rt.Put("total_sequence_length", Tensor::FromInt32({}, {2}));
   onnx_light_cpu::GroupQueryAttentionKernel kernel(node, MakeCtx());
   kernel.Run(rt);
   ASSERT_TRUE(rt.Has("output"));
@@ -759,11 +753,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvRunsThroughRuntimeContext) {
   node.ref_input()[2] = "";
   const auto check = [&](auto &kernel) {
     rt_ns::RuntimeContext rt(MakeCtx());
-    rt.Put("query", Tensor::FromFloat("query", {1, 2, 16},
-                                      {1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2, 3, 4, 5,
-                                       0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 6, 7, 8, 9}));
-    rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {1}));
-    rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {2}));
+    rt.Put("query",
+           Tensor::FromFloat({1, 2, 16}, {1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2, 3, 4, 5,
+                                          0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 6, 7, 8, 9}));
+    rt.Put("seqlens_k", Tensor::FromInt32({1}, {1}));
+    rt.Put("total_sequence_length", Tensor::FromInt32({}, {2}));
     kernel.Run(rt);
     EXPECT_EQ(rt.Get("output").shape, rt_ns::Shape({1, 2, 8}));
     EXPECT_EQ(rt.Get("present_key").shape, rt_ns::Shape({1, 1, 2, 4}));
@@ -778,11 +772,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, PackedQkvRunsThroughRuntimeContext) {
 }
 
 TEST(OnnxLightGroupQueryAttentionKernel, BothKernelsRejectInvalidLocalWindows) {
-  const Tensor query = Tensor::FromFloat("", {1, 1, 2}, {0.0f, 0.0f});
-  const Tensor key = Tensor::FromFloat("", {1, 1, 2}, {0.0f, 0.0f});
-  const Tensor value = Tensor::FromFloat("", {1, 1, 2}, {1.0f, 2.0f});
-  const Tensor seqlens_k = Tensor::FromInt32("", {1}, {0});
-  const Tensor total_sequence_length = Tensor::FromInt32("", {}, {1});
+  const Tensor query = Tensor::FromFloat({1, 1, 2}, {0.0f, 0.0f});
+  const Tensor key = Tensor::FromFloat({1, 1, 2}, {0.0f, 0.0f});
+  const Tensor value = Tensor::FromFloat({1, 1, 2}, {1.0f, 2.0f});
+  const Tensor seqlens_k = Tensor::FromInt32({1}, {0});
+  const Tensor total_sequence_length = Tensor::FromInt32({}, {1});
   auto check = [&](const NodeProto &node) {
     EXPECT_THROW(
         {
@@ -830,11 +824,11 @@ TEST(OnnxLightGroupQueryAttentionKernel, BothKernelsRunLocalWindowThroughRuntime
   AddIntAttribute(node, "local_window_size", 2);
   auto check = [&](auto &kernel) {
     rt_ns::RuntimeContext rt(MakeCtx());
-    rt.Put("query", Tensor::FromFloat("query", {1, 3, 4}, std::vector<float>(12)));
-    rt.Put("key", Tensor::FromFloat("key", {1, 3, 2}, std::vector<float>(6)));
-    rt.Put("value", Tensor::FromFloat("value", {1, 3, 2}, {2.0f, -2.0f, 4.0f, -4.0f, 8.0f, -8.0f}));
-    rt.Put("seqlens_k", Tensor::FromInt32("seqlens_k", {1}, {2}));
-    rt.Put("total_sequence_length", Tensor::FromInt32("total_sequence_length", {}, {3}));
+    rt.Put("query", Tensor::FromFloat({1, 3, 4}, std::vector<float>(12)));
+    rt.Put("key", Tensor::FromFloat({1, 3, 2}, std::vector<float>(6)));
+    rt.Put("value", Tensor::FromFloat({1, 3, 2}, {2.0f, -2.0f, 4.0f, -4.0f, 8.0f, -8.0f}));
+    rt.Put("seqlens_k", Tensor::FromInt32({1}, {2}));
+    rt.Put("total_sequence_length", Tensor::FromInt32({}, {3}));
     kernel.Run(rt);
     ASSERT_TRUE(rt.Has("output"));
     const Tensor &output = rt.Get("output");
@@ -863,8 +857,8 @@ TEST(OnnxLightGroupQueryAttentionKernel, SinkNormalizesWithoutContributingValue)
     const Tensor key = MakeFloatingTensor(dtype, {1, 1, 1}, {0.0f});
     const Tensor value = MakeFloatingTensor(dtype, {1, 1, 1}, {4.0f});
     const Tensor sink = MakeFloatingTensor(dtype, {2}, {0.0f, 1.0f});
-    const Tensor seqlens = Tensor::FromInt32("", {1}, {0});
-    const Tensor total = Tensor::FromInt32("", {}, {1});
+    const Tensor seqlens = Tensor::FromInt32({1}, {0});
+    const Tensor total = Tensor::FromInt32({}, {1});
     const auto check = [&](auto &kernel) {
       const Tensor result =
           kernel(node, query, key, value, seqlens, total, nullptr, nullptr, nullptr, nullptr,
@@ -879,7 +873,7 @@ TEST(OnnxLightGroupQueryAttentionKernel, SinkNormalizesWithoutContributingValue)
       };
       invalid_sink(MakeFloatingTensor(dtype, {}, {0.0f}));
       invalid_sink(MakeFloatingTensor(dtype, {1}, {0.0f}));
-      invalid_sink(Tensor::FromInt32("", {2}, {0, 1}));
+      invalid_sink(Tensor::FromInt32({2}, {0, 1}));
     };
     onnx_light_cpu::GroupQueryAttentionKernel optimized(node, MakeCtx());
     onnx_light_cpu::NaiveGroupQueryAttentionKernel naive(node, MakeCtx());

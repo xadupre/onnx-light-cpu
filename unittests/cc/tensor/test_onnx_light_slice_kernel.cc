@@ -47,7 +47,7 @@ Tensor Payload(DataType type, const Shape &shape) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>(i * 37 + 131);
   }
-  return Tensor("data", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 Tensor Indices(const Values &values, DataType type = DataType::INT64) {
@@ -57,9 +57,9 @@ Tensor Indices(const Values &values, DataType type = DataType::INT64) {
     for (int64_t value : values) {
       narrowed.push_back(static_cast<int32_t>(value));
     }
-    return Tensor::From<int32_t>("indices", shape, narrowed);
+    return Tensor::From<int32_t>(shape, narrowed);
   }
-  return Tensor::From<int64_t>("indices", shape, values);
+  return Tensor::From<int64_t>(shape, values);
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -140,9 +140,9 @@ TEST(OnnxLightSliceKernel, DeterministicDifferentialCorpus) {
 }
 
 TEST(OnnxLightSliceKernel, FloatingPointSpecialPayloads) {
-  Tensor data = Tensor::From<uint32_t>("data", {2, 4},
-                                       {0x7fc12345u, 0xff812345u, 0x80000000u, 0u, 0x7f800000u,
-                                        0xff800000u, 0x00000001u, 0x807fffffu});
+  Tensor data =
+      Tensor::From<uint32_t>({2, 4}, {0x7fc12345u, 0xff812345u, 0x80000000u, 0u, 0x7f800000u,
+                                      0xff800000u, 0x00000001u, 0x807fffffu});
   data.data_type = DataType::FLOAT;
   Compare(data, {-1, -1}, {-99, -99}, Values{0, 1}, Values{-1, -1});
 }
@@ -176,18 +176,18 @@ TEST(OnnxLightSliceKernel, ExtremeStepsUseDefinedOnnxSemantics) {
   constexpr int64_t lo = std::numeric_limits<int64_t>::min();
   constexpr int64_t hi = std::numeric_limits<int64_t>::max();
   onnx_light_cpu::SliceKernel kernel(MakeCtx());
-  const Tensor data = Tensor::From<int32_t>("data", {2, 3}, {0, 1, 2, 3, 4, 5});
+  const Tensor data = Tensor::From<int32_t>({2, 3}, {0, 1, 2, 3, 4, 5});
   const Tensor axes = Indices({0});
   const Tensor reverse_step = Indices({lo});
   const Tensor forward_step = Indices({hi});
   EqualBytes(kernel(data, Indices({hi}), Indices({lo}), &axes, &reverse_step),
-             Tensor::From<int32_t>("expected", {1, 3}, {3, 4, 5}));
+             Tensor::From<int32_t>({1, 3}, {3, 4, 5}));
   EqualBytes(kernel(data, Indices({0}), Indices({hi}), &axes, &forward_step),
-             Tensor::From<int32_t>("expected", {1, 3}, {0, 1, 2}));
+             Tensor::From<int32_t>({1, 3}, {0, 1, 2}));
   const Tensor both_axes = Indices({1, 0});
   const Tensor both_steps = Indices({lo, hi});
   EqualBytes(kernel(data, Indices({hi, 0}), Indices({lo, hi}), &both_axes, &both_steps),
-             Tensor::From<int32_t>("expected", {1, 1}, {2}));
+             Tensor::From<int32_t>({1, 1}, {2}));
   EXPECT_EQ(kernel(data, Indices({0}), Indices({1}), &axes, &reverse_step).element_count(), 0);
   Tensor empty;
   empty.data_type = DataType::FLOAT;
@@ -274,7 +274,7 @@ TEST(OnnxLightSliceKernel, PreallocatedValidationAndNoPartialWrites) {
   output = Payload(DataType::FLOAT, {1});
   output.shape = {2, 4};
   EXPECT_THROW(kernel(data, starts, ends, nullptr, nullptr, output), std::invalid_argument);
-  output = Tensor::Borrow("output", data.data_type, {2, 4}, data.bytes() + 4, 32);
+  output = Tensor::Borrow(data.data_type, {2, 4}, data.bytes() + 4, 32);
   EXPECT_THROW(kernel(data, starts, ends, nullptr, nullptr, output), std::invalid_argument);
 
   const Tensor integers = Payload(DataType::INT64, {1});
@@ -283,7 +283,7 @@ TEST(OnnxLightSliceKernel, PreallocatedValidationAndNoPartialWrites) {
   const Tensor axes = Indices({0});
   const Tensor steps = Indices({1});
   for (const Tensor *input : {&scalar_starts, &scalar_ends, &axes, &steps}) {
-    output = Tensor::Borrow("output", DataType::INT64, {1}, input->bytes(), sizeof(int64_t));
+    output = Tensor::Borrow(DataType::INT64, {1}, input->bytes(), sizeof(int64_t));
     EXPECT_THROW(kernel(integers, scalar_starts, scalar_ends, &axes, &steps, output),
                  std::invalid_argument);
   }

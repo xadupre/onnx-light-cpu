@@ -62,8 +62,8 @@ std::string CaseName(const InPlaceCase &c, const std::vector<std::int64_t> &shap
 }
 
 // Builds deterministic values covering negative, zero and positive inputs.
-rt_ns::Tensor MakeTensor(const std::string &name, rt_ns::DataType type,
-                         const std::vector<std::int64_t> &shape, int seed, bool zeros = false) {
+rt_ns::Tensor MakeTensor(rt_ns::DataType type, const std::vector<std::int64_t> &shape, int seed,
+                         bool zeros = false) {
   std::size_t count = 1;
   for (std::int64_t d : shape) {
     count *= static_cast<std::size_t>(d);
@@ -100,7 +100,7 @@ rt_ns::Tensor MakeTensor(const std::string &name, rt_ns::DataType type,
   default:
     throw std::invalid_argument("unsupported test type");
   }
-  return rt_ns::Tensor(name, type, rt_ns::Shape(shape), std::move(bytes));
+  return rt_ns::Tensor(type, rt_ns::Shape(shape), std::move(bytes));
 }
 
 // Builds ``a = Copy(x, z)``, ``b = Op(...)`` and ``y = Copy(b, z)`` where
@@ -165,12 +165,12 @@ RunResult Run(const InPlaceCase &c, const std::vector<std::int64_t> &shape,
   EXPECT_GT(onnx_light_cpu::RegisterAllKernelsForSession(rt), 0u);
   rt.set_kernel_usage_enabled(true);
   rt_ns::RuntimeSession session(model);
-  rt.Set("x", MakeTensor("x", c.type, shape, 1));
-  rt.Set("z", MakeTensor("z", c.type, shape, 0, true));
+  rt.Set("x", MakeTensor(c.type, shape, 1));
+  rt.Set("z", MakeTensor(c.type, shape, 0, true));
   for (int i = 0; i < c.operands; ++i) {
     if (i != c.donor) {
       const std::string name = "o" + std::to_string(i);
-      rt.Set(name, MakeTensor(name, c.type, c.other_shape.empty() ? shape : c.other_shape, i + 2));
+      rt.Set(name, MakeTensor(c.type, c.other_shape.empty() ? shape : c.other_shape, i + 2));
     }
   }
   alloc.allocations = 0;

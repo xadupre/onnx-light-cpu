@@ -23,8 +23,8 @@ using ONNX_LIGHT_NAMESPACE::NodeProto;
 TEST(OnnxLightReduceMeanKernel, RejectsAnOutputByteSizeThatOverflows) {
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
   // An empty input whose output still holds 2^62 FLOAT elements (2^64 bytes).
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {0, int64_t{1} << 62}, {}));
-  runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {0}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({0, int64_t{1} << 62}, {}));
+  runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {0}));
   NodeProto node;
   node.set_op_type("ReduceMean");
   node.add_input("x");
@@ -41,7 +41,7 @@ TEST(OnnxLightReduceMeanKernel, RejectsAnOutputByteSizeThatOverflows) {
 TEST(OnnxLightReduceMeanKernel, ReducesAnEmptyInputWithHugeDimensionsWithoutOverflow) {
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(18)));
   // The product 4 * 2^62 of the non-empty dimensions overflows int64_t.
-  runtime.Set("x", rt_ns::Tensor::FromFloat("x", {0, int64_t{1} << 62, 4}, {}));
+  runtime.Set("x", rt_ns::Tensor::FromFloat({0, int64_t{1} << 62, 4}, {}));
   NodeProto node;
   node.set_op_type("ReduceMean");
   node.add_input("x");

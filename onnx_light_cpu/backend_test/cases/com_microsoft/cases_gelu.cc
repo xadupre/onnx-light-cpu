@@ -48,7 +48,7 @@ void RegisterCpuMicrosoftGeluCases(std::vector<TestCase> &registry, TestMode mod
                     [=](bool generate_expected_outputs) -> bt_ns::IoData {
                       auto x = MakeBenchmarkTensor(type, shape, 972);
                       if (!generate_expected_outputs) {
-                        return bt_ns::IoData{{std::move(x)}, {}, {}, false};
+                        return bt_ns::IoData{{std::move(x)}, {}, {}, {}, false};
                       }
                       const rt_ns::KernelContext kernel_context{rt_ns::DefaultOpset(20)};
                       const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Gelu oracle{kernel_context};

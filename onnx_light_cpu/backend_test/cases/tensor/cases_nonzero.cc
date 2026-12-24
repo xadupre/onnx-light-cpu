@@ -38,9 +38,9 @@ void RegisterNonZeroCase(std::vector<TestCase> &registry, const std::string &lay
     for (int64_t i = 0; i < total; ++i) {
       values[i] = pattern == 1 || (pattern == 2 && i % 3 == 0);
     }
-    Tensor input = Tensor::FromBool("X", shape, values);
+    Tensor input = Tensor::FromBool(shape, values);
     if (!expected) {
-      return bt_ns::IoData{{std::move(input)}, {}, {}, false};
+      return bt_ns::IoData{{std::move(input)}, {}, {}, {}, false};
     }
     const reference_ns::NonZero reference{rt_ns::KernelContext{opset}};
     Tensor output = reference(input);
@@ -76,8 +76,8 @@ void RegisterTokenPositionsCase(std::vector<TestCase> &registry) {
       for (int64_t i = 0; i < count; ++i) {
         ids[(i * 7 + 3) % 16] = 99;
       }
-      Tensor input = Tensor::FromInt64("input_ids", {2, 8}, ids);
-      Tensor token = Tensor::FromInt64("image_token_id", {}, {99});
+      Tensor input = Tensor::FromInt64({2, 8}, ids);
+      Tensor token = Tensor::FromInt64({}, {99});
       rt_ns::Tensors outputs;
       if (expected) {
         const rt_ns::KernelContext ctx{opset};
@@ -85,10 +85,9 @@ void RegisterTokenPositionsCase(std::vector<TestCase> &registry) {
         const reference_ns::NonZero nonzero{ctx};
         const reference_ns::Transpose transpose{ctx};
         outputs.push_back(transpose(nonzero(equal(input, token)), {1, 0}));
-        outputs.back().name = "positions";
       }
-      built.data_sets.push_back(
-          bt_ns::DataSet{{std::move(input), std::move(token)}, std::move(outputs), expected});
+      built.data_sets.push_back(bt_ns::DataSet{
+          {std::move(input), std::move(token)}, std::move(outputs), {}, {}, expected});
     }
     return built;
   };

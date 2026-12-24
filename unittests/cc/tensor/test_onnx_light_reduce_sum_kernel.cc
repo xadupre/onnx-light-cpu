@@ -68,8 +68,8 @@ void RunKernel(NodeProto &node, rt_ns::RuntimeContext &runtime) {
 
 TEST(OnnxLightReduceSumKernel, ReducesInt64AxesAndRecordsCpuDispatch) {
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-  runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 3}, {1, 0, 1, 0, 1, 1}));
-  runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
+  runtime.Set("data", rt_ns::Tensor::FromInt64({2, 3}, {1, 0, 1, 0, 1, 1}));
+  runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {1}));
   NodeProto node = MakeNode({"data", "axes"});
 
   RunKernel(node, runtime);
@@ -85,7 +85,7 @@ TEST(OnnxLightReduceSumKernel, ReducesInt64AxesAndRecordsCpuDispatch) {
 
 TEST(OnnxLightReduceSumKernel, SupportsLegacyAxesAttribute) {
   rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(11)));
-  runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 3}, {1, 2, 3, 4, 5, 6}));
+  runtime.Set("data", rt_ns::Tensor::FromInt64({2, 3}, {1, 2, 3, 4, 5, 6}));
   NodeProto node = MakeNode({"data"}, false);
   auto *axes_attribute = node.add_attribute();
   axes_attribute->set_name("axes");
@@ -106,9 +106,8 @@ TEST(OnnxLightReduceSumKernel, PreservesLargeIntegerPrecisionAndWrapsOverflow) {
   constexpr int64_t beyond_double_precision = int64_t{1} << 53;
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data",
-                rt_ns::Tensor::FromInt64("data", {2}, {beyond_double_precision, int64_t{1}}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {0}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2}, {beyond_double_precision, int64_t{1}}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {0}));
     NodeProto node = MakeNode({"data", "axes"}, false);
 
     RunKernel(node, runtime);
@@ -117,9 +116,9 @@ TEST(OnnxLightReduceSumKernel, PreservesLargeIntegerPrecisionAndWrapsOverflow) {
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64(
-                            "data", {2}, {std::numeric_limits<int64_t>::max(), int64_t{1}}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {0}));
+    runtime.Set("data",
+                rt_ns::Tensor::FromInt64({2}, {std::numeric_limits<int64_t>::max(), int64_t{1}}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {0}));
     NodeProto node = MakeNode({"data", "axes"}, false);
 
     RunKernel(node, runtime);
@@ -131,8 +130,8 @@ TEST(OnnxLightReduceSumKernel, PreservesLargeIntegerPrecisionAndWrapsOverflow) {
 TEST(OnnxLightReduceSumKernel, SupportsNegativeAxesKeepdimsFalseAndEmptyAxes) {
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 3}, {1, 2, 3, 4, 5, 6}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {-1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 3}, {1, 2, 3, 4, 5, 6}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {-1}));
     NodeProto node = MakeNode({"data", "axes"}, false);
 
     RunKernel(node, runtime);
@@ -144,8 +143,8 @@ TEST(OnnxLightReduceSumKernel, SupportsNegativeAxesKeepdimsFalseAndEmptyAxes) {
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 3}, {1, 2, 3, 4, 5, 6}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 3}, {1, 2, 3, 4, 5, 6}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({}, {1}));
     NodeProto node = MakeNode({"data", "axes"}, false);
 
     RunKernel(node, runtime);
@@ -157,8 +156,8 @@ TEST(OnnxLightReduceSumKernel, SupportsNegativeAxesKeepdimsFalseAndEmptyAxes) {
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {0}, {}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({0}, {}));
     NodeProto node = MakeNode({"data", "axes"});
 
     RunKernel(node, runtime);
@@ -172,8 +171,8 @@ TEST(OnnxLightReduceSumKernel, SupportsNegativeAxesKeepdimsFalseAndEmptyAxes) {
 TEST(OnnxLightReduceSumKernel, EmptyAxisNoopAndZeroSizedReduction) {
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {0}, {}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({0}, {}));
     NodeProto node = MakeNode({"data", "axes"}, true, true);
 
     RunKernel(node, runtime);
@@ -185,8 +184,8 @@ TEST(OnnxLightReduceSumKernel, EmptyAxisNoopAndZeroSizedReduction) {
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 0, 3}, {}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 0, 3}, {}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
 
     RunKernel(node, runtime);
@@ -201,8 +200,8 @@ TEST(OnnxLightReduceSumKernel, EmptyAxisNoopAndZeroSizedReduction) {
 TEST(OnnxLightReduceSumKernel, DelegatesOtherTypesAndRejectsInvalidAxes) {
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromUint32("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromUint32({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
 
     RunKernel(node, runtime);
@@ -216,16 +215,16 @@ TEST(OnnxLightReduceSumKernel, DelegatesOtherTypesAndRejectsInvalidAxes) {
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {2}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {2}));
     NodeProto node = MakeNode({"data", "axes"});
     ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(runtime, "", "ReduceSum"));
     EXPECT_THROW(rt_ns::RunNode(node, runtime), std::invalid_argument);
   }
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1, 1}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1, 1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
     ASSERT_TRUE(onnx_light_cpu::RegisterKernelForSession(runtime, "", "ReduceSum"));
     EXPECT_THROW(rt_ns::RunNode(node, runtime), std::invalid_argument);
@@ -238,8 +237,8 @@ TEST(OnnxLightReduceSumKernel, UsesRuntimeExecutorOnlyForSufficientOutputWork) {
   const ml_cpu_compute::ExecutionExecutorScope scope(&view);
   {
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data", rt_ns::Tensor::FromInt64("data", {2, 2}, {1, 2, 3, 4}));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({2, 2}, {1, 2, 3, 4}));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
 
     RunKernel(node, runtime);
@@ -248,9 +247,8 @@ TEST(OnnxLightReduceSumKernel, UsesRuntimeExecutorOnlyForSufficientOutputWork) {
   {
     constexpr int64_t rows = 35000;
     rt_ns::RuntimeContext runtime(rt_ns::KernelContext(rt_ns::DefaultOpset(13)));
-    runtime.Set("data",
-                rt_ns::Tensor::FromInt64("data", {rows, 2}, std::vector<int64_t>(rows * 2, 1)));
-    runtime.Set("axes", rt_ns::Tensor::FromInt64("axes", {1}, {1}));
+    runtime.Set("data", rt_ns::Tensor::FromInt64({rows, 2}, std::vector<int64_t>(rows * 2, 1)));
+    runtime.Set("axes", rt_ns::Tensor::FromInt64({1}, {1}));
     NodeProto node = MakeNode({"data", "axes"});
 
     RunKernel(node, runtime);

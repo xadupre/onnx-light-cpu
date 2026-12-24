@@ -79,13 +79,12 @@ std::vector<sym::SymShape> Shapes(std::int64_t value_width = 1, std::int64_t kv_
           {sym::SymDim(1), sym::SymDim(kv_length), sym::SymDim(value_width)}};
 }
 
-rt::Tensor MakeFloatingTensor(rt::DataType dtype, const std::string &name, rt::Shape shape,
-                              std::vector<float> values) {
+rt::Tensor MakeFloatingTensor(rt::DataType dtype, rt::Shape shape, std::vector<float> values) {
   if (dtype == rt::DataType::FLOAT16)
-    return rt::MakeFloat16Tensor(name, std::move(shape), values);
+    return rt::MakeFloat16Tensor(std::move(shape), values);
   if (dtype == rt::DataType::BFLOAT16)
-    return rt::MakeBfloat16Tensor(name, std::move(shape), values);
-  return rt::Tensor::FromFloat(name, std::move(shape), values);
+    return rt::MakeBfloat16Tensor(std::move(shape), values);
+  return rt::Tensor::FromFloat(std::move(shape), values);
 }
 
 std::int64_t Estimate(const NodeProto &node, const std::vector<sym::SymShape> &shapes = Shapes()) {
@@ -116,11 +115,11 @@ TEST(MultiHeadAttentionMemory, SharedAttentionScratchCoversHalfConversions) {
     rt::RuntimeContext runtime(
         context, rt::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
     runtime.SetActiveAllocator(&outputs);
-    runtime.Set("q", MakeFloatingTensor(dtype, "q", {1, 1, 1}, {0}));
-    runtime.Set(
-        "k", MakeFloatingTensor(dtype, "k", {1, kv_length, 1}, std::vector<float>(kv_length, 0)));
-    runtime.Set(
-        "v", MakeFloatingTensor(dtype, "v", {1, kv_length, 1}, std::vector<float>(kv_length, 1)));
+    runtime.Set("q", MakeFloatingTensor(dtype, {1, 1, 1}, {0}));
+    runtime.Set("k",
+                MakeFloatingTensor(dtype, {1, kv_length, 1}, std::vector<float>(kv_length, 0)));
+    runtime.Set("v",
+                MakeFloatingTensor(dtype, {1, kv_length, 1}, std::vector<float>(kv_length, 1)));
     onnx_light_cpu::MultiHeadAttentionKernel kernel(node, context);
 
     const auto estimate = Estimate(node);
@@ -149,9 +148,9 @@ TEST(MultiHeadAttentionMemory, RuntimeAllocatorCapturesWideSharedFloatScratch) {
   rt::RuntimeContext runtime(
       context, rt::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
   runtime.SetActiveAllocator(&outputs);
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, kv_length, 1}, {0, 0}));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, kv_length, value_width},
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, kv_length, 1}, {0, 0}));
+  runtime.Set("v", rt::Tensor::FromFloat({1, kv_length, value_width},
                                          std::vector<float>(kv_length * value_width, 1)));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(node, context);
 
@@ -176,11 +175,11 @@ TEST(MultiHeadAttentionMemory, ScoreRowFallbackAllocationRemainsBounded) {
   rt::RuntimeContext runtime(
       context, rt::RuntimeContextOptions{.allocator = &scratch, .io_allocator = &outputs});
   runtime.SetActiveAllocator(&outputs);
-  runtime.Set("q", rt::Tensor::FromFloat("q", {1, 1, 1}, {0}));
-  runtime.Set("k", rt::Tensor::FromFloat("k", {1, kv_length, 1}, std::vector<float>(kv_length, 0)));
-  runtime.Set("v", rt::Tensor::FromFloat("v", {1, kv_length, 1}, std::vector<float>(kv_length, 1)));
-  runtime.Set("attention_bias", rt::Tensor::FromFloat("attention_bias", {1, 1, 1, kv_length},
-                                                      std::vector<float>(kv_length, 0)));
+  runtime.Set("q", rt::Tensor::FromFloat({1, 1, 1}, {0}));
+  runtime.Set("k", rt::Tensor::FromFloat({1, kv_length, 1}, std::vector<float>(kv_length, 0)));
+  runtime.Set("v", rt::Tensor::FromFloat({1, kv_length, 1}, std::vector<float>(kv_length, 1)));
+  runtime.Set("attention_bias",
+              rt::Tensor::FromFloat({1, 1, 1, kv_length}, std::vector<float>(kv_length, 0)));
   onnx_light_cpu::MultiHeadAttentionKernel kernel(node, context);
 
   const auto estimate = Estimate(node);

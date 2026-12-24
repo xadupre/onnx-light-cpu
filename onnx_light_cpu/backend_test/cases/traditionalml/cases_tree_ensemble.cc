@@ -157,13 +157,13 @@ std::vector<float> ToFloat(const std::vector<double> &values) {
 Tensor MakeTypedTensor(const std::vector<double> &values, const std::vector<std::int64_t> &shape,
                        ml_cpu_compute::DataType type) {
   if (type == ml_cpu_compute::DataType::DOUBLE) {
-    return Tensor::FromDouble("", shape, values);
+    return Tensor::FromDouble(shape, values);
   }
   const std::vector<float> floats = ToFloat(values);
   if (type == ml_cpu_compute::DataType::FLOAT16) {
-    return rt_ns::MakeFloat16Tensor("", shape, floats);
+    return rt_ns::MakeFloat16Tensor(shape, floats);
   }
-  return Tensor::FromFloat("", shape, floats);
+  return Tensor::FromFloat(shape, floats);
 }
 
 const char *DataTypeSuffix(ml_cpu_compute::DataType type) {
@@ -326,7 +326,7 @@ NodeProto MakeClassifierNode(const ml_cpu_compute::TreeEnsembleClassifierAttribu
 }
 
 template <typename T> Tensor MakeNumericInput(const std::vector<T> &values) {
-  return Tensor::From<T>("", {static_cast<std::int64_t>(values.size()), 1}, values);
+  return Tensor::From<T>({static_cast<std::int64_t>(values.size()), 1}, values);
 }
 
 } // namespace
@@ -351,14 +351,14 @@ void RegisterCpuTreeEnsembleCases(std::vector<TestCase> &registry, TestMode mode
                  values[index] = static_cast<double>(static_cast<int>(index % 17) - 8) * 0.25;
                }
                Tensor input = Tensor::FromFloat(
-                   "", {static_cast<std::int64_t>(spec.rows), spec.features}, ToFloat(values));
+                   {static_cast<std::int64_t>(spec.rows), spec.features}, ToFloat(values));
                if (!generate_expected_outputs) {
-                 return IoData{{std::move(input)}, {}, {}, false};
+                 return IoData{{std::move(input)}, {}, {}, {}, false};
                }
                ml_cpu_compute::TreeEnsembleOracle oracle(attributes);
                std::vector<double> expected = oracle.Evaluate(values, spec.rows);
-               Tensor output = Tensor::FromFloat("", {static_cast<std::int64_t>(spec.rows), 1},
-                                                 ToFloat(expected));
+               Tensor output =
+                   Tensor::FromFloat({static_cast<std::int64_t>(spec.rows), 1}, ToFloat(expected));
                return IoData{{std::move(input)}, {std::move(output)}};
              },
              "backend-test", bt_ns::TestCaseTag::NONE,
@@ -410,7 +410,7 @@ void RegisterCpuTreeEnsembleRegressorCases(std::vector<TestCase> &registry, Test
                             : type == DataType::DOUBLE ? MakeNumericInput<double>({-1.0, 1.0})
                             : type == DataType::INT32  ? MakeNumericInput<std::int32_t>({-1, 1})
                                                        : MakeNumericInput<std::int64_t>({-1, 1});
-             Tensor output = Tensor::FromFloat("", {2, 2}, expected);
+             Tensor output = Tensor::FromFloat({2, 2}, expected);
              return IoData{{std::move(input)}, {std::move(output)}};
            });
   }
@@ -430,10 +430,10 @@ void RegisterCpuTreeEnsembleClassifierCases(std::vector<TestCase> &registry, Tes
     const std::string suffix = string_labels ? "strings" : "int64";
     Expect(registry, std::move(node), "test_cpu_treeensembleclassifier_v5_" + suffix,
            {DefaultOpset(13), ml_opset}, [string_labels, expected]() mutable -> IoData {
-             Tensor input = Tensor::FromFloat("", {2, 1}, {-1.0f, 1.0f});
-             Tensor labels = string_labels ? Tensor::FromStrings("", {2}, expected.string_labels)
-                                           : Tensor::FromInt64("", {2}, expected.integer_labels);
-             Tensor scores = Tensor::FromFloat("", {2, 2}, expected.scores);
+             Tensor input = Tensor::FromFloat({2, 1}, {-1.0f, 1.0f});
+             Tensor labels = string_labels ? Tensor::FromStrings({2}, expected.string_labels)
+                                           : Tensor::FromInt64({2}, expected.integer_labels);
+             Tensor scores = Tensor::FromFloat({2, 2}, expected.scores);
              return IoData{{std::move(input)}, {std::move(labels), std::move(scores)}};
            });
   }

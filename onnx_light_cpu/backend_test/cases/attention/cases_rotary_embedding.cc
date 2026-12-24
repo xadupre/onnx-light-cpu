@@ -97,7 +97,7 @@ void RegisterCorrectnessCase(std::vector<TestCase> &registry, bool microsoft, Da
         if (!with_positions) {
           return IoData{{std::move(input), std::move(cos), std::move(sin)}, {std::move(expected)}};
         }
-        Tensor positions = Tensor::FromInt64("", position_shape, position_values);
+        Tensor positions = Tensor::FromInt64(position_shape, position_values);
         if (microsoft) {
           return IoData{{std::move(input), std::move(positions), std::move(cos), std::move(sin)},
                         {std::move(expected)}};
@@ -137,7 +137,7 @@ void RegisterBenchmarkCase(std::vector<TestCase> &registry, bool microsoft, Data
            for (std::int64_t i = 0; i < kSequence; ++i) {
              position_values[static_cast<std::size_t>(i)] = i;
            }
-           Tensor positions = Tensor::FromInt64("", position_shape, std::move(position_values));
+           Tensor positions = Tensor::FromInt64(position_shape, std::move(position_values));
            std::vector<Tensor> outputs;
            if (generate_expected_outputs) {
              const RotaryEmbeddingKernel kernel{
@@ -151,7 +151,7 @@ void RegisterBenchmarkCase(std::vector<TestCase> &registry, bool microsoft, Data
            } else {
              inputs = {std::move(input), std::move(cos), std::move(sin), std::move(positions)};
            }
-           return IoData{std::move(inputs), std::move(outputs), {}, generate_expected_outputs};
+           return IoData{std::move(inputs), std::move(outputs), {}, {}, generate_expected_outputs};
          },
          "backend-test", microsoft ? bt_ns::TestCaseTag::AI_RT : bt_ns::TestCaseTag::NONE,
          {bt_ns::TensorTypeSpec(static_cast<std::int32_t>(data_type), input_shape)});

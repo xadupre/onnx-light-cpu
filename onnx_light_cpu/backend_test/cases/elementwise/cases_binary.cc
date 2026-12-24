@@ -212,69 +212,69 @@ Tensor MakeTypedTensor(CpuDataType type, const rt_ns::Shape &shape,
     std::vector<std::uint8_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::uint8_t>((i + 1) & 1U);
-    return Tensor::FromBool("", shape, raw);
+    return Tensor::FromBool(shape, raw);
   }
   case CpuDataType::FLOAT:
-    return Tensor::FromFloat("", shape, generated);
+    return Tensor::FromFloat(shape, generated);
   case CpuDataType::DOUBLE:
-    return Tensor::FromDouble("", shape, std::vector<double>(generated.begin(), generated.end()));
+    return Tensor::FromDouble(shape, std::vector<double>(generated.begin(), generated.end()));
   case CpuDataType::FLOAT16:
-    return rt_ns::MakeFloat16Tensor("", shape, generated);
+    return rt_ns::MakeFloat16Tensor(shape, generated);
   case CpuDataType::BFLOAT16:
-    return rt_ns::MakeBfloat16Tensor("", shape, generated);
+    return rt_ns::MakeBfloat16Tensor(shape, generated);
   case CpuDataType::INT8: {
     std::vector<std::int8_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::int8_t>(generated[i]);
-    return Tensor::FromInt8("", shape, raw);
+    return Tensor::FromInt8(shape, raw);
   }
   case CpuDataType::INT16: {
     std::vector<std::int16_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::int16_t>(generated[i]);
-    return Tensor::FromInt16("", shape, raw);
+    return Tensor::FromInt16(shape, raw);
   }
   case CpuDataType::INT32: {
     std::vector<std::int32_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::int32_t>(generated[i]);
-    return Tensor::FromInt32("", shape, raw);
+    return Tensor::FromInt32(shape, raw);
   }
   case CpuDataType::INT64: {
     std::vector<std::int64_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::int64_t>(generated[i]);
-    return Tensor::FromInt64("", shape, raw);
+    return Tensor::FromInt64(shape, raw);
   }
   case CpuDataType::UINT8: {
     std::vector<std::uint8_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::uint8_t>(std::max(1.0f, std::fabs(generated[i])));
-    return Tensor::FromUint8("", shape, raw);
+    return Tensor::FromUint8(shape, raw);
   }
   case CpuDataType::UINT16: {
     std::vector<std::uint16_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::uint16_t>(std::max(1.0f, std::fabs(generated[i])));
-    return Tensor::FromUint16("", shape, raw);
+    return Tensor::FromUint16(shape, raw);
   }
   case CpuDataType::UINT32: {
     std::vector<std::uint32_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::uint32_t>(std::max(1.0f, std::fabs(generated[i])));
-    return Tensor::FromUint32("", shape, raw);
+    return Tensor::FromUint32(shape, raw);
   }
   case CpuDataType::UINT64: {
     std::vector<std::uint64_t> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = static_cast<std::uint64_t>(std::max(1.0f, std::fabs(generated[i])));
-    return Tensor::FromUint64("", shape, raw);
+    return Tensor::FromUint64(shape, raw);
   }
   case CpuDataType::STRING: {
     std::vector<std::string> raw(count);
     for (std::size_t i = 0; i < count; ++i)
       raw[i] = std::to_string((i + 1) % 3);
-    return Tensor::FromStrings("", shape, raw);
+    return Tensor::FromStrings(shape, raw);
   }
   default:
     throw std::invalid_argument("Unsupported binary tensor type.");
@@ -311,7 +311,7 @@ IoData MakeBinaryIoData(const ml_cpu_compute::BinaryManifestEntry &entry,
       MakeTypedTensor(signature.right, swap_operands ? shape_pair.left : shape_pair.right, {}, true,
                       division_like || shift_like, true);
   if (!generate_expected_outputs) {
-    return IoData{{std::move(left), std::move(right)}, {}, {}, false};
+    return IoData{{std::move(left), std::move(right)}, {}, {}, {}, false};
   }
   const OpsetId opset(std::string(), entry.since_version);
   const NodeProto node = MakeNode(entry.op_type, attributes);

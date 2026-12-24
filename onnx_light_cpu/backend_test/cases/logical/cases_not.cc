@@ -55,9 +55,9 @@ void RegisterCpuNotCases(std::vector<TestCase> &registry, TestMode mode) {
                for (std::size_t i = 0; i < raw.size(); ++i) {
                  raw[i] = static_cast<std::uint8_t>(i & 1U);
                }
-               Tensor x("", static_cast<std::int32_t>(DataType::BOOL), {size}, std::move(raw));
+               Tensor x(static_cast<std::int32_t>(DataType::BOOL), {size}, std::move(raw));
                if (!generate_expected_outputs) {
-                 return IoData{{std::move(x)}, {}, {}, false};
+                 return IoData{{std::move(x)}, {}, {}, {}, false};
                }
                const onnx_light_cpu::NotKernel not_kernel{KernelContext{opset}};
                Tensor y = not_kernel(x);
@@ -70,7 +70,7 @@ void RegisterCpuNotCases(std::vector<TestCase> &registry, TestMode mode) {
   }
 
   Expect(registry, MakeNotNode(), "test_cpu_not_bool", {opset}, [opset]() -> IoData {
-    Tensor x("", DataType::BOOL, {2, 2}, {1, 0, 1, 0});
+    Tensor x(DataType::BOOL, {2, 2}, {1, 0, 1, 0});
     const onnx_light_cpu::NotKernel kernel{KernelContext{opset}};
     return IoData{{x}, {kernel(x)}};
   });

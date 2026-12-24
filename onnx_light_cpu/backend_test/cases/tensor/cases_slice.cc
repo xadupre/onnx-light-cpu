@@ -38,7 +38,7 @@ struct SliceShape {
   bool legacy = false;
 };
 
-Tensor MakeParameter(const char *name, const Ints &values, DataType type) {
+Tensor MakeParameter(const Ints &values, DataType type) {
   const Shape shape{static_cast<std::int64_t>(values.size())};
   if (type == DataType::INT32) {
     std::vector<std::int32_t> converted;
@@ -46,9 +46,9 @@ Tensor MakeParameter(const char *name, const Ints &values, DataType type) {
     for (std::int64_t value : values) {
       converted.push_back(static_cast<std::int32_t>(value));
     }
-    return Tensor::FromInt32(name, shape, converted);
+    return Tensor::FromInt32(shape, converted);
   }
-  return Tensor::FromInt64(name, shape, values);
+  return Tensor::FromInt64(shape, values);
 }
 
 void AddInts(ONNX_LIGHT_NAMESPACE::NodeProto &node, const char *name, const Ints &values) {
@@ -94,15 +94,15 @@ void RegisterSliceCase(std::vector<TestCase> &registry, const SliceShape &shape,
                            DataTypeSuffix(data_type) + (benchmark ? "_benchmark" : "");
   const auto build = [shape, data_type, parameter_type, opset](bool expected) -> bt_ns::IoData {
     Tensor data = MakeBenchmarkTensor(data_type, shape.data, 823);
-    Tensor starts = MakeParameter("starts", shape.starts, parameter_type);
-    Tensor ends = MakeParameter("ends", shape.ends, parameter_type);
+    Tensor starts = MakeParameter(shape.starts, parameter_type);
+    Tensor ends = MakeParameter(shape.ends, parameter_type);
     std::optional<Tensor> axes;
     std::optional<Tensor> steps;
     if (shape.axes) {
-      axes = MakeParameter("axes", *shape.axes, parameter_type);
+      axes = MakeParameter(*shape.axes, parameter_type);
     }
     if (shape.steps) {
-      steps = MakeParameter("steps", *shape.steps, parameter_type);
+      steps = MakeParameter(*shape.steps, parameter_type);
     }
     std::vector<Tensor> inputs{data};
     if (!shape.legacy) {
@@ -116,7 +116,7 @@ void RegisterSliceCase(std::vector<TestCase> &registry, const SliceShape &shape,
       }
     }
     if (!expected) {
-      return bt_ns::IoData{std::move(inputs), {}, {}, false};
+      return bt_ns::IoData{std::move(inputs), {}, {}, {}, false};
     }
     const ONNX_LIGHT_NAMESPACE::onnx_kernels::kernel::Slice reference(rt_ns::KernelContext{opset});
     Tensor output =

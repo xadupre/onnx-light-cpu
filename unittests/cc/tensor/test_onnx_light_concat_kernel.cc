@@ -46,7 +46,7 @@ Tensor Payload(DataType type, const Shape &shape, std::size_t seed = 131) {
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     bytes[i] = static_cast<uint8_t>(i * 37 + seed);
   }
-  return Tensor("data", type, shape, std::move(bytes));
+  return Tensor(type, shape, std::move(bytes));
 }
 
 void EqualBytes(const Tensor &actual, const Tensor &expected) {
@@ -115,11 +115,11 @@ TEST(OnnxLightConcatKernel, ManyNarrowInputsAndTails) {
 }
 
 TEST(OnnxLightConcatKernel, FloatingPointPayloadsRemainBitwiseIdentical) {
-  Tensor first = Tensor::From<uint32_t>("first", {2, 4},
-                                        {0x7fc12345u, 0xff812345u, 0x80000000u, 0u, 0x7f800000u,
-                                         0xff800000u, 0x00000001u, 0x807fffffu});
+  Tensor first =
+      Tensor::From<uint32_t>({2, 4}, {0x7fc12345u, 0xff812345u, 0x80000000u, 0u, 0x7f800000u,
+                                      0xff800000u, 0x00000001u, 0x807fffffu});
   first.data_type = DataType::FLOAT;
-  Tensor second = Tensor::From<uint32_t>("second", {2, 1}, {0x7fc54321u, 0x80000000u});
+  Tensor second = Tensor::From<uint32_t>({2, 1}, {0x7fc54321u, 0x80000000u});
   second.data_type = DataType::FLOAT;
   Compare({first, second}, 1);
   Compare({first, first}, 0);
@@ -146,8 +146,7 @@ TEST(OnnxLightConcatKernel, EmptyTensorsAndZeroAxisPieces) {
 
 TEST(OnnxLightConcatKernel, SingleAndRepeatedInputsDoNotAliasOutput) {
   const Tensor data = Payload(DataType::INT32, {3, 5});
-  const Tensor alias =
-      Tensor::Borrow("alias", data.data_type, data.shape, data.bytes(), data.size_bytes());
+  const Tensor alias = Tensor::Borrow(data.data_type, data.shape, data.bytes(), data.size_bytes());
   Compare({alias, alias, alias}, 0);
   Compare({alias, alias}, 1);
   const std::vector<Tensor> inputs{alias};
@@ -187,7 +186,7 @@ TEST(OnnxLightConcatKernel, UnsupportedTypesAreRejected) {
     EXPECT_THROW(onnx_light_cpu::ConcatKernel{MakeCtx()}(inputs, 0), std::invalid_argument);
     EXPECT_THROW(BuiltinConcat{MakeCtx()}(inputs, 0), std::invalid_argument);
   }
-  const Tensors strings{Tensor::FromStrings("strings", {2}, {"hello", "world"})};
+  const Tensors strings{Tensor::FromStrings({2}, {"hello", "world"})};
   EXPECT_THROW(onnx_light_cpu::ConcatKernel{MakeCtx()}(strings, 0), std::invalid_argument);
   const Tensor builtin_strings = BuiltinConcat{MakeCtx()}(strings, 0);
   EXPECT_EQ(builtin_strings.AsStrings(), strings[0].AsStrings());
@@ -212,13 +211,13 @@ TEST(OnnxLightConcatKernel, CheckedDimensionsAxisSumAndByteProducts) {
     // Claimed large buffers are never read: output overflow must fail during preparation.
     uint8_t byte = 0;
     constexpr int64_t half = std::numeric_limits<int64_t>::max() / 2;
-    const Tensor huge = Tensor::Borrow("huge", DataType::UINT8, {half, 2}, &byte,
-                                       static_cast<std::size_t>(half) * 2);
+    const Tensor huge =
+        Tensor::Borrow(DataType::UINT8, {half, 2}, &byte, static_cast<std::size_t>(half) * 2);
     const Tensors overflowing_shape{huge, huge};
     EXPECT_THROW(kernel(overflowing_shape, 1), std::invalid_argument);
     constexpr int64_t elements = std::numeric_limits<int64_t>::max() / 8;
-    const Tensor wide = Tensor::Borrow("wide", DataType::DOUBLE, {elements}, &byte,
-                                       static_cast<std::size_t>(elements) * 8);
+    const Tensor wide =
+        Tensor::Borrow(DataType::DOUBLE, {elements}, &byte, static_cast<std::size_t>(elements) * 8);
     const Tensors overflowing_bytes{wide, wide};
     EXPECT_THROW(kernel(overflowing_bytes, 0), std::invalid_argument);
   }
@@ -245,16 +244,16 @@ TEST(OnnxLightConcatKernel, RejectsOutputOverlapWithAnyInput) {
   onnx_light_cpu::ConcatKernel kernel(MakeCtx());
   const Tensor storage = Payload(DataType::INT32, {32});
   for (std::size_t offset : {std::size_t{0}, std::size_t{4}, std::size_t{12}}) {
-    const Tensor first = Tensor::Borrow("first", DataType::INT32, {2}, storage.bytes() + 8, 8);
+    const Tensor first = Tensor::Borrow(DataType::INT32, {2}, storage.bytes() + 8, 8);
     const Tensor second = Payload(DataType::INT32, {2});
-    Tensor output = Tensor::Borrow("output", DataType::INT32, {4}, storage.bytes() + offset, 16);
+    Tensor output = Tensor::Borrow(DataType::INT32, {4}, storage.bytes() + offset, 16);
     const Tensors inputs{first, second};
     EXPECT_THROW(kernel(inputs, 0, output), std::invalid_argument);
     const Tensors reversed{second, first};
     EXPECT_THROW(kernel(reversed, 0, output), std::invalid_argument);
   }
-  const Tensor input = Tensor::Borrow("input", storage.data_type, {2}, storage.bytes(), 8);
-  Tensor output = Tensor::Borrow("output", storage.data_type, {2}, storage.bytes(), 8);
+  const Tensor input = Tensor::Borrow(storage.data_type, {2}, storage.bytes(), 8);
+  Tensor output = Tensor::Borrow(storage.data_type, {2}, storage.bytes(), 8);
   const Tensors single{input};
   EXPECT_THROW(kernel(single, 0, output), std::invalid_argument);
 }
