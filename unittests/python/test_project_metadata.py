@@ -37,7 +37,7 @@ def test_project_version_consistency():
 
 def test_onnx_light_version_pin():
     metadata = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    pin = "onnx-light==0.2.16"
+    pin = "onnx-light==0.3.0"
     assert pin in metadata["project"]["dependencies"]
 
     for path in ("README.md", "docs/getting_started.rst"):

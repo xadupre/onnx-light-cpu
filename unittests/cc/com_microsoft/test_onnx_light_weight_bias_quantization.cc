@@ -1176,7 +1176,7 @@ TEST(WeightBiasQuantization, EndToEndAcceleratedCpuGemmMatchesIndependentReferen
   rt::RuntimeContext runtime{rt::KernelContext(rt::DefaultOpset(23), nullptr, &opsets)};
   runtime.set_kernel_usage_enabled(true);
   rt::SubgraphSession session(model.graph(), &opsets);
-  const auto enabled = session.Run({inputs[0]}, runtime);
+  const auto enabled = session.Run({inputs[0].second}, runtime);
   const auto usage = runtime.GetKernelUsage();
   EXPECT_NE(std::find(usage.begin(), usage.end(), onnx_light_cpu::GemmKernel::kName), usage.end());
   ExpectSameRuntimeOutput(enabled, reference);

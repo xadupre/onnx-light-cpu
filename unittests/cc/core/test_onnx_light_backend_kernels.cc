@@ -237,10 +237,18 @@ void RunCaseThroughRuntime(const TestCase &tc, bool compare, std::vector<std::st
     rt.set_kernel_usage_enabled(used != nullptr);
     RegisterModelFunctions(model, rt);
 
-    std::vector<std::pair<std::string, Tensor>> bindings;
+    // SubgraphSession binds inputs by formal position, not by name.
+    Tensors bindings;
     bindings.reserve(ds.inputs.size());
-    for (std::size_t i = 0; i < ds.inputs.size(); ++i) {
-      bindings.emplace_back(ds.input_names.at(i), ds.inputs[i]);
+    for (const auto &input : graph.input()) {
+      const auto found = std::find(ds.input_names.begin(), ds.input_names.end(), input.name());
+      if (found == ds.input_names.end()) {
+        break;
+      }
+      bindings.push_back(ds.inputs.at(found - ds.input_names.begin()));
+    }
+    if (bindings.size() != ds.inputs.size()) {
+      throw std::runtime_error("data set inputs are not a prefix of the graph inputs");
     }
 
     SubgraphSession session(graph);

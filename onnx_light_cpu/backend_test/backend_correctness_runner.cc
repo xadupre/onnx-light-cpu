@@ -202,14 +202,23 @@ void RunCase(const TestCase &test_case, const KernelRegistration &kernel) {
     rt_ns::RuntimeContext runtime(
         rt_ns::KernelContext(rt_ns::DefaultOpset(ModelOpsetVersion(model, "ai.onnx"))));
     rt_ns::RegisterModelFunctions(model, runtime);
-    std::vector<std::pair<std::string, Tensor>> bindings;
-    bindings.reserve(data_set.inputs.size());
-    for (std::size_t i = 0; i < data_set.inputs.size(); ++i) {
-      bindings.emplace_back(data_set.input_names.at(i), data_set.inputs[i]);
+    // SubgraphSession binds inputs by formal position, not by name.
+    std::vector<Tensor> inputs;
+    inputs.reserve(data_set.inputs.size());
+    for (const auto &input : graph.input()) {
+      const auto found =
+          std::find(data_set.input_names.begin(), data_set.input_names.end(), input.name());
+      if (found == data_set.input_names.end()) {
+        break;
+      }
+      inputs.push_back(data_set.inputs.at(found - data_set.input_names.begin()));
+    }
+    if (inputs.size() != data_set.inputs.size()) {
+      throw std::runtime_error("data set inputs are not a prefix of the graph inputs");
     }
     rt_ns::SubgraphSession session(graph);
     runtime.set_kernel_usage_enabled(true);
-    CompareOutputs(test_case, data_set, session.Run(std::move(bindings), runtime));
+    CompareOutputs(test_case, data_set, session.Run(std::move(inputs), runtime));
     const std::vector<std::string> used = runtime.GetKernelUsage();
     if (std::find(used.begin(), used.end(), kernel.kernel_name) == used.end()) {
       throw std::runtime_error("expected kernel '" + kernel.kernel_name + "' did not run");

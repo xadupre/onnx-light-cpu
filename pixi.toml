@@ -16,10 +16,10 @@ nanobind = ">=3.0"
 pip = "*"
 
 [target.linux-64.pypi-dependencies]
-onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.2.16/onnx_light-0.2.16-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
+onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.3.0/onnx_light-0.3.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
 
 [target.win-64.pypi-dependencies]
-onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.2.16/onnx_light-0.2.16-cp314-cp314-win_amd64.whl" }
+onnx-light = { url = "https://github.com/xadupre/onnx-light/releases/download/0.3.0/onnx_light-0.3.0-cp314-cp314-win_amd64.whl" }
 
 [feature.dev.dependencies]
 pytest = ">=7"

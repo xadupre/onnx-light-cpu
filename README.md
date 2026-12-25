@@ -34,7 +34,7 @@ pip install onnx-light-cpu
 
 To build the current development version, use the source instructions below.
 
-The Python package pins `onnx-light==0.2.16` in `pyproject.toml`. GitHub release
+The Python package pins `onnx-light==0.3.0` in `pyproject.toml`. GitHub release
 wheel downloads use the same pin. Development source builds can still use
 onnx-light **main**.
 
