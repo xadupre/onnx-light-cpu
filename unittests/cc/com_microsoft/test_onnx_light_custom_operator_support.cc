@@ -573,10 +573,16 @@ FunctionProto MakeGroupQueryAttentionGradient(const NodeProto &node) {
   return grad_ns::GradientOfNodes(nodes, inputs, initializers, xs, "Y", zs, gradients);
 }
 
-GraphProto MakeGraph(const FunctionProto &function) {
+// Gradient functions only declare the differentiated inputs and ``dy``; non-differentiated
+// inputs such as MatMulNBits ``B`` must be declared explicitly to be bound by position.
+GraphProto MakeGraph(const FunctionProto &function,
+                     const std::vector<std::string> &extra_inputs = {}) {
   GraphProto graph;
   graph.set_name("group_query_attention_gradient");
   for (const std::string &input : function.input()) {
+    graph.add_input()->set_name(input);
+  }
+  for (const std::string &input : extra_inputs) {
     graph.add_input()->set_name(input);
   }
   for (const NodeProto &node : function.node()) {
@@ -2133,7 +2139,7 @@ TEST(CustomOperatorSupport, MatMulNBitsGradientExecutesForEveryTypeAndPackedWidt
     };
     for (int64_t bits : {2, 4, 8}) {
       const FunctionProto gradient = MakeMatMulNBitsGradient(MakeMatMulNBitsNode(true, bits));
-      const GraphProto graph = MakeGraph(gradient);
+      const GraphProto graph = MakeGraph(gradient, {"B", "scales"});
       rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::DefaultOpset(23)));
       rt_ns::SubgraphSession session(graph);
       const std::uint8_t packed_value = bits == 2 ? 0xff : bits == 4 ? 0x99 : 0x81;
