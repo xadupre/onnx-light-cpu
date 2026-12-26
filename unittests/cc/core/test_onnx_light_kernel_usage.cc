@@ -332,9 +332,7 @@ TEST(OnnxLightKernelUsage, ConcurrentSessionsAreIsolated) {
   auto run = [&](rt_ns::SubgraphSession &session, rt_ns::RuntimeContext &runtime, float expected) {
     start.arrive_and_wait();
     for (int i = 0; i < invocations; ++i) {
-      std::vector<std::pair<std::string, rt_ns::Tensor>> inputs;
-      inputs.emplace_back("x", rt_ns::Tensor::FromFloat({1}, {0.0f}));
-      const auto outputs = session.Run(std::move(inputs), runtime);
+      const auto outputs = session.Run({rt_ns::Tensor::FromFloat({1}, {0.0f})}, runtime);
       ASSERT_EQ(outputs.size(), 1u);
       EXPECT_FLOAT_EQ(outputs[0].AsFloat()[0], expected);
     }
@@ -424,7 +422,7 @@ TEST(OnnxLightKernelUsage, FunctionInsideSubgraphRecordsOnOwningRuntime) {
   rt_ns::SubgraphSession session(*graph);
   auto run = [&] {
     const auto outputs =
-        session.Run({{"x", rt_ns::Tensor::FromFloat({2}, {-2.0f, 3.0f})}}, runtime, "body");
+        session.Run({rt_ns::Tensor::FromFloat({2}, {-2.0f, 3.0f})}, runtime, "body");
     ASSERT_EQ(outputs.size(), 1u);
     EXPECT_FLOAT_EQ(outputs[0].AsFloat()[0], 2.0f);
     EXPECT_FLOAT_EQ(outputs[0].AsFloat()[1], 3.0f);

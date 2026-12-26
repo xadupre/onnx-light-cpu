@@ -140,14 +140,15 @@ rt_ns::Tensors RunGraph(const NodeProto &node) {
   Inputs inputs;
   rt_ns::RuntimeContext runtime{Context()};
   rt_ns::SubgraphSession session(graph);
-  auto outputs = session.Run({{"X", std::move(inputs.x)},
-                              {"R", std::move(inputs.router)},
-                              {"W1", std::move(inputs.w1)},
-                              {"S1", std::move(inputs.s1)},
-                              {"W2", std::move(inputs.w2)},
-                              {"S2", std::move(inputs.s2)},
-                              {"zero_points", Tensor::FromUint8({1}, {8})}},
-                             runtime);
+  rt_ns::Tensors feeds;
+  feeds.push_back(std::move(inputs.x));
+  feeds.push_back(std::move(inputs.router));
+  feeds.push_back(std::move(inputs.w1));
+  feeds.push_back(std::move(inputs.s1));
+  feeds.push_back(std::move(inputs.w2));
+  feeds.push_back(std::move(inputs.s2));
+  feeds.push_back(Tensor::FromUint8({1}, {8}));
+  auto outputs = session.Run(std::move(feeds), runtime);
   for (auto &output : outputs) {
     output = output.ToOwned();
   }

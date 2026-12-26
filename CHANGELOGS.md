@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - Migrated kernels and tests to the slot-based `RuntimeContext` API of onnx-light main ([xadupre/onnx-light#6306](https://github.com/xadupre/onnx-light/pull/6306)): inputs are read with `GetInput(node, i, rt)` instead of `rt.tensors()`, and encoded `MatMulNBits` weights are looked up with `HasStructuredValue`/`GetValue` instead of `rt.values()`.
 - Adapted kernels and tests to the onnx-light runtime `Tensor`, which no longer has a name field ([#1275](https://github.com/xadupre/onnx-light-cpu/pull/1275)).
+- Adapted the backend correctness runner and C++ tests to `SubgraphSession::Run` binding inputs by formal position instead of name ([xadupre/onnx-light#6360](https://github.com/xadupre/onnx-light/pull/6360)).
+- Fixed the hardening workflow, which failed resolving onnx-light from PyPI; it now builds against the pinned onnx-light GitHub release.
 - Removed the standalone `benchmark_model.py` script. Use `python -m onnx_light benchmark` for model benchmarks.
 - Fixed the scheduled pixi workflow, which failed collecting the kernel end-to-end tests because the onnx-light integration extension was not built; it now builds it against the pinned onnx-light release ([#1266](https://github.com/xadupre/onnx-light-cpu/issues/1266)).
 

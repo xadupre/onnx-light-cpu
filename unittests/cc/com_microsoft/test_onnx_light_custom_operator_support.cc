@@ -573,10 +573,16 @@ FunctionProto MakeGroupQueryAttentionGradient(const NodeProto &node) {
   return grad_ns::GradientOfNodes(nodes, inputs, initializers, xs, "Y", zs, gradients);
 }
 
-GraphProto MakeGraph(const FunctionProto &function) {
+// Gradient functions only declare the differentiated inputs and ``dy``; non-differentiated
+// inputs such as MatMulNBits ``B`` must be declared explicitly to be bound by position.
+GraphProto MakeGraph(const FunctionProto &function,
+                     const std::vector<std::string> &extra_inputs = {}) {
   GraphProto graph;
   graph.set_name("group_query_attention_gradient");
   for (const std::string &input : function.input()) {
+    graph.add_input()->set_name(input);
+  }
+  for (const std::string &input : extra_inputs) {
     graph.add_input()->set_name(input);
   }
   for (const NodeProto &node : function.node()) {
@@ -586,6 +592,23 @@ GraphProto MakeGraph(const FunctionProto &function) {
     graph.add_output()->set_name(output);
   }
   return graph;
+}
+
+// SubgraphSession binds inputs by formal position; reorder named feeds accordingly.
+Tensors RunByName(rt_ns::SubgraphSession &session, const GraphProto &graph,
+                  std::vector<std::pair<std::string, Tensor>> named, rt_ns::RuntimeContext &rt) {
+  Tensors inputs;
+  for (const auto &formal : graph.input()) {
+    const auto found = std::find_if(named.begin(), named.end(), [&](const auto &input) {
+      return input.first == formal.name();
+    });
+    if (found == named.end()) {
+      break;
+    }
+    inputs.push_back(std::move(found->second));
+  }
+  EXPECT_EQ(inputs.size(), named.size());
+  return session.Run(std::move(inputs), rt);
 }
 
 void RegisterExecutionKernels() {
@@ -604,11 +627,12 @@ Tensors RunGradient(const NodeProto &node, Tensor query, Tensor key, Tensor valu
   const GraphProto graph = MakeGraph(gradient);
   rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::DefaultOpset(23)));
   rt_ns::SubgraphSession session(graph);
-  Tensors outputs = session.Run({{"Q", std::move(query)},
-                                 {"K", std::move(key)},
-                                 {"V", std::move(value)},
-                                 {"dy", std::move(output_grad)}},
-                                rt);
+  Tensors outputs = RunByName(session, graph,
+                              {{"Q", std::move(query)},
+                               {"K", std::move(key)},
+                               {"V", std::move(value)},
+                               {"dy", std::move(output_grad)}},
+                              rt);
   for (Tensor &output : outputs) {
     output = output.ToOwned();
   }
@@ -629,12 +653,13 @@ float RunForwardObjective(const NodeProto &node, const std::vector<float> &query
 
   rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::DefaultOpset(23)));
   rt_ns::SubgraphSession session(graph);
-  Tensors outputs = session.Run({{"Q", Tensor::FromFloat({1, 2, 4}, query)},
-                                 {"K", Tensor::FromFloat({1, 2, 2}, key)},
-                                 {"V", Tensor::FromFloat({1, 2, 2}, value)},
-                                 {"seqlens_k", rt_ns::Tensor::FromInt32({1}, {1})},
-                                 {"total_sequence_length", rt_ns::Tensor::FromInt32({}, {2})}},
-                                rt);
+  Tensors outputs = RunByName(session, graph,
+                              {{"Q", Tensor::FromFloat({1, 2, 4}, query)},
+                               {"K", Tensor::FromFloat({1, 2, 2}, key)},
+                               {"V", Tensor::FromFloat({1, 2, 2}, value)},
+                               {"seqlens_k", rt_ns::Tensor::FromInt32({1}, {1})},
+                               {"total_sequence_length", rt_ns::Tensor::FromInt32({}, {2})}},
+                              rt);
   const float *output = outputs[0].AsFloat();
   float objective = 0.0f;
   for (size_t i = 0; i < output_grad.size(); ++i) {
@@ -2114,18 +2139,19 @@ TEST(CustomOperatorSupport, MatMulNBitsGradientExecutesForEveryTypeAndPackedWidt
     };
     for (int64_t bits : {2, 4, 8}) {
       const FunctionProto gradient = MakeMatMulNBitsGradient(MakeMatMulNBitsNode(true, bits));
-      const GraphProto graph = MakeGraph(gradient);
+      const GraphProto graph = MakeGraph(gradient, {"B", "scales"});
       rt_ns::RuntimeContext rt(rt_ns::KernelContext(rt_ns::DefaultOpset(23)));
       rt_ns::SubgraphSession session(graph);
       const std::uint8_t packed_value = bits == 2 ? 0xff : bits == 4 ? 0x99 : 0x81;
       const Tensors outputs =
-          session.Run({{"A", make_tensor({1, 35}, std::vector<float>(35, 1.0f))},
-                       {"B", Tensor::FromUint8({3, 2, 4 * bits},
-                                               std::vector<std::uint8_t>(24 * bits, packed_value))},
-                       {"scales", make_tensor({3, 2}, std::vector<float>(6, 0.5f))},
-                       {"bias", make_tensor({3}, std::vector<float>(3, 0.0f))},
-                       {"dy", make_tensor({1, 3}, {1.0f, 2.0f, 3.0f})}},
-                      rt);
+          RunByName(session, graph,
+                    {{"A", make_tensor({1, 35}, std::vector<float>(35, 1.0f))},
+                     {"B", Tensor::FromUint8({3, 2, 4 * bits},
+                                             std::vector<std::uint8_t>(24 * bits, packed_value))},
+                     {"scales", make_tensor({3, 2}, std::vector<float>(6, 0.5f))},
+                     {"bias", make_tensor({3}, std::vector<float>(3, 0.0f))},
+                     {"dy", make_tensor({1, 3}, {1.0f, 2.0f, 3.0f})}},
+                    rt);
       ASSERT_EQ(outputs.size(), 2U);
       ASSERT_EQ(outputs[0].shape, (rt_ns::Shape{1, 35}));
       EXPECT_EQ(outputs[0].data_type, static_cast<int32_t>(type));

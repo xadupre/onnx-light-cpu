@@ -80,23 +80,38 @@ jobs:
           echo "CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL}" >> "$GITHUB_ENV"
           echo "CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL}"
 
-      - name: Build and install package (Release + ONNX_HARDENING=ON)
+      # onnx-light is not published on PyPI: the pinned release wheel provides
+      # the runtime libraries and the matching tag, cloned as the sibling
+      # ../onnx-light, provides the C++ headers.
+      - name: Install the pinned onnx-light release
+        shell: bash
+        run: |
+          pip install "cmake>=4" nanobind scikit-build-core setuptools numpy pytest matplotlib ml_dtypes onnxruntime openpyxl pandas tqdm
+          python tools_ol_cpu/onnx_light_release.py clone "${GITHUB_WORKSPACE}/../onnx-light"
+          python tools_ol_cpu/onnx_light_release.py install
+          python - <<'PY'
+          import os
+
+          from onnx_light import get_cpp_build_info
+
+          info = get_cpp_build_info()
+          current = os.environ.get("LD_LIBRARY_PATH", "")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"LD_LIBRARY_PATH={info['library_dir']}{os.pathsep + current if current else ''}\n")
+              env.write(f"ONNX_LIGHT_RELEASE_STABLE_ABI={info['python_stable_abi']}\n")
+          PY
+
+      - name: Build extension and run C++ tests (Release + ONNX_HARDENING=ON)
         env:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
+        shell: bash
         run: |
-          pip install \
-            -C build-dir=build \
-            -C cmake.build-type=Release \
-            -C cmake.define.ONNX_LIGHT_CPU_BUILD_TESTS=ON \
-            -C cmake.define.ONNX_HARDENING=ON \
-            -e .[dev] -v
+          export CMAKE_ARGS="-DONNX_HARDENING=ON -DONNX_LIGHT_CPU_PYTHON_STABLE_ABI=${ONNX_LIGHT_RELEASE_STABLE_ABI}"
+          python setup.py build_ext --inplace --cpp-tests --onnx-light-source
 
       - name: pip freeze
         run: pip freeze
 
-      - name: Run C++ unit tests
-        run: ctest --test-dir build --verbose
-
       - name: Run Python unit tests
-        run: pytest --durations=10 unittests -v
+        run: python -m pytest --durations=10 unittests -v

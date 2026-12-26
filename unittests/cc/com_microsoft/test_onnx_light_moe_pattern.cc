@@ -459,7 +459,19 @@ rt::Tensors RunGraph(builder::GraphBuilder &graph,
   rt::RuntimeContext runtime{rt::KernelContext(rt::DefaultOpset(29), nullptr, &opsets)};
   runtime.set_kernel_usage_enabled(require_cpu_softmax);
   rt::SubgraphSession session(model.graph(), &opsets);
-  auto outputs = session.Run(std::move(inputs), runtime);
+  // SubgraphSession binds inputs by formal position, not by name.
+  rt::Tensors feeds;
+  for (const auto &formal : model.graph().input()) {
+    const auto found = std::find_if(inputs.begin(), inputs.end(), [&](const auto &input) {
+      return input.first == formal.name();
+    });
+    if (found == inputs.end()) {
+      break;
+    }
+    feeds.push_back(std::move(found->second));
+  }
+  EXPECT_EQ(feeds.size(), inputs.size());
+  auto outputs = session.Run(std::move(feeds), runtime);
   if (require_cpu_softmax) {
     const auto usage = runtime.GetKernelUsage();
     EXPECT_NE(std::find(usage.begin(), usage.end(), onnx_light_cpu::SoftmaxKernel::kName),

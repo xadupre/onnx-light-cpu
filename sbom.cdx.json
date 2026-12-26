@@ -17,9 +17,9 @@
     {
       "type": "library",
       "name": "onnx-light",
-      "bom-ref": "pkg:pypi/onnx-light@0.2.16",
-      "version": "0.2.16",
-      "purl": "pkg:pypi/onnx-light@0.2.16",
+      "bom-ref": "pkg:pypi/onnx-light@0.3.0",
+      "version": "0.3.0",
+      "purl": "pkg:pypi/onnx-light@0.3.0",
       "description": "External Python runtime dependency, not bundled in the wheel"
     },
     {
@@ -49,7 +49,7 @@
   "dependencies": [
     {
       "ref": "onnx-light-cpu",
-      "dependsOn": ["ml_cpu_compute", "nanobind", "pkg:pypi/onnx-light@0.2.16"]
+      "dependsOn": ["ml_cpu_compute", "nanobind", "pkg:pypi/onnx-light@0.3.0"]
     },
     {"ref": "ml_cpu_compute"},
     {"ref": "nanobind", "dependsOn": ["robin-map"]},
