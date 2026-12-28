@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [0.3.0] – Unreleased
+## [0.3.1] – Unreleased
 
 - Migrated kernels and tests to the slot-based `RuntimeContext` API of onnx-light main ([xadupre/onnx-light#6306](https://github.com/xadupre/onnx-light/pull/6306)): inputs are read with `GetInput(node, i, rt)` instead of `rt.tensors()`, and encoded `MatMulNBits` weights are looked up with `HasStructuredValue`/`GetValue` instead of `rt.values()`.
 - Adapted kernels and tests to the onnx-light runtime `Tensor`, which no longer has a name field ([#1275](https://github.com/xadupre/onnx-light-cpu/pull/1275)).
