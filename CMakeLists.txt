@@ -706,6 +706,10 @@ endif()
 # C++ install
 # ---------------------------------------------------------------------------
 if(ONNX_LIGHT_CPU_INSTALL)
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" DESTINATION ".")
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/ml_cpu_compute/LICENSE"
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/ml_cpu_compute")
+
   install(DIRECTORY ml_cpu_compute/include/
       DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(TARGETS ml_cpu_compute

@@ -8,7 +8,7 @@ version = "0.3.1"
 description = "Highly optimized CPU kernels (Abs) for onnx-light with AVX/AVX2/AVX-512 dispatch"
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSES-NATIVE.txt", "ml_cpu_compute/LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.1",
