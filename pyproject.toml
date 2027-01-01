@@ -21,18 +21,18 @@ onnx-light-cpu = "onnx_light_cpu.__main__:main"
 
 [project.optional-dependencies]
 dev = [
-    "black==26.10.1",
-    "clang-format==23.1.5",
+    "black==26.12.0",
+    "clang-format==23.1.8",
     "matplotlib",
     "ml_dtypes",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "onnxruntime",
     "openpyxl",
     "pandas",
-    "pyrefly==1.5.0",
+    "pyrefly==1.5.3",
     "pytest>=7",
     "pytest-cov",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "tqdm",
 ]
 docs = [
